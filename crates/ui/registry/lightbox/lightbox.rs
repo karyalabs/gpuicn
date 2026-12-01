@@ -25,6 +25,10 @@ pub const MAX_ZOOM: f32 = 8.;
 const ZOOM_STEP: f32 = 1.25;
 /// The top bar's height, in spacing units.
 const BAR: f32 = 14.;
+/// Space kept clear on each side of a fitted image.
+const MARGIN_X: Pixels = px(72.);
+/// Space kept clear above and below a fitted image.
+const MARGIN_Y: Pixels = px(24.);
 
 /// One image in a lightbox.
 #[derive(Clone)]
@@ -217,16 +221,22 @@ impl LightboxState {
     }
 
     /// The image's size at zoom 1: its natural size scaled down to fit the
-    /// stage, never up; the whole stage when the size is unknown.
+    /// stage inside a margin, never up; that whole area when the size is
+    /// unknown. The side margin keeps a fitted image clear of the previous
+    /// and next buttons.
     fn fitted(&self) -> Point<Pixels> {
+        let area = point(
+            (self.stage.x - MARGIN_X * 2.).max(px(0.)),
+            (self.stage.y - MARGIN_Y * 2.).max(px(0.)),
+        );
         match self.current().and_then(|image| image.size) {
             Some(natural) => {
-                let scale = (self.stage.x / natural.width)
-                    .min(self.stage.y / natural.height)
+                let scale = (area.x / natural.width)
+                    .min(area.y / natural.height)
                     .min(1.);
                 point(natural.width * scale, natural.height * scale)
             }
-            None => self.stage,
+            None => area,
         }
     }
 
@@ -700,10 +710,11 @@ mod tests {
         state.update(cx, |state, cx| {
             // The default stage is 800×600.
             assert_eq!(state.fitted(), point(px(400.), px(200.)));
+            // A large one fits inside the margin: 656×552 of the stage.
             state.next(cx);
-            assert_eq!(state.fitted(), point(px(800.), px(300.)));
+            assert_eq!(state.fitted(), point(px(656.), px(246.)));
             state.next(cx);
-            assert_eq!(state.fitted(), point(px(800.), px(600.)));
+            assert_eq!(state.fitted(), point(px(656.), px(552.)));
         });
     }
 
