@@ -16,8 +16,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use gpui_kit::base::{SelectableText, TextSelection, TextSelectionLayer};
 use gpui_kit::component::text::{
-    InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-    TextView, TextViewStyle, markdown_ast,
+    InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
+    MarkdownPlugin, TextView, TextViewStyle, markdown_ast,
 };
 use gpui_kit::{
     App, ClipboardItem, ElementId, HighlightStyle, ImageSource, InteractiveElement as _,
@@ -92,8 +92,14 @@ pub fn markdown_with(
             background_color: Some(colors.muted.into()),
             ..Default::default()
         });
-    TextView::markdown(id, source)
-        .style(style)
+    let view = TextView::markdown(id, source);
+    // Set before the plugins, which add to the extensions.
+    let view = if blocks.text_html {
+        view.markdown_extensions(MarkdownExtensions::default().raw_html(false))
+    } else {
+        view
+    };
+    view.style(style)
         .plugin(blocks)
         .code_block_actions(|block, _, _| CodeBlockActions {
             lang: block.lang().filter(|lang| !lang.is_empty()),
@@ -659,6 +665,8 @@ type InlineView = Arc<
 #[derive(Clone, Default)]
 pub struct MarkdownBlocks {
     inline: Option<InlineView>,
+    /// `false` shows raw HTML as the text it is written as.
+    text_html: bool,
 }
 
 /// A parsed table: each row's cells, the first row the header.
@@ -712,6 +720,14 @@ impl MarkdownBlocks {
         self
     }
 
+    /// Shows raw HTML in the Markdown, such as `<b>`, as the text it is
+    /// written as instead of rendering it, as Mattermost shows a message.
+    /// Applies to the table cells and headings too.
+    pub fn html_as_text(mut self) -> Self {
+        self.text_html = true;
+        self
+    }
+
     fn inline_view(
         &self,
         id: ElementId,
@@ -721,7 +737,13 @@ impl MarkdownBlocks {
     ) -> MarkdownView {
         let view = match &self.inline {
             Some(view) => view(id, source.clone(), window, cx),
-            None => markdown_with(id, source.clone(), MarkdownBlocks::new(), cx),
+            None => {
+                let blocks = MarkdownBlocks {
+                    inline: None,
+                    text_html: self.text_html,
+                };
+                markdown_with(id, source.clone(), blocks, cx)
+            }
         };
         // The block is selected and copied as a whole.
         view.selectable(false)
@@ -1291,5 +1313,49 @@ mod image_tests {
             .expect("the table is drawn");
         assert!(table.size.width > px(80.), "{:?}", table.size);
         assert!(table.size.width < px(300.), "{:?}", table.size);
+    }
+
+    struct Html;
+
+    impl Render for Html {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let source = "<b>bold</b> <i>and</i> <u>more</u>";
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(
+                    div()
+                        .debug_selector(|| "rendered".into())
+                        .child(markdown("rendered", source, cx)),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "as-text".into())
+                        .child(markdown_with(
+                            "as-text",
+                            source,
+                            MarkdownBlocks::new().html_as_text(),
+                            cx,
+                        )),
+                )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn html_as_text_keeps_the_tags(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let window = cx.add_window(|_, _| Html);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let rendered = cx.debug_bounds("rendered").expect("drawn");
+        let as_text = cx.debug_bounds("as-text").expect("drawn");
+        // The tags take room only when they show as text.
+        assert!(
+            as_text.size.width > rendered.size.width + px(40.),
+            "{:?} vs {:?}",
+            as_text.size,
+            rendered.size
+        );
     }
 }
