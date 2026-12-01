@@ -2,18 +2,18 @@
 name = "registry-install-fixture"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 publish = false
 default-run = "registry-install-fixture"
 
 [dependencies]
 web-time = "1.1"
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["font-kit"] }
-gpui-icons = "=0.7.0"
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["font-kit"] }
+gpui-icons = "=0.8.0"
 
-gpui-kit = { version = "=0.10.0", default-features = false, features = ["component"] }
+gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "x11", "component"] }
 
 [dev-dependencies]
-gpui-kit = { version = "=0.10.0", default-features = false, features = ["component", "test-support"] }
+gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "x11", "component", "test-support"] }
 
 [workspace]

@@ -119,13 +119,6 @@ struct Overlay {
     log: bool,
 }
 
-impl IntoElement for Overlay {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for Overlay {
     type RequestLayoutState = ();
     type PrepaintState = ();

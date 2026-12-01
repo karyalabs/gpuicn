@@ -4,6 +4,19 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.14.0
+
+[Notes](docs/releases/v0.14.0.md)
+
+### Changed
+
+- Runtime pins: GPUI Kit `=0.12.0`, `gpui-pre-platform` `=0.3.15`,
+  gpui-icons `=0.8.0` (Lucide 1.85.0). Rust 1.100 or newer.
+- gpuicn turns on GPUI Kit's new `gpui-pre` and `x11` features, so apps keep
+  upstream GPUI and X11 support.
+- Sidebar drops its `IntoElement` impl; GPUI now provides it for every
+  `Element`.
+
 ## 0.13.8
 
 [Notes](docs/releases/v0.13.8.md)

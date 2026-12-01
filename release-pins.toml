@@ -1,5 +1,5 @@
 [rust]
-toolchain = "1.99.1"
+toolchain = "1.100.1"
 
 [shadcn]
 version = "4.19.0"
@@ -14,18 +14,18 @@ font_mono = "geist-mono"
 
 [gpui]
 package = "gpui-pre"
-version = "0.3.12"
-commit = "d2a4fb6ded7c470be25d1541281da3882495b65b"
+version = "0.3.15"
+commit = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4"
 
 [gpui_kit]
-version = "0.10.0"
-commit = "f697c3133d55c64fa8a5b67926147fb3dadd276d"
+version = "0.12.0"
+commit = "7fa360ad951364126c9d76b4842e2765b054c19f"
 
 [gpui_icons]
-version = "0.7.0"
-commit = "ed570f18318c01e8a198fd5a7815c6d55c503ce9"
-lucide_version = "1.63.0"
-lucide_commit = "2ca268e74888d3506b3319fb8f94aaaaf70ceca9"
+version = "0.8.0"
+commit = "PENDING"
+lucide_version = "1.85.0"
+lucide_commit = "a05d1700c9aad259b076faa696107d303823bec5"
 
 [geist]
 version = "1.7.1"
@@ -37,6 +37,6 @@ sans_semibold_sha256 = "b9f52322d6d20a7ff1e7fe1310ff12ec851aebb83d24f8b4f1d41492
 mono_regular_sha256 = "5a0de4b3d54ab272f76a1d8c84b7fb24c67bbec6591d5300e61c7bc10094b6c8"
 
 [wasm]
-rust = "nightly-2026-08-17"
+rust = "nightly-2026-11-28"
 wasm_bindgen = "0.2.127"
 trunk = "0.21.14"
