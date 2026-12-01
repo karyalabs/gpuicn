@@ -4,6 +4,15 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.13
+
+[Notes](docs/releases/v0.13.13.md)
+
+### Changed
+
+- Lightbox: a fitted image keeps a margin from the window's edges and the
+  previous and next buttons.
+
 ## 0.13.12
 
 [Notes](docs/releases/v0.13.12.md)
