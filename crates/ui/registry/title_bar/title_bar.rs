@@ -328,35 +328,39 @@ impl RenderOnce for WindowControls {
                 .h_full()
                 .flex_shrink_0()
                 .when(draws_window_controls(window), |row| {
-                    row.when(supported.minimize, |row| {
-                        row.child(control(
-                            Control::Minimize,
-                            None,
+                    // On Windows GPUI asks the title bar's drag area before
+                    // the controls' own areas, so without this the whole bar
+                    // answers "caption" and a click on maximize does nothing.
+                    row.when(cfg!(target_os = "windows"), |row| row.occlude())
+                        .when(supported.minimize, |row| {
+                            row.child(control(
+                                Control::Minimize,
+                                None,
+                                self.on_sidebar,
+                                &theme,
+                                cx,
+                            ))
+                        })
+                        .when(supported.maximize, |row| {
+                            row.child(control(
+                                if maximized {
+                                    Control::Restore
+                                } else {
+                                    Control::Maximize
+                                },
+                                None,
+                                self.on_sidebar,
+                                &theme,
+                                cx,
+                            ))
+                        })
+                        .child(control(
+                            Control::Close,
+                            self.on_close.clone(),
                             self.on_sidebar,
                             &theme,
                             cx,
                         ))
-                    })
-                    .when(supported.maximize, |row| {
-                        row.child(control(
-                            if maximized {
-                                Control::Restore
-                            } else {
-                                Control::Maximize
-                            },
-                            None,
-                            self.on_sidebar,
-                            &theme,
-                            cx,
-                        ))
-                    })
-                    .child(control(
-                        Control::Close,
-                        self.on_close.clone(),
-                        self.on_sidebar,
-                        &theme,
-                        cx,
-                    ))
                 });
         apply_style(row, &self.style)
     }

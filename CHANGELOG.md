@@ -4,6 +4,15 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.9
+
+[Notes](docs/releases/v0.13.9.md)
+
+### Fixed
+
+- Title Bar and Window Controls: on Windows, minimize, maximize and close
+  answer a single click instead of acting as the draggable caption.
+
 ## 0.13.8
 
 [Notes](docs/releases/v0.13.8.md)
