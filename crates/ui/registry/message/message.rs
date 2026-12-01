@@ -139,6 +139,7 @@ pub struct Message {
     avatar: Option<AnyElement>,
     author: Option<SharedString>,
     author_element: Option<AnyElement>,
+    author_hover: Option<BuildActions>,
     on_author_click: Option<AuthorHandler>,
     timestamp: Option<SharedString>,
     timestamp_tooltip: Option<SharedString>,
@@ -172,6 +173,7 @@ impl Message {
             avatar: None,
             author: None,
             author_element: None,
+            author_hover: None,
             on_author_click: None,
             timestamp: None,
             timestamp_tooltip: None,
@@ -228,6 +230,17 @@ impl Message {
     /// and `on_author_click`.
     pub fn author_element(mut self, element: impl IntoElement) -> Self {
         self.author_element = Some(element.into_any_element());
+        self
+    }
+    /// Builds an element shown after the name only while the row is hovered
+    /// or selected, such as Mattermost's "Update your status" on your own
+    /// posts. Unlike a `group_hover` style it takes no room while hidden, so
+    /// the time keeps its place beside the name.
+    pub fn author_hover_with(
+        mut self,
+        build: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.author_hover = Some(Box::new(build));
         self
     }
     /// Sets the time shown beside the name, such as "10:42 AM".
@@ -402,13 +415,17 @@ impl RenderOnce for Message {
         let selected = self.highlight == MessageHighlight::Selected;
         // Only the hovered or selected row lays out its action bar; a hidden
         // bar in every row cost each frame its layout, hitboxes and paint.
-        let hover = self.actions.is_some().then(|| {
+        let hover = (self.actions.is_some() || self.author_hover.is_some()).then(|| {
             window.use_keyed_state((self.id.clone(), "hover"), cx, |_, _| HoverState::default())
         });
         let show_actions = selected
             || hover
                 .as_ref()
                 .is_some_and(|hover| hover.read(cx).row || hover.read(cx).bar);
+        let author_hover = self
+            .author_hover
+            .filter(|_| show_actions && !self.continuation)
+            .map(|build| build(window, cx));
         let actions = match self.actions {
             Some(Actions::Built(actions)) if show_actions => Some(actions),
             Some(Actions::Lazy(build)) if show_actions => Some(build(window, cx)),
@@ -518,6 +535,7 @@ impl RenderOnce for Message {
                         .whitespace_nowrap()
                         .child(author)
                 }))
+                .children(author_hover)
                 .children(self.timestamp.clone().map(|time| {
                     time_tooltip(
                         div().id((self.id.clone(), "timestamp")),
@@ -1546,6 +1564,51 @@ mod tests {
             cx.debug_bounds("bar-b").is_some(),
             "the bar stays under the pointer"
         );
+    }
+
+    struct AuthorHoverProbe;
+
+    impl Render for AuthorHoverProbe {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(600.))
+                .pt(px(40.))
+                .flex()
+                .flex_col()
+                .children(["a", "b"].map(|id| {
+                    let row = Message::new(id)
+                        .author("Arya")
+                        .timestamp("10:42")
+                        .child("Hello")
+                        .author_hover_with(move |_, _| {
+                            div()
+                                .w(px(80.))
+                                .h(px(10.))
+                                .debug_selector(move || format!("extra-{id}"))
+                                .into_any_element()
+                        });
+                    div().debug_selector(move || format!("row-{id}")).child(row)
+                }))
+        }
+    }
+
+    /// The author's hover element shows only on the hovered row, and takes
+    /// no room on the others.
+    #[gpui_kit::test]
+    fn author_hover_shows_only_on_the_hovered_row(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let window = cx.add_window(|_, _| AuthorHoverProbe);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("extra-a").is_none() && cx.debug_bounds("extra-b").is_none());
+        let row = cx.debug_bounds("row-b").expect("row drew");
+        cx.simulate_mouse_move(row.center(), None, gpui_kit::Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds("extra-b").is_some(),
+            "the hovered row shows it"
+        );
+        assert!(cx.debug_bounds("extra-a").is_none());
     }
 
     struct ReactionsProbe;
