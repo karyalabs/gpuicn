@@ -324,6 +324,14 @@ impl RenderOnce for Drawer {
             .child(scope.boundary(false))
             .child(scope.boundary(true));
         let style = content.style;
+        // On a phone the panel reaches the screen's edges, so its content
+        // keeps clear of the status bar, notch, home indicator and keyboard
+        // on the edges it touches.
+        let insets = if gpui_kit::is_mobile() {
+            window.insets().effective()
+        } else {
+            gpui_kit::Edges::default()
+        };
         let mut body = Some(
             div()
                 .flex()
@@ -331,6 +339,10 @@ impl RenderOnce for Drawer {
                 .flex_1()
                 .min_h(px(0.))
                 .min_w(px(0.))
+                .when(side != DrawerSide::Bottom, |d| d.pt(insets.top))
+                .when(side != DrawerSide::Top, |d| d.pb(insets.bottom))
+                .when(side != DrawerSide::Right, |d| d.pl(insets.left))
+                .when(side != DrawerSide::Left, |d| d.pr(insets.right))
                 .children(content.children),
         );
         let grip_after = matches!(side, DrawerSide::Top | DrawerSide::Left);

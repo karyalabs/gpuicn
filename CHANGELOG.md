@@ -4,6 +4,18 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.12
+
+[Notes](docs/releases/v0.13.12.md)
+
+### Changed
+
+- App: `app::run` builds only where GPUI Kit has a platform, so an app using
+  gpuicn now compiles for iOS and Android.
+- Title bar: draws no window controls on iOS and Android.
+- Drawer: keeps its content clear of a phone's safe area (notch, home
+  indicator) and on-screen keyboard.
+
 ## 0.13.11
 
 [Notes](docs/releases/v0.13.11.md)
