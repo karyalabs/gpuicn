@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.16
+
+[Notes](docs/releases/v0.13.16.md)
+
+### Added
+
+- Markdown: `MarkdownBlocks::html_as_text` shows raw HTML as text.
+
 ## 0.13.15
 
 [Notes](docs/releases/v0.13.15.md)
