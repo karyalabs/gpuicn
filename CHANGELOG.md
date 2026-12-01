@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.15
+
+[Notes](docs/releases/v0.13.15.md)
+
+### Added
+
+- Attachment: `thumbnail` shows an image small on a file card.
+
 ## 0.13.14
 
 [Notes](docs/releases/v0.13.14.md)

@@ -41,6 +41,7 @@ pub struct Attachment {
     meta: Option<SharedString>,
     icon: LucideIcon,
     image: Option<ImageSource>,
+    thumbnail: Option<ImageSource>,
     dimensions: Option<(f32, f32)>,
     max_size: Option<(Pixels, Pixels)>,
     status: AttachmentStatus,
@@ -60,6 +61,7 @@ impl Attachment {
             meta: None,
             icon: LucideIcon::File,
             image: None,
+            thumbnail: None,
             dimensions: None,
             max_size: None,
             status: AttachmentStatus::Ready,
@@ -82,6 +84,12 @@ impl Attachment {
     /// Shows an image thumbnail instead of a file card.
     pub fn image(mut self, source: impl Into<ImageSource>) -> Self {
         self.image = Some(source.into());
+        self
+    }
+    /// Keeps the file card and shows `source` small in place of the
+    /// file-type icon, as a file list shows an image beside its name.
+    pub fn thumbnail(mut self, source: impl Into<ImageSource>) -> Self {
+        self.thumbnail = Some(source.into());
         self
     }
     /// Sizes the image thumbnail from the file's pixel size, such as the
@@ -368,15 +376,19 @@ impl RenderOnce for Attachment {
                         } else {
                             colors.muted
                         })
-                        .child(
-                            lucide(self.icon)
-                                .size(theme.space(5.))
-                                .text_color(if failed {
+                        .map(|tile| match self.thumbnail {
+                            Some(source) if !failed => tile.child(
+                                clipped_image(source, theme.radius.md, ObjectFit::Cover, &theme)
+                                    .size_full(),
+                            ),
+                            _ => tile.child(lucide(self.icon).size(theme.space(5.)).text_color(
+                                if failed {
                                     colors.destructive
                                 } else {
                                     colors.muted_foreground
-                                }),
-                        ),
+                                },
+                            )),
+                        }),
                 )
                 .child(
                     div()
@@ -464,16 +476,27 @@ mod tests {
             _: &mut gpui_kit::Context<Self>,
         ) -> impl gpui_kit::IntoElement {
             use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
-            gpui_kit::div().flex().flex_col().items_start().child(
-                gpui_kit::div().w(px(200.)).flex().flex_col().child(
-                    gpui_kit::div().debug_selector(|| "picture".into()).child(
-                        super::Attachment::new("banner", "banner.png")
-                            .image("banner.png")
-                            .dimensions(1600, 600)
-                            .max_size(px(480.), px(350.)),
+            gpui_kit::div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(
+                    gpui_kit::div().w(px(200.)).flex().flex_col().child(
+                        gpui_kit::div().debug_selector(|| "picture".into()).child(
+                            super::Attachment::new("banner", "banner.png")
+                                .image("banner.png")
+                                .dimensions(1600, 600)
+                                .max_size(px(480.), px(350.)),
+                        ),
                     ),
-                ),
-            )
+                )
+                .child(
+                    gpui_kit::div().debug_selector(|| "card".into()).child(
+                        super::Attachment::new("listed", "listed.png")
+                            .meta("PNG 8KB")
+                            .thumbnail("listed.png"),
+                    ),
+                )
         }
     }
 
@@ -487,6 +510,19 @@ mod tests {
         assert!(
             (f32::from(bounds.size.height) - 75.).abs() < 1.,
             "{bounds:?}"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_thumbnail_keeps_the_file_card(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Column);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // The card's 240 × 56 box, not an image tile.
+        let bounds = cx.debug_bounds("card").unwrap();
+        assert_eq!(
+            (f32::from(bounds.size.width), f32::from(bounds.size.height)),
+            (240., 56.)
         );
     }
 }
