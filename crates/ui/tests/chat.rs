@@ -384,7 +384,12 @@ fn composer_autocompletes_submits_and_hands_keys_to_the_app(cx: &mut TestAppCont
                     let people = ["arya", "aryan", "bo"]
                         .into_iter()
                         .filter(|name| name.starts_with(query.as_ref()))
-                        .map(|name| ComposerSuggestion::new(format!("@{name}"), name));
+                        // Headings sit between the rows without taking
+                        // a place in the keyboard order.
+                        .map(|name| {
+                            ComposerSuggestion::new(format!("@{name}"), name)
+                                .section(if name == "bo" { "Others" } else { "Members" })
+                        });
                     view.state
                         .update(cx, |state, cx| state.set_suggestions(people, cx));
                 }
