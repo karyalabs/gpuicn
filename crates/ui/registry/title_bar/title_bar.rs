@@ -204,11 +204,15 @@ struct DragState {
 /// Whether this window draws its own minimize, maximize and close controls:
 /// Windows, and Linux under client-side decorations. macOS keeps its traffic
 /// lights, a server-decorated Linux window gets the window manager's, and the
-/// web has none.
+/// web, iOS and Android have none.
 pub fn draws_window_controls(window: &Window) -> bool {
     let client_decorated = matches!(window.window_decorations(), Decorations::Client { .. });
     let is_linux = cfg!(target_os = "linux");
-    !cfg!(target_os = "macos") && !cfg!(target_family = "wasm") && (!is_linux || client_decorated)
+    let is_mobile = cfg!(any(target_os = "ios", target_os = "android"));
+    !cfg!(target_os = "macos")
+        && !cfg!(target_family = "wasm")
+        && !is_mobile
+        && (!is_linux || client_decorated)
 }
 
 /// The left inset that keeps content clear of the macOS traffic lights, 80px
