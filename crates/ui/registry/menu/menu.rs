@@ -30,6 +30,7 @@ pub struct MenuItem {
     checked: Option<bool>,
     radio: bool,
     link: bool,
+    destructive: bool,
     handler: Option<Handler>,
     children: Vec<MenuItem>,
     separator: bool,
@@ -49,6 +50,7 @@ impl MenuItem {
             checked: None,
             radio: false,
             link: false,
+            destructive: false,
             handler: None,
             children: Vec::new(),
             separator: false,
@@ -125,6 +127,12 @@ impl MenuItem {
     /// Marks a link; the caller handles navigation through `on_click`.
     pub fn link(mut self) -> Self {
         self.link = true;
+        self
+    }
+    /// Tints the item in the theme's destructive color, as shadcn/ui's
+    /// destructive variant does, for actions such as leaving or deleting.
+    pub fn destructive(mut self) -> Self {
+        self.destructive = true;
         self
     }
     /// Creates an item containing another level of menu entries.
@@ -600,7 +608,15 @@ impl Render for MenuState {
                     // button's fixed height would press the two lines together.
                     .when(item.description.is_some(), |b| b.h_auto().py(t.space(0.75)))
                     .rounded(t.radius.sm)
-                    .when(selected, |b| b.bg(t.colors.accent).aria_active_descendant())
+                    .when(selected, |b| {
+                        b.bg(if item.destructive {
+                            t.colors.destructive.opacity(0.1)
+                        } else {
+                            t.colors.accent
+                        })
+                        .aria_active_descendant()
+                    })
+                    .when(item.destructive, |b| b.text_color(t.colors.destructive))
                     .map(|b| disabled::dim(b, item.disabled))
                     .when_some(item.checked, |b, checked| {
                         b.aria_toggled(if checked {
@@ -637,12 +653,15 @@ impl Render for MenuState {
                                 .items_center()
                                 .child(slot(window, cx)),
                         ),
-                        (None, Some(icon)) => b.child(
-                            lucide(icon)
-                                .flex_shrink_0()
-                                .size(t.space(4.))
-                                .text_color(t.colors.muted_foreground),
-                        ),
+                        (None, Some(icon)) => {
+                            b.child(lucide(icon).flex_shrink_0().size(t.space(4.)).text_color(
+                                if item.destructive {
+                                    t.colors.destructive
+                                } else {
+                                    t.colors.muted_foreground
+                                },
+                            ))
+                        }
                         (None, None) => b,
                     })
                     .child(
