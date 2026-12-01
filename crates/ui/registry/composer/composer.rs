@@ -42,6 +42,10 @@ pub struct ComposerSuggestion {
     pub description: Option<SharedString>,
     /// A leading Lucide icon, such as `Hash` for channels.
     pub icon: Option<LucideIcon>,
+    /// The heading of the group the entry starts or continues, such as
+    /// "Channel members". A heading shows above the first entry of each run
+    /// of entries that share it.
+    pub section: Option<SharedString>,
 }
 
 impl ComposerSuggestion {
@@ -52,6 +56,7 @@ impl ComposerSuggestion {
             label: label.into(),
             description: None,
             icon: None,
+            section: None,
         }
     }
     /// Adds secondary text after the label.
@@ -62,6 +67,11 @@ impl ComposerSuggestion {
     /// Adds a leading Lucide icon.
     pub fn icon(mut self, icon: LucideIcon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// Puts the entry under a heading, such as "Special mentions".
+    pub fn section(mut self, section: impl Into<SharedString>) -> Self {
+        self.section = Some(section.into());
         self
     }
 }
@@ -721,129 +731,147 @@ impl Render for ComposerState {
             (None, Some(active)) => Some((Some(active.trigger), active.start)),
             (None, None) => None,
         };
-        let popup = open
-            .filter(|_| !self.suggestions.is_empty())
-            .and_then(|(trigger, start)| {
-                // Both rectangles come from the editor's last layout, so their
-                // difference stays right even if the page moved since then.
-                let input = self.input.read(cx);
-                let active = trigger;
-                let trigger = input.range_to_bounds(&(start..start));
-                let (Some(trigger), Some(text)) = (trigger, input.text_bounds()) else {
-                    // The caret has no position until the editor's first layout.
-                    window.request_animation_frame();
-                    return None;
-                };
-                let anchor = trigger.origin - text.origin + text_inset(&theme);
-                Some((active, anchor))
-            })
-            .map(|(active, anchor)| {
-                let leading = self.leading.clone();
-                let rows: Vec<AnyElement> = self
-                    .suggestions
-                    .clone()
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, suggestion)| {
-                        let selected = index == self.highlighted;
-                        let leading = leading
-                            .as_ref()
-                            .and_then(|slot| slot(&suggestion, window, cx));
-                        div()
-                            .id((
-                                id.clone(),
-                                SharedString::from(format!("suggestion-{index}")),
-                            ))
-                            .test_support()
-                            .role(Role::ListBoxOption)
-                            .aria_label(suggestion.label.clone())
-                            .aria_selected(selected)
-                            .when(selected, |row| row.aria_active_descendant())
-                            .flex_row_in(dir)
-                            .items_center()
-                            .gap(theme.space(2.))
-                            .h(theme.space(8.))
-                            .px(theme.space(2.))
-                            .rounded(theme.radius.md)
-                            .cursor_pointer()
-                            .when(selected, |row| row.bg(colors.muted))
-                            .on_hover(cx.listener(move |this, hovered, _, cx| {
-                                if *hovered && this.highlighted != index {
-                                    this.highlighted = index;
-                                    cx.notify();
-                                }
-                            }))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.accept(index, window, cx);
-                                this.focus(window, cx);
-                            }))
-                            .map(|row| match (leading, suggestion.icon) {
-                                (Some(leading), _) => row.child(
-                                    div().flex_shrink_0().flex().items_center().child(leading),
-                                ),
-                                (None, Some(icon)) => row.child(
-                                    lucide(icon)
-                                        .size(theme.space(4.))
+        let popup =
+            open.filter(|_| !self.suggestions.is_empty())
+                .and_then(|(trigger, start)| {
+                    // Both rectangles come from the editor's last layout, so their
+                    // difference stays right even if the page moved since then.
+                    let input = self.input.read(cx);
+                    let active = trigger;
+                    let trigger = input.range_to_bounds(&(start..start));
+                    let (Some(trigger), Some(text)) = (trigger, input.text_bounds()) else {
+                        // The caret has no position until the editor's first layout.
+                        window.request_animation_frame();
+                        return None;
+                    };
+                    let anchor = trigger.origin - text.origin + text_inset(&theme);
+                    Some((active, anchor))
+                })
+                .map(|(active, anchor)| {
+                    let leading = self.leading.clone();
+                    let mut previous_section: Option<SharedString> = None;
+                    let mut rows: Vec<AnyElement> = Vec::new();
+                    for (index, suggestion) in self.suggestions.clone().into_iter().enumerate() {
+                        if suggestion.section.is_some() && suggestion.section != previous_section {
+                            rows.push(
+                                div()
+                                    .flex_row_in(dir)
+                                    .items_center()
+                                    .h(theme.space(7.))
+                                    .px(theme.space(2.))
+                                    .when(index > 0, |heading| heading.mt(theme.space(1.)))
+                                    .text_size(theme.text(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(colors.muted_foreground)
+                                    .children(
+                                        suggestion.section.clone().map(|section| {
+                                            SharedString::from(section.to_uppercase())
+                                        }),
+                                    )
+                                    .into_any_element(),
+                            );
+                        }
+                        previous_section = suggestion.section.clone();
+                        rows.push({
+                            let selected = index == self.highlighted;
+                            let leading = leading
+                                .as_ref()
+                                .and_then(|slot| slot(&suggestion, window, cx));
+                            div()
+                                .id((
+                                    id.clone(),
+                                    SharedString::from(format!("suggestion-{index}")),
+                                ))
+                                .test_support()
+                                .role(Role::ListBoxOption)
+                                .aria_label(suggestion.label.clone())
+                                .aria_selected(selected)
+                                .when(selected, |row| row.aria_active_descendant())
+                                .flex_row_in(dir)
+                                .items_center()
+                                .gap(theme.space(2.))
+                                .h(theme.space(8.))
+                                .px(theme.space(2.))
+                                .rounded(theme.radius.md)
+                                .cursor_pointer()
+                                .when(selected, |row| row.bg(colors.muted))
+                                .on_hover(cx.listener(move |this, hovered, _, cx| {
+                                    if *hovered && this.highlighted != index {
+                                        this.highlighted = index;
+                                        cx.notify();
+                                    }
+                                }))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.accept(index, window, cx);
+                                    this.focus(window, cx);
+                                }))
+                                .map(|row| match (leading, suggestion.icon) {
+                                    (Some(leading), _) => row.child(
+                                        div().flex_shrink_0().flex().items_center().child(leading),
+                                    ),
+                                    (None, Some(icon)) => row.child(
+                                        lucide(icon)
+                                            .size(theme.space(4.))
+                                            .flex_shrink_0()
+                                            .text_color(colors.muted_foreground),
+                                    ),
+                                    (None, None) => row,
+                                })
+                                .child(
+                                    div()
                                         .flex_shrink_0()
-                                        .text_color(colors.muted_foreground),
-                                ),
-                                (None, None) => row,
-                            })
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(suggestion.label.clone()),
+                                )
+                                .children(suggestion.description.clone().map(|description| {
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .text_color(colors.muted_foreground)
+                                        .child(description)
+                                }))
+                                .into_any_element()
+                        });
+                    }
+                    let list_label = locale::text(
+                        cx,
+                        match active {
+                            Some('@') => UiText::People,
+                            Some('~') => UiText::Channels,
+                            Some(':') => UiText::Emoji,
+                            Some('/') => UiText::Commands,
+                            _ => UiText::Suggestions,
+                        },
+                    );
+                    // The list hangs from the trigger toward the reading end.
+                    let x = if dir.is_rtl() {
+                        anchor.x + theme.space(2.)
+                    } else {
+                        anchor.x - theme.space(2.)
+                    };
+                    deferred(
+                        anchored()
+                            .position_mode(AnchoredPositionMode::Local)
+                            .position(point(x, anchor.y - px(4.)))
+                            .anchor(dir.anchor(Anchor::BottomLeft))
+                            .snap_to_window_with_margin(theme.space(2.))
                             .child(
                                 div()
-                                    .flex_shrink_0()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(suggestion.label.clone()),
-                            )
-                            .children(suggestion.description.clone().map(|description| {
-                                div()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .text_color(colors.muted_foreground)
-                                    .child(description)
-                            }))
-                            .into_any_element()
-                    })
-                    .collect();
-                let list_label = locale::text(
-                    cx,
-                    match active {
-                        Some('@') => UiText::People,
-                        Some('~') => UiText::Channels,
-                        Some(':') => UiText::Emoji,
-                        Some('/') => UiText::Commands,
-                        _ => UiText::Suggestions,
-                    },
-                );
-                // The list hangs from the trigger toward the reading end.
-                let x = if dir.is_rtl() {
-                    anchor.x + theme.space(2.)
-                } else {
-                    anchor.x - theme.space(2.)
-                };
-                deferred(
-                    anchored()
-                        .position_mode(AnchoredPositionMode::Local)
-                        .position(point(x, anchor.y - px(4.)))
-                        .anchor(dir.anchor(Anchor::BottomLeft))
-                        .snap_to_window_with_margin(theme.space(2.))
-                        .child(
-                            div()
-                                .id((id.clone(), "suggestions"))
-                                .role(Role::ListBox)
-                                .aria_label(list_label)
-                                .occlude()
-                                .w(theme.space(72.))
-                                .max_h(theme.space(72.))
-                                .overflow_y_scroll()
-                                .map(|list| surface::menu(list, &theme))
-                                .children(rows),
-                        ),
-                )
-                .with_priority(1)
-            });
+                                    .id((id.clone(), "suggestions"))
+                                    .role(Role::ListBox)
+                                    .aria_label(list_label)
+                                    .occlude()
+                                    .w(theme.space(72.))
+                                    .max_h(theme.space(72.))
+                                    .overflow_y_scroll()
+                                    .map(|list| surface::menu(list, &theme))
+                                    .children(rows),
+                            ),
+                    )
+                    .with_priority(1)
+                });
 
         div()
             .id(id)
