@@ -4,6 +4,15 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.11
+
+[Notes](docs/releases/v0.13.11.md)
+
+### Added
+
+- Message: `author_hover_with` builds an element shown after the name only
+  while the row is hovered or selected; it takes no room otherwise.
+
 ## 0.13.10
 
 [Notes](docs/releases/v0.13.10.md)
