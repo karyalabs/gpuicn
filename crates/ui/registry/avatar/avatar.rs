@@ -260,7 +260,8 @@ impl RenderOnce for Avatar {
                 let loading = fallback.clone();
                 clipped_image_with(
                     source,
-                    image_size / 2.,
+                    // A picture sized through `Styled` stays a circle.
+                    styled_width.unwrap_or(image_size) / 2.,
                     ObjectFit::Cover,
                     &frame_theme,
                     |image| image.with_loading(loading).with_fallback(fallback),
