@@ -23,7 +23,7 @@ commit = "7fa360ad951364126c9d76b4842e2765b054c19f"
 
 [gpui_icons]
 version = "0.8.0"
-commit = "PENDING"
+commit = "064bbfa8e0d4b5dc3a884f62c6dc00727ab215d9"
 lucide_version = "1.85.0"
 lucide_commit = "a05d1700c9aad259b076faa696107d303823bec5"
 
