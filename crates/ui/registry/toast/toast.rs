@@ -474,7 +474,6 @@ mod tests {
     fn notices_present_time_out_and_leave_on_their_deadlines(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
         let state = cx.update(|cx| cx.new(ToastState::new));
-        let start = Instant::now();
         state.update(cx, |state, cx| {
             state.push(
                 "saved",
@@ -482,6 +481,10 @@ mod tests {
                 cx,
             );
             state.push("pinned", Notice::new("Pinned").persistent(), cx);
+            // Read the clock after pushing: a push starts its timers from
+            // the real clock, and on a slow runner a clock read before it
+            // falls short of the entry motion's deadline.
+            let start = Instant::now();
             assert_eq!(state.deadlines.len(), 2, "both wait for their entry motion");
             assert!(state.timer.is_some());
 
@@ -584,7 +587,6 @@ mod tests {
         cx.update(super::super::theme::init);
         let reasons = Reasons::default();
         let state = cx.update(|cx| cx.new(ToastState::new));
-        let start = Instant::now();
         state.update(cx, |state, cx| {
             state.push(
                 "saved",
@@ -610,6 +612,9 @@ mod tests {
                     .on_dismiss(record(&reasons, "update")),
                 cx,
             );
+            // After the pushes, which start their timers from the real
+            // clock.
+            let start = Instant::now();
             state.advance(start + Duration::from_millis(401), cx);
             state.advance(start + Duration::from_millis(2402), cx);
             assert!(
