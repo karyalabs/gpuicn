@@ -128,14 +128,14 @@ description = "A trigger that opens a Calendar popover and shows the chosen date
 category = "forms"
 since = "0.9.6"
 preview_height = 520
-dependencies = ["calendar", "button"]
+dependencies = ["calendar", "button", "field"]
 
 [components.date_time_picker]
 description = "A date and time picker: a Calendar popover with an hour and minute field, 12- or 24-hour."
 category = "forms"
 since = "0.9.6"
 preview_height = 520
-dependencies = ["date_picker", "calendar", "button", "input"]
+dependencies = ["date_picker", "calendar", "button", "input", "field"]
 
 [components.field]
 description = "Composes a control with its label, description, and errors."

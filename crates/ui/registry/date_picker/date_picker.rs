@@ -73,6 +73,25 @@ impl DatePicker {
     }
 }
 
+// The trigger opens a popover, so a press on the field's label does not
+// focus it; the field's error text says what is wrong.
+impl super::field::FieldControl for DatePicker {
+    fn field_label_focus(&self, _: &App) -> Option<gpui_kit::FocusHandle> {
+        None
+    }
+
+    fn into_field_control(
+        self,
+        label: SharedString,
+        disabled: bool,
+        _invalid: bool,
+    ) -> gpui_kit::AnyElement {
+        let disabled = self.disabled || disabled;
+        let label = self.label.clone().unwrap_or(label);
+        self.aria_label(label).disabled(disabled).into_any_element()
+    }
+}
+
 impl Styled for DatePicker {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
@@ -205,6 +224,36 @@ mod tests {
             assert_eq!(state.read(cx).selected(), CalendarDate::new(2026, 3, 16));
             window.find_by_label("Due date, Monday, March 16, 2026");
             assert!(window.try_find_by_label("March 2026").is_none(), "closed");
+        });
+    }
+
+    struct FieldForm {
+        state: Entity<CalendarState>,
+    }
+
+    impl Render for FieldForm {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().p(gpui_kit::px(8.)).child(
+                super::super::field::Field::from_control(
+                    "freeze",
+                    DatePicker::new("freeze-date", &self.state),
+                )
+                .label("Code freeze")
+                .error("Pick a day."),
+            )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn in_a_field_the_label_names_the_trigger(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let window = cx.add_window(|_, cx| FieldForm {
+            state: cx.new(CalendarState::new),
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.find_by_label("Code freeze");
         });
     }
 }

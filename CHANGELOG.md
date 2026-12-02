@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.22
+
+[Notes](docs/releases/v0.13.22.md)
+
+### Added
+
+- Date Picker, Date Time Picker: both work as a `Field` control, with a label, description and error.
+
 ## 0.13.21
 
 [Notes](docs/releases/v0.13.21.md)

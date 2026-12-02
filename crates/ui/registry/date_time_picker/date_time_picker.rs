@@ -568,6 +568,25 @@ impl DateTimePicker {
     }
 }
 
+// The trigger opens a popover, so a press on the field's label does not
+// focus it; the field's error text says what is wrong.
+impl super::field::FieldControl for DateTimePicker {
+    fn field_label_focus(&self, _: &App) -> Option<FocusHandle> {
+        None
+    }
+
+    fn into_field_control(
+        self,
+        label: SharedString,
+        disabled: bool,
+        _invalid: bool,
+    ) -> gpui_kit::AnyElement {
+        let disabled = self.disabled || disabled;
+        let label = self.label.clone().unwrap_or(label);
+        self.aria_label(label).disabled(disabled).into_any_element()
+    }
+}
+
 impl Styled for DateTimePicker {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
