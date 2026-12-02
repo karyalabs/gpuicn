@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.18
+
+[Notes](docs/releases/v0.13.18.md)
+
+### Changed
+
+- Menu: an item whose shortcut is a bare key, such as `R`, runs when that key is pressed.
+
 ## 0.13.17
 
 [Notes](docs/releases/v0.13.17.md)
