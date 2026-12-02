@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
+use super::menu::{MenuItem, MenuState};
 use super::theme::{
     UiText, UiTheme, locale,
     primitives::{control, disabled, focus},
@@ -12,6 +13,7 @@ use gpui_kit::base::{
     InputBase,
     input::{InputBaseState, InputEditorStyle, InputModeKind},
 };
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     AccessibleAction, App, ClipboardItem, ContentMask, Context, ElementId, Entity,
@@ -77,6 +79,9 @@ pub struct Misspellings {
     ranges: Vec<Range<usize>>,
     text: SharedString,
     menu: Option<SpellingMenuHandler>,
+    /// The right-click menu where the platform has no native popup
+    /// (Linux, the web), drawn by the textarea.
+    drawn: Entity<MenuState>,
     _subscription: Subscription,
 }
 
@@ -110,6 +115,7 @@ impl Misspellings {
             input: input.clone(),
             ranges: Vec::new(),
             menu: None,
+            drawn: gpui_kit::AppContext::new(cx, |cx| MenuState::new([], cx)),
             _subscription: subscription,
         }
     }
@@ -222,7 +228,28 @@ impl Misspellings {
 pub struct SpellingMenu {
     range: Range<usize>,
     word: SharedString,
-    menu: NativeMenu,
+    entries: Vec<Entry>,
+}
+
+/// A row of the right-click menu, shown natively on macOS and Windows and
+/// drawn elsewhere.
+enum Entry {
+    Item {
+        label: SharedString,
+        action: Box<dyn gpui_kit::Action>,
+        disabled: bool,
+    },
+    Separator,
+}
+
+impl Entry {
+    fn item(label: SharedString, action: Box<dyn gpui_kit::Action>) -> Self {
+        Self::Item {
+            label,
+            action,
+            disabled: false,
+        }
+    }
 }
 
 impl SpellingMenu {
@@ -241,7 +268,7 @@ impl SpellingMenu {
             range: self.range.clone(),
             text: text.clone(),
         };
-        self.push(|menu| menu.menu(text, Box::new(action)));
+        self.entries.push(Entry::item(text, Box::new(action)));
         self
     }
     /// Adds an item that dispatches the application's own action.
@@ -250,47 +277,105 @@ impl SpellingMenu {
         label: impl Into<SharedString>,
         action: Box<dyn gpui_kit::Action>,
     ) -> &mut Self {
-        let label = label.into();
-        self.push(|menu| menu.menu(label, action));
+        self.entries.push(Entry::item(label.into(), action));
         self
     }
     /// Adds a separator line.
     pub fn separator(&mut self) -> &mut Self {
-        self.push(NativeMenu::separator);
+        self.entries.push(Entry::Separator);
         self
-    }
-    fn push(&mut self, add: impl FnOnce(NativeMenu) -> NativeMenu) {
-        self.menu = add(std::mem::take(&mut self.menu));
     }
 }
 
-/// Cut, Copy, Paste and Select All, after `menu`'s own items.
-fn edit_menu(menu: NativeMenu, copyable: bool, editable: bool, cx: &App) -> NativeMenu {
-    let menu = if menu.is_empty() {
-        menu
-    } else {
-        menu.separator()
+/// Cut, Copy, Paste and Select All, after the menu's own items.
+fn edit_entries(entries: &mut Vec<Entry>, copyable: bool, editable: bool, cx: &App) {
+    if !entries.is_empty() {
+        entries.push(Entry::Separator);
+    }
+    let item = |label: UiText, disabled: bool, action: Box<dyn gpui_kit::Action>| Entry::Item {
+        label: locale::text(cx, label),
+        action,
+        disabled,
     };
-    menu.menu_with_disabled(
-        locale::text(cx, UiText::Cut),
-        !(editable && copyable),
-        Box::new(gpui_kit::base::input::Cut),
-    )
-    .menu_with_disabled(
-        locale::text(cx, UiText::Copy),
-        !copyable,
-        Box::new(gpui_kit::base::input::Copy),
-    )
-    .menu_with_disabled(
-        locale::text(cx, UiText::Paste),
-        !editable,
-        Box::new(gpui_kit::base::input::Paste),
-    )
-    .separator()
-    .menu(
-        locale::text(cx, UiText::SelectAll),
-        Box::new(gpui_kit::base::input::SelectAll),
-    )
+    entries.extend([
+        item(
+            UiText::Cut,
+            !(editable && copyable),
+            Box::new(gpui_kit::base::input::Cut),
+        ),
+        item(
+            UiText::Copy,
+            !copyable,
+            Box::new(gpui_kit::base::input::Copy),
+        ),
+        item(
+            UiText::Paste,
+            !editable,
+            Box::new(gpui_kit::base::input::Paste),
+        ),
+        Entry::Separator,
+        item(
+            UiText::SelectAll,
+            false,
+            Box::new(gpui_kit::base::input::SelectAll),
+        ),
+    ]);
+}
+
+/// Shows the menu as the platform's own popup.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn show_menu(
+    entries: Vec<Entry>,
+    position: gpui_kit::Point<gpui_kit::Pixels>,
+    _: &Entity<MenuState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mut menu = NativeMenu::new();
+    for entry in entries {
+        menu = match entry {
+            Entry::Item {
+                label,
+                action,
+                disabled,
+            } => menu.menu_with_disabled(label, disabled, action),
+            Entry::Separator => menu.separator(),
+        };
+    }
+    menu.show(position, window, cx);
+}
+
+/// Draws the menu where there is no native popup. GPUI Kit's drawn
+/// fallback lives in its own window root, which an app with a root view of
+/// its own doesn't have, so the menu never showed on Linux or the web.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn show_menu(
+    entries: Vec<Entry>,
+    position: gpui_kit::Point<gpui_kit::Pixels>,
+    drawn: &Entity<MenuState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let items: Vec<MenuItem> = entries
+        .into_iter()
+        .enumerate()
+        .map(|(index, entry)| match entry {
+            Entry::Separator => MenuItem::separator(),
+            Entry::Item {
+                label,
+                action,
+                disabled,
+            } => MenuItem::new(("input-menu", index as u64), label)
+                .disabled(disabled)
+                // Runs once the menu has closed and handed focus back to the
+                // input, so the input's own actions reach it.
+                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx)),
+        })
+        .collect();
+    drawn.update(cx, |menu, cx| {
+        menu.set_items(items, cx);
+        menu.open_at(Some(position), window, cx);
+    });
 }
 
 /// Paints a 1px wavy underline under each misspelled range that is laid out.
@@ -536,7 +621,8 @@ impl RenderOnce for Textarea {
                             });
                         })
                     })
-                    .child(misspelling_underlines(input, misspellings, &theme))
+                    .child(misspelling_underlines(input, misspellings.clone(), &theme))
+                    .child(misspellings.read(cx).drawn.clone())
             }
             None => root,
         };
@@ -566,7 +652,8 @@ fn install_spelling_menu(
             };
             let found = misspellings.read(cx).range_at(cursor);
             let handler = misspellings.read(cx).menu.clone();
-            let mut menu = NativeMenu::new();
+            let drawn = misspellings.read(cx).drawn.clone();
+            let mut entries = Vec::new();
             if let (Some(range), Some(handler), true) = (found, handler, editable) {
                 let mut spelling = SpellingMenu {
                     word: value
@@ -575,18 +662,18 @@ fn install_spelling_menu(
                         .to_string()
                         .into(),
                     range,
-                    menu,
+                    entries,
                 };
                 handler(&mut spelling, window, cx);
-                menu = spelling.menu;
+                entries = spelling.entries;
             }
-            edit_menu(
-                menu,
+            edit_entries(
+                &mut entries,
                 capabilities.is_copyable(),
                 editable && !capabilities.is_readonly(),
                 cx,
-            )
-            .show(position, window, cx);
+            );
+            show_menu(entries, position, &drawn, window, cx);
         }));
     });
 }
@@ -924,13 +1011,48 @@ mod spelling_tests {
 
     #[gpui_kit::test]
     fn the_spelling_menu_puts_suggestions_above_the_edit_items(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
         let mut menu = SpellingMenu {
             range: 0..3,
             word: "teh".into(),
-            menu: NativeMenu::new(),
+            entries: Vec::new(),
         };
         menu.suggestion("the").suggestion("ten");
-        let menu = cx.update(|cx| edit_menu(menu.menu, false, true, cx));
-        assert!(!menu.is_empty());
+        let mut entries = menu.entries;
+        cx.update(|cx| edit_entries(&mut entries, false, true, cx));
+        let labels: Vec<_> = entries
+            .iter()
+            .map(|entry| match entry {
+                Entry::Item { label, .. } => label.to_string(),
+                Entry::Separator => "-".into(),
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            ["the", "ten", "-", "Cut", "Copy", "Paste", "-", "Select All"]
+        );
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[gpui_kit::test]
+    fn a_right_click_draws_the_menu_where_there_is_no_native_one(cx: &mut TestAppContext) {
+        let (view, mut cx) = notes("see teh cat", cx);
+        let misspellings = cx.update(|_, cx| view.read(cx).misspellings.clone());
+        cx.update(|_, cx| {
+            misspellings.update(cx, |m, cx| {
+                m.set(std::iter::once(4..7), cx);
+                m.on_menu(|menu, _, _| {
+                    menu.suggestion("the");
+                });
+            })
+        });
+        cx.run_until_parked();
+        // On "teh", in the textarea's first line.
+        let point = gpui_kit::point(px(40.), px(16.));
+        cx.simulate_mouse_down(point, MouseButton::Right, gpui_kit::Modifiers::default());
+        cx.simulate_mouse_up(point, MouseButton::Right, gpui_kit::Modifiers::default());
+        cx.run_until_parked();
+        let drawn = cx.update(|_, cx| misspellings.read(cx).drawn.clone());
+        cx.update(|_, cx| assert!(drawn.read(cx).is_open(), "the drawn menu opens"));
     }
 }

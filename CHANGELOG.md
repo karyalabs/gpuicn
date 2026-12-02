@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.20
+
+[Notes](docs/releases/v0.13.20.md)
+
+### Fixed
+
+- Input: a textarea's right-click menu (spelling suggestions, Cut, Copy, Paste) shows on Linux and the web.
+
 ## 0.13.19
 
 [Notes](docs/releases/v0.13.19.md)
