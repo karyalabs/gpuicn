@@ -3,7 +3,9 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use super::menu::{MenuItem, MenuState};
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+use super::menu::MenuItem;
+use super::menu::MenuState;
 use super::theme::{
     UiText, UiTheme, locale,
     primitives::{control, disabled, focus},
