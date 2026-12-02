@@ -48,3 +48,24 @@ pub(crate) fn disabled(
         .disabled(true)
         .w(px(240.))
 }
+
+/// Multiple
+///
+/// With `multiple`, each pick becomes a removable chip and the list stays
+/// open for the next one. Backspace in the empty search removes the last
+/// pick.
+pub(crate) fn multiple(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let state = window.use_keyed_state("multiple.state", cx, |window, cx| {
+        let mut state = SelectState::new(countries(), window, cx).multiple(true);
+        state.set_values(["in".into(), "no".into()], cx);
+        state
+    });
+    combobox(&state)
+        .aria_label("Countries")
+        .placeholder("Add a country…")
+        .w(px(320.))
+}

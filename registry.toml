@@ -191,7 +191,7 @@ description = "Displays a list of options for the user to pick from."
 category = "forms"
 since = "0.2.0"
 preview_height = 360
-dependencies = ["field"]
+dependencies = ["field", "tag"]
 
 [components.slider]
 description = "Selects a value or range along a track."

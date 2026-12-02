@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.23
+
+[Notes](docs/releases/v0.13.23.md)
+
+### Added
+
+- Select, Combobox: `SelectState::multiple(true)` lets people pick any number of options, shown as removable chips.
+
 ## 0.13.22
 
 [Notes](docs/releases/v0.13.22.md)

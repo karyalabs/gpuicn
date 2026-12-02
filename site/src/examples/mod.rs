@@ -54,7 +54,7 @@ examples! {
     checkbox_group: several_checked, disabled;
     collapsible: text_trigger, show_more;
     color_picker: without_swatches, disabled;
-    combobox: empty, disabled;
+    combobox: empty, disabled, multiple;
     command: inline, keywords;
     composer: send_button_only, formatting_buttons;
     context_menu: on_a_list_row, checked_items;

@@ -2,6 +2,7 @@
 use super::{
     field::FieldControl,
     input::{Input, InputEvent, InputState},
+    tag::Tag,
     theme::{UiText, UiTheme, apply_style, locale},
 };
 use gpui_icons::{LucideIcon, lucide};
@@ -45,6 +46,10 @@ impl SelectItem {
 /// Notifications emitted when a selector commits a value.
 pub enum SelectEvent {
     /// The newly committed value, or `None` after clearing the selection.
+    ///
+    /// In a multiple selection it is the value just picked or removed, or
+    /// `None` after clearing them all; read the picks with
+    /// `SelectState::values`.
     Change(Option<SharedString>),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,6 +77,9 @@ pub struct SelectState {
     loading: bool,
     /// The committed value's label, kept while `set_items` lists other options.
     value_label: Option<SharedString>,
+    multiple: bool,
+    /// A multiple selection's picks with their labels, in pick order.
+    chosen: Vec<SelectItem>,
     label: SharedString,
     placeholder: SharedString,
     style: StyleRefinement,
@@ -114,11 +122,67 @@ impl SelectState {
             invalid: false,
             loading: false,
             value_label: None,
+            multiple: false,
+            chosen: Vec::new(),
             label: "Selection".into(),
             placeholder: "Select…".into(),
             style: Default::default(),
             _subscription: subscription,
         }
+    }
+    /// Lets the reader pick any number of options. Picks show as removable
+    /// chips, a pick keeps the list open, and Backspace in an empty search
+    /// removes the last pick. Read them with `values`; each pick and
+    /// removal emits `SelectEvent::Change`.
+    pub fn multiple(mut self, multiple: bool) -> Self {
+        self.multiple = multiple;
+        self
+    }
+    /// Returns a multiple selection's values, in the order they were picked.
+    pub fn values(&self) -> Vec<SharedString> {
+        self.chosen.iter().map(|item| item.value.clone()).collect()
+    }
+    /// Returns a multiple selection's picks with their labels.
+    pub fn chosen(&self) -> &[SelectItem] {
+        &self.chosen
+    }
+    /// Replaces a multiple selection's picks. Values that are not among the
+    /// options keep the value as their label.
+    pub fn set_values(
+        &mut self,
+        values: impl IntoIterator<Item = SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut chosen: Vec<SelectItem> = Vec::new();
+        for value in values {
+            if chosen.iter().any(|item| item.value == value) {
+                continue;
+            }
+            let label = self
+                .items
+                .iter()
+                .chain(self.chosen.iter())
+                .find(|item| item.value == value)
+                .map_or_else(|| value.clone(), |item| item.label.clone());
+            chosen.push(SelectItem::new(value, label));
+        }
+        self.chosen = chosen;
+        cx.notify();
+    }
+    fn is_chosen(&self, value: &SharedString) -> bool {
+        if self.multiple {
+            self.chosen.iter().any(|item| &item.value == value)
+        } else {
+            self.value.as_ref() == Some(value)
+        }
+    }
+    fn remove(&mut self, value: &SharedString, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        self.chosen.retain(|item| &item.value != value);
+        cx.emit(SelectEvent::Change(Some(value.clone())));
+        cx.notify();
     }
     /// Returns the currently committed value.
     pub fn value(&self) -> Option<&SharedString> {
@@ -226,8 +290,12 @@ impl SelectState {
         if self.mode == Mode::Select || !self.editor_ready {
             return;
         }
-        let text = self
-            .committed_label()
+        let text = if self.multiple {
+            None
+        } else {
+            self.committed_label()
+        };
+        let text = text
             .or_else(|| {
                 (self.mode == Mode::Autocomplete)
                     .then(|| self.value.clone())
@@ -269,7 +337,8 @@ impl SelectState {
                 .iter()
                 .copied()
                 .find(|&i| {
-                    !self.items[i].disabled && Some(&self.items[i].value) == self.value.as_ref()
+                    !self.items[i].disabled
+                        && (self.multiple || Some(&self.items[i].value) == self.value.as_ref())
                 })
                 .or_else(|| visible.into_iter().find(|&i| !self.items[i].disabled));
         } else {
@@ -313,6 +382,24 @@ impl SelectState {
         if self.disabled || self.items[index].disabled {
             return;
         }
+        if self.multiple {
+            let item = self.items[index].clone();
+            let value = item.value.clone();
+            if self.is_chosen(&item.value) {
+                self.chosen.retain(|chosen| chosen.value != item.value);
+            } else {
+                self.chosen.push(item);
+            }
+            if self.mode != Mode::Select && !self.input.read(cx).value().is_empty() {
+                self.input
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+                self.open = true;
+            }
+            self.focus_handle(cx).focus(window, cx);
+            cx.emit(SelectEvent::Change(Some(value)));
+            cx.notify();
+            return;
+        }
         self.set_value(Some(self.items[index].value.clone()), window, cx);
         self.open = false;
         self.focus_handle(cx).focus(window, cx);
@@ -333,10 +420,35 @@ impl SelectState {
         }
     }
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chosen.clear();
         self.set_value(None, window, cx);
         self.set_open(true, window, cx);
         self.input.read(cx).focus_handle(cx).focus(window, cx);
         cx.emit(SelectEvent::Change(None));
+    }
+    /// The search shows the placeholder until a multiple selection has a
+    /// pick, whose chip then says what the field holds.
+    fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let placeholder = if self.multiple && !self.chosen.is_empty() {
+            SharedString::default()
+        } else {
+            self.placeholder.clone()
+        };
+        if self.input.read(cx).presentation().placeholder() != &placeholder {
+            self.input.update(cx, |input, cx| {
+                input.set_placeholder(placeholder, window, cx)
+            });
+        }
+    }
+    fn chosen_text(&self) -> Option<SharedString> {
+        (!self.chosen.is_empty()).then(|| {
+            self.chosen
+                .iter()
+                .map(|item| item.label.as_ref())
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into()
+        })
     }
 }
 impl EventEmitter<SelectEvent> for SelectState {}
@@ -408,6 +520,49 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_multiple_selection_toggles_picks_and_keeps_their_labels(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("apple", "Apple"),
+                        SelectItem::new("pear", "Pear"),
+                        SelectItem::new("plum", "Plum"),
+                    ],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            });
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.set_open(true, window, cx);
+                state.choose(2, window, cx);
+                state.choose(0, window, cx);
+                assert!(state.is_open(), "a pick keeps the list open");
+                assert_eq!(state.values(), vec!["plum", "apple"]);
+                assert_eq!(state.value(), None);
+                state.choose(2, window, cx);
+                assert_eq!(state.values(), vec!["apple"], "picking again removes it");
+                state.set_values(["pear".into(), "kiwi".into(), "pear".into()], cx);
+                state.set_items([SelectItem::new("fig", "Fig")], cx);
+                let labels: Vec<_> = state
+                    .chosen()
+                    .iter()
+                    .map(|item| item.label.clone())
+                    .collect();
+                assert_eq!(labels, vec!["Pear", "kiwi"], "labels outlive the options");
+                assert!(state.input.read(cx).value().is_empty());
+            });
+        });
+    }
+
+    #[gpui_kit::test]
     fn reopening_combobox_starts_with_all_options(cx: &mut gpui_kit::TestAppContext) {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
@@ -458,6 +613,9 @@ impl Render for SelectState {
         let colors = theme.colors;
         let id = ElementId::from(("select", cx.entity_id()));
         let editing = self.mode != Mode::Select;
+        if editing && self.multiple {
+            self.sync_placeholder(window, cx);
+        }
         let focused = self.focus_handle(cx).is_focused(window) && !self.disabled;
         let accessibility_label = if self.invalid {
             locale::text(cx, UiText::InvalidSelection(self.label.clone()))
@@ -484,7 +642,10 @@ impl Render for SelectState {
                 .disabled(self.disabled)
                 .accessibility_label(locale::text(cx, UiText::ShowOptions))
                 .size(theme.space(6.))
-                .on_click(cx.listener(|this, _, window, cx| this.set_open(!this.open, window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.input.read(cx).focus_handle(cx).focus(window, cx);
+                    this.set_open(!this.open, window, cx);
+                }))
                 .child(
                     lucide(LucideIcon::ChevronDown)
                         .size(theme.space(4.))
@@ -511,19 +672,62 @@ impl Render for SelectState {
                 .bg(colors.background)
                 .pr(theme.space(1.))
                 .child(
-                    Input::new(&self.input)
-                        .aria_label(self.label.clone())
-                        .disabled(self.disabled)
-                        .invalid(self.invalid)
-                        .bordered(false),
+                    div()
+                        .flex()
+                        .flex_1()
+                        .flex_wrap()
+                        .items_center()
+                        .min_w_0()
+                        .when(self.multiple && !self.chosen.is_empty(), |chips| {
+                            chips
+                                .gap(theme.space(1.))
+                                .pl(theme.space(1.))
+                                .py(theme.space(1.))
+                        })
+                        .children(
+                            self.multiple
+                                .then(|| {
+                                    self.chosen.iter().map(|item| {
+                                        let state = cx.entity();
+                                        let value = item.value.clone();
+                                        Tag::new(
+                                            (
+                                                ElementId::from((id.clone(), "chip")),
+                                                item.value.clone(),
+                                            ),
+                                            item.label.clone(),
+                                        )
+                                        .on_remove(
+                                            move |_, _, cx| {
+                                                state.update(cx, |this, cx| this.remove(&value, cx))
+                                            },
+                                        )
+                                    })
+                                })
+                                .into_iter()
+                                .flatten(),
+                        )
+                        .child(
+                            div().flex_1().min_w(theme.space(20.)).child(
+                                Input::new(&self.input)
+                                    .aria_label(self.label.clone())
+                                    .disabled(self.disabled)
+                                    .invalid(self.invalid)
+                                    .bordered(false),
+                            ),
+                        ),
                 )
                 .child(clear)
                 .child(toggle)
                 .into_any_element()
         } else {
-            let text = self
-                .committed_label()
-                .unwrap_or_else(|| self.placeholder.clone());
+            let picked = if self.multiple {
+                self.chosen_text()
+            } else {
+                self.committed_label()
+            };
+            let has_value = picked.is_some();
+            let text = picked.unwrap_or_else(|| self.placeholder.clone());
             div()
                 .id((id.clone(), "trigger"))
                 .flex()
@@ -547,7 +751,7 @@ impl Render for SelectState {
                 })
                 .px(theme.space(2.5))
                 .bg(colors.background)
-                .text_color(if self.value.is_some() {
+                .text_color(if has_value {
                     colors.foreground
                 } else {
                     colors.muted_foreground
@@ -559,7 +763,7 @@ impl Render for SelectState {
                             this.set_open(!this.open, window, cx);
                         }))
                 })
-                .child(text)
+                .child(div().flex_1().min_w_0().truncate().child(text))
                 .child(
                     lucide(LucideIcon::ChevronDown)
                         .size(theme.space(4.))
@@ -604,13 +808,14 @@ impl Render for SelectState {
             }
             for i in visible {
                 let item = &self.items[i];
+                let chosen = self.is_chosen(&item.value);
                 list = list.child(
                     Button::new((id.clone(), item.value.clone()))
                         .role(Role::ListBoxOption)
                         .focusable(false)
                         .disabled(item.disabled)
                         .accessibility_label(item.label.clone())
-                        .aria_selected(Some(&item.value) == self.value.as_ref())
+                        .aria_selected(chosen)
                         .w_full()
                         .justify_start()
                         .h(theme.space(8.))
@@ -627,7 +832,16 @@ impl Render for SelectState {
                         .on_click(
                             cx.listener(move |this, _, window, cx| this.choose(i, window, cx)),
                         )
-                        .child(item.label.clone()),
+                        .child(item.label.clone())
+                        .when(self.multiple && chosen, |row| {
+                            row.child(
+                                div().flex_1().flex().justify_end().child(
+                                    lucide(LucideIcon::Check)
+                                        .size(theme.space(4.))
+                                        .text_color(colors.foreground),
+                                ),
+                            )
+                        }),
                 );
             }
             content = content.child(
@@ -646,7 +860,14 @@ impl Render for SelectState {
             .open(self.open)
             .disabled(self.disabled)
             .accessibility_label(accessibility_label)
-            .accessibility_value(self.committed_label().unwrap_or_default())
+            .accessibility_value(
+                if self.multiple {
+                    self.chosen_text()
+                } else {
+                    self.committed_label()
+                }
+                .unwrap_or_default(),
+            )
             .when(!editing, |s| s.focus_handle(&self.focus))
             .on_open_change(move |open, window, cx| {
                 open_state.update(cx, |state, cx| state.set_open(open, window, cx))
@@ -678,6 +899,18 @@ impl Render for SelectState {
                 .capture_action(cx.listener(|this, _: &SelectDown, window, cx| {
                     this.navigate(1, window, cx);
                     cx.stop_propagation();
+                }))
+                .capture_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, _, cx| {
+                    if this.multiple
+                        && this.mode != Mode::Select
+                        && event.keystroke.key == "backspace"
+                        && !event.keystroke.modifiers.modified()
+                        && this.input.read(cx).value().is_empty()
+                        && let Some(last) = this.chosen.last().map(|item| item.value.clone())
+                    {
+                        this.remove(&last, cx);
+                        cx.stop_propagation();
+                    }
                 }))
                 .on_key_down(cx.listener(
                     move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
@@ -778,11 +1011,7 @@ impl RenderOnce for Select {
             state.label = label;
             state.placeholder = placeholder;
             state.style = self.style;
-            if state.input.read(cx).presentation().placeholder() != &state.placeholder {
-                state.input.update(cx, |input, cx| {
-                    input.set_placeholder(state.placeholder.clone(), window, cx)
-                });
-            }
+            state.sync_placeholder(window, cx);
         });
         self.state
     }
