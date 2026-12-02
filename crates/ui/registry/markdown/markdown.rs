@@ -102,7 +102,10 @@ pub fn markdown_with(
     view.style(style)
         .plugin(blocks)
         .code_block_actions(|block, _, _| CodeBlockActions {
-            lang: block.lang().filter(|lang| !lang.is_empty()),
+            lang: block
+                .lang()
+                .filter(|lang| !lang.is_empty())
+                .map(|lang| language_name(&lang)),
             code: block.code(),
         })
         .inline_code_style(
@@ -127,6 +130,68 @@ pub fn markdown_with(
         .text_size(theme.text(14.))
         .line_height(relative(1.45))
         .text_color(colors.foreground)
+}
+
+/// A fence's language as Mattermost labels it, such as "LaTeX" for
+/// `latex` and "JavaScript" for `js`; an unknown one as written.
+fn language_name(lang: &str) -> SharedString {
+    let name = match lang.to_ascii_lowercase().as_str() {
+        "actionscript" | "as" => "ActionScript",
+        "applescript" | "osascript" => "AppleScript",
+        "bash" | "sh" | "shell" | "zsh" => "Bash",
+        "c" | "h" => "C",
+        "clojure" | "clj" => "Clojure",
+        "coffeescript" | "coffee" => "CoffeeScript",
+        "cpp" | "c++" | "cc" | "cxx" | "hpp" => "C++",
+        "cs" | "csharp" | "c#" => "C#",
+        "css" => "CSS",
+        "dart" => "Dart",
+        "diff" | "patch" => "Diff",
+        "dockerfile" | "docker" => "Dockerfile",
+        "elixir" | "ex" | "exs" => "Elixir",
+        "erlang" | "erl" => "Erlang",
+        "fsharp" | "fs" | "f#" => "F#",
+        "go" | "golang" => "Go",
+        "graphql" | "gql" => "GraphQL",
+        "groovy" => "Groovy",
+        "haskell" | "hs" => "Haskell",
+        "html" | "xhtml" => "HTML",
+        "ini" => "INI",
+        "java" => "Java",
+        "javascript" | "js" | "jsx" | "mjs" => "JavaScript",
+        "json" => "JSON",
+        "julia" | "jl" => "Julia",
+        "kotlin" | "kt" => "Kotlin",
+        "latex" => "LaTeX",
+        "less" => "Less",
+        "lisp" => "Lisp",
+        "lua" => "Lua",
+        "makefile" | "make" | "mk" => "Makefile",
+        "markdown" | "md" => "Markdown",
+        "matlab" => "MATLAB",
+        "nix" => "Nix",
+        "objectivec" | "objc" | "obj-c" | "m" => "Objective-C",
+        "ocaml" | "ml" => "OCaml",
+        "perl" | "pl" => "Perl",
+        "php" => "PHP",
+        "powershell" | "ps1" | "pwsh" => "PowerShell",
+        "python" | "py" => "Python",
+        "r" => "R",
+        "ruby" | "rb" => "Ruby",
+        "rust" | "rs" => "Rust",
+        "scala" => "Scala",
+        "scss" => "SCSS",
+        "sql" => "SQL",
+        "swift" => "Swift",
+        "tex" => "TeX",
+        "toml" => "TOML",
+        "typescript" | "ts" | "tsx" => "TypeScript",
+        "vbnet" | "vb" => "VB.NET",
+        "xml" => "XML",
+        "yaml" | "yml" => "YAML",
+        _ => return SharedString::from(lang.to_string()),
+    };
+    SharedString::from(name)
 }
 
 /// How long a copy button shows "Copied" after a click.
@@ -1178,6 +1243,15 @@ mod image_tests {
     use super::*;
     use gpui_kit::{Context, Render, TestAppContext, VisualTestContext, test::TestQueryExt as _};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn code_blocks_name_their_language_as_mattermost_does() {
+        assert_eq!(language_name("latex").as_ref(), "LaTeX");
+        assert_eq!(language_name("js").as_ref(), "JavaScript");
+        assert_eq!(language_name("Rust").as_ref(), "Rust");
+        assert_eq!(language_name("cpp").as_ref(), "C++");
+        assert_eq!(language_name("brainfuck").as_ref(), "brainfuck");
+    }
 
     #[test]
     fn known_sizes_scale_to_fit_and_keep_their_shape() {
