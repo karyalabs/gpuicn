@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.19
+
+[Notes](docs/releases/v0.13.19.md)
+
+### Changed
+
+- Markdown: a code block names its language as Mattermost does ("LaTeX", "JavaScript").
+
 ## 0.13.18
 
 [Notes](docs/releases/v0.13.18.md)
