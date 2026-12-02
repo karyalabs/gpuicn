@@ -330,6 +330,7 @@ fn show_menu(
     entries: Vec<Entry>,
     position: gpui_kit::Point<gpui_kit::Pixels>,
     _: &Entity<MenuState>,
+    _: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -355,6 +356,7 @@ fn show_menu(
     entries: Vec<Entry>,
     position: gpui_kit::Point<gpui_kit::Pixels>,
     drawn: &Entity<MenuState>,
+    input: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -369,9 +371,13 @@ fn show_menu(
                 disabled,
             } => MenuItem::new(("input-menu", index as u64), label)
                 .disabled(disabled)
-                // Runs once the menu has closed and handed focus back to the
-                // input, so the input's own actions reach it.
-                .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx)),
+                // Sent to the input itself: the menu's focus is beside the
+                // input's in the tree, so Cut, Copy, Paste and Select All
+                // dispatched from it would not reach the input's handlers.
+                .on_click({
+                    let input = input.clone();
+                    move |_, window, cx| input.dispatch_action(action.as_ref(), window, cx)
+                }),
         })
         .collect();
     drawn.update(cx, |menu, cx| {
@@ -675,7 +681,8 @@ fn install_spelling_menu(
                 editable && !capabilities.is_readonly(),
                 cx,
             );
-            show_menu(entries, position, &drawn, window, cx);
+            let focus = input.read(cx).focus_handle(cx);
+            show_menu(entries, position, &drawn, &focus, window, cx);
         }));
     });
 }
@@ -718,7 +725,29 @@ impl InputCore {
     ) -> InputBase {
         let editor_style = Self::editor_style(theme);
         let direction = theme.direction;
+        // Every input gets Cut, Copy, Paste and Select All on a right-click;
+        // a textarea with misspellings replaces this with its own menu.
+        let menu = window.use_keyed_state(
+            ElementId::from(("input-menu", state.entity_id())),
+            cx,
+            |_, cx| MenuState::new([], cx),
+        );
+        let editable = !self.disabled && !self.read_only;
+        let drawn = menu.clone();
+        let input_focus = state.read(cx).focus_handle(cx);
+        let edit_menu: ContextMenuHandler =
+            Rc::new(move |_, capabilities, position, window, cx| {
+                let mut entries = Vec::new();
+                edit_entries(
+                    &mut entries,
+                    capabilities.is_copyable(),
+                    editable && !capabilities.is_readonly(),
+                    cx,
+                );
+                show_menu(entries, position, &drawn, &input_focus, window, cx);
+            });
         state.update(cx, |state, cx| {
+            state.on_context_menu(edit_menu);
             state.set_disabled(self.disabled, cx);
             state.set_readonly(self.read_only, cx);
             state.set_editor_style(editor_style);
@@ -802,8 +831,19 @@ impl InputCore {
                 })
             })
             .child(state)
+            .child(menu)
     }
 }
+
+type ContextMenuHandler = Rc<
+    dyn Fn(
+        gpui_kit::base::input::NativeMenu,
+        gpui_kit::base::input::InputContextMenuCapabilities,
+        gpui_kit::Point<gpui_kit::Pixels>,
+        &mut Window,
+        &mut App,
+    ),
+>;
 
 #[cfg(test)]
 mod tests {
@@ -1056,5 +1096,50 @@ mod spelling_tests {
         cx.run_until_parked();
         let drawn = cx.update(|_, cx| misspellings.read(cx).drawn.clone());
         cx.update(|_, cx| assert!(drawn.read(cx).is_open(), "the drawn menu opens"));
+    }
+
+    struct Plain(Entity<InputState>);
+
+    impl Render for Plain {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Input::new(&self.0)
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[gpui_kit::test]
+    fn a_plain_input_has_an_edit_menu(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let window = cx.add_window(|window, cx| {
+            let input = cx.new(|cx| InputState::new(window, cx));
+            input.update(cx, |input, cx| input.set_value("hello there", window, cx));
+            Plain(input)
+        });
+        let view = window.root(cx).unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let input = cx.update(|window, cx| {
+            window.activate_window();
+            let input = view.read(cx).0.clone();
+            input.update(cx, |input, cx| input.focus(window, cx));
+            window.draw(cx).clear(cx);
+            input
+        });
+        let point = gpui_kit::point(px(30.), px(12.));
+        cx.simulate_mouse_down(point, MouseButton::Right, gpui_kit::Modifiers::default());
+        cx.simulate_mouse_up(point, MouseButton::Right, gpui_kit::Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let focus = input.read(cx).focus_handle(cx);
+            assert!(!focus.is_focused(window), "the drawn menu takes focus");
+        });
+        // Paste is highlighted first (nothing is selected to cut or copy);
+        // Select All is the next item, and must reach the input.
+        cx.simulate_keystrokes("down enter");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let input = input.read(cx);
+            assert!(input.focus_handle(cx).is_focused(window), "focus returns");
+            assert_eq!(input.selected_range(), 0.."hello there".len());
+        });
     }
 }
