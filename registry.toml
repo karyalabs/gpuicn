@@ -159,6 +159,7 @@ preview_height = 520
 description = "A styled text input backed by native GPUI editing."
 category = "forms"
 since = "0.2.0"
+dependencies = ["menu"]
 
 [components.input_group]
 description = "Combines an input or textarea with inline addons and actions."

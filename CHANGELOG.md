@@ -11,6 +11,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Fixed
 
 - Input: every input and textarea has a right-click menu with Cut, Copy, Paste and Select All.
+- Registry: installing Input also installs Menu, which its right-click menu uses. 0.13.20 was not published because of this.
 
 ## 0.13.20
 
