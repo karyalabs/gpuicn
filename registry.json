@@ -944,6 +944,26 @@
           "target": "~/src/ui/button.rs"
         },
         {
+          "path": "registry/kbd/kbd.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/kbd.rs"
+        },
+        {
+          "path": "registry/menu/menu.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/menu.rs"
+        },
+        {
+          "path": "registry/input/input.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/input.rs"
+        },
+        {
+          "path": "registry/field/field.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/field.rs"
+        },
+        {
           "path": "registry/date_picker/date_picker.rs",
           "type": "registry:file",
           "target": "~/src/ui/date_picker.rs"
@@ -986,11 +1006,6 @@
           "target": "~/src/ui/button.rs"
         },
         {
-          "path": "registry/date_picker/date_picker.rs",
-          "type": "registry:file",
-          "target": "~/src/ui/date_picker.rs"
-        },
-        {
           "path": "registry/kbd/kbd.rs",
           "type": "registry:file",
           "target": "~/src/ui/kbd.rs"
@@ -1004,6 +1019,16 @@
           "path": "registry/input/input.rs",
           "type": "registry:file",
           "target": "~/src/ui/input.rs"
+        },
+        {
+          "path": "registry/field/field.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/field.rs"
+        },
+        {
+          "path": "registry/date_picker/date_picker.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/date_picker.rs"
         },
         {
           "path": "registry/date_time_picker/date_time_picker.rs",
