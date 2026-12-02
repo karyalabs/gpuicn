@@ -1,6 +1,6 @@
 [package]
 name = "gpuicn-showcase"
-version = "0.13.20"
+version = "0.13.21"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
