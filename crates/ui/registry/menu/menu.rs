@@ -314,6 +314,15 @@ impl MenuState {
             .flatten()
             .is_some_and(|i| !self.level(self.path.len())[i].children.is_empty())
     }
+    /// The enabled item at `depth` whose shortcut is the bare key `key`.
+    fn accelerator(&self, depth: usize, key: &str) -> Option<usize> {
+        self.level(depth).iter().position(|item| {
+            item.enabled()
+                && item.shortcut.as_deref().is_some_and(|shortcut| {
+                    !shortcut.contains('-') && shortcut.eq_ignore_ascii_case(key)
+                })
+        })
+    }
     fn level(&self, depth: usize) -> &[MenuItem] {
         let mut items = self.items.as_slice();
         for &index in self.path.iter().take(depth) {
@@ -442,6 +451,16 @@ impl MenuState {
                     cx,
                 );
             }
+        } else if let Some(index) = self.accelerator(depth, key) {
+            // An item whose shortcut is a bare key, such as "R", runs when
+            // that key is pressed, as native menus do with their hints.
+            self.activate(
+                depth,
+                index,
+                &ClickEvent::Keyboard(Default::default()),
+                window,
+                cx,
+            );
         } else {
             let items = self.level(depth);
             let enabled: Vec<_> = items
@@ -950,6 +969,43 @@ mod tests {
         let popup = cx.debug_bounds("menu-popup-0").expect("the menu is open");
         // Twelve 32px rows plus padding: taller than the old 288px cap.
         assert!(popup.size.height > px(12. * 32.), "{popup:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_bare_key_shortcut_runs_its_item(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let ran = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (view, cx) = cx.add_window_view({
+            let ran = ran.clone();
+            move |_, cx| LongMenu {
+                state: cx.new(|cx| {
+                    let item = |name: &'static str, key: &'static str| {
+                        let ran = ran.clone();
+                        MenuItem::new(name, name)
+                            .shortcut(key)
+                            .on_click(move |_, _, _| ran.borrow_mut().push(name))
+                    };
+                    MenuState::new(
+                        [
+                            item("Reply", "R"),
+                            item("Save", "S"),
+                            item("Zoom", "secondary-s"),
+                        ],
+                        cx,
+                    )
+                }),
+            }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| {
+            let state = view.read(cx).state.clone();
+            state.update(cx, |menu, cx| menu.open(window, cx));
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes("s");
+        cx.run_until_parked();
+        assert_eq!(*ran.borrow(), ["Save"]);
+        assert!(!view.read_with(cx, |menu, cx| menu.state.read(cx).open));
     }
 
     #[gpui_kit::test]
