@@ -1098,8 +1098,10 @@ mod spelling_tests {
         cx.update(|_, cx| assert!(drawn.read(cx).is_open(), "the drawn menu opens"));
     }
 
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     struct Plain(Entity<InputState>);
 
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     impl Render for Plain {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             Input::new(&self.0)
