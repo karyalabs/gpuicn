@@ -257,6 +257,11 @@
           "target": "~/src/ui/field.rs"
         },
         {
+          "path": "registry/tag/tag.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/tag.rs"
+        },
+        {
           "path": "registry/select/select.rs",
           "type": "registry:file",
           "target": "~/src/ui/select.rs"
@@ -677,6 +682,11 @@
           "path": "registry/field/field.rs",
           "type": "registry:file",
           "target": "~/src/ui/field.rs"
+        },
+        {
+          "path": "registry/tag/tag.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/tag.rs"
         },
         {
           "path": "registry/select/select.rs",
@@ -2361,6 +2371,11 @@
           "path": "registry/field/field.rs",
           "type": "registry:file",
           "target": "~/src/ui/field.rs"
+        },
+        {
+          "path": "registry/tag/tag.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/tag.rs"
         },
         {
           "path": "registry/select/select.rs",
