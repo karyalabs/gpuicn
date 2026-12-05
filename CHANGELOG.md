@@ -4,6 +4,18 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.25
+
+[Notes](docs/releases/v0.13.25.md)
+
+### Added
+
+- Markdown: `MarkdownImages::max_size` sets the largest box an inline image shows in.
+
+### Fixed
+
+- Markdown: an image wider than its column narrows and keeps its shape instead of letterboxing.
+
 ## 0.13.24
 
 [Notes](docs/releases/v0.13.24.md)
