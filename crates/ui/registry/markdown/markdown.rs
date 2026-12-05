@@ -576,7 +576,8 @@ impl MarkdownImages {
 
     /// The largest box an image of known size shows in, 360 by 200 unless
     /// set. Mattermost shows inline images up to 500px tall, for example.
-    /// An image never shows wider than its column.
+    /// An inline image is measured once at its box, not against the column,
+    /// so keep the width within the narrowest column it shows in.
     pub fn max_size(mut self, width: f32, height: f32) -> Self {
         self.largest = (width.max(1.), height.max(1.));
         self
@@ -717,10 +718,9 @@ impl MarkdownPlugin for MarkdownImages {
             .map(|frame| match (source, known) {
                 (Some(source), Some((width, height))) => {
                     let (width, height) = markdown_image_box_within(width, height, self.largest);
-                    // The box narrows to the column and its height follows
-                    // the width (a padding fraction resolves against the
-                    // width), so a narrowed image keeps its shape instead of
-                    // letterboxing in a fixed height.
+                    // The height follows the width through a padding
+                    // fraction, which resolves against the width: an `img`
+                    // with an auto height takes its natural height instead.
                     frame
                         .relative()
                         .w(px(width))

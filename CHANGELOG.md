@@ -12,10 +12,6 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 - Markdown: `MarkdownImages::max_size` sets the largest box an inline image shows in.
 
-### Fixed
-
-- Markdown: an image wider than its column narrows and keeps its shape instead of letterboxing.
-
 ## 0.13.24
 
 [Notes](docs/releases/v0.13.24.md)
