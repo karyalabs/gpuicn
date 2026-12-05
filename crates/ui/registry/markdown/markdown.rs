@@ -525,10 +525,19 @@ pub const MARKDOWN_IMAGE_MAX_HEIGHT: f32 = 200.;
 /// The box an inline image of `width` by `height` pixels takes: its own size,
 /// scaled down to fit 360 by 200 with its aspect ratio kept.
 pub fn markdown_image_box(width: u32, height: u32) -> (f32, f32) {
+    markdown_image_box_within(
+        width,
+        height,
+        (MARKDOWN_IMAGE_MAX_WIDTH, MARKDOWN_IMAGE_MAX_HEIGHT),
+    )
+}
+
+/// The box an inline image of `width` by `height` pixels takes inside
+/// `largest` (width, height): its own size, scaled down to fit with its
+/// aspect ratio kept.
+pub fn markdown_image_box_within(width: u32, height: u32, largest: (f32, f32)) -> (f32, f32) {
     let (width, height) = (width.max(1) as f32, height.max(1) as f32);
-    let scale = (MARKDOWN_IMAGE_MAX_WIDTH / width)
-        .min(MARKDOWN_IMAGE_MAX_HEIGHT / height)
-        .min(1.);
+    let scale = (largest.0 / width).min(largest.1 / height).min(1.);
     ((width * scale).round(), (height * scale).round())
 }
 
@@ -540,14 +549,15 @@ pub fn markdown_image_box(width: u32, height: u32) -> (f32, f32) {
 /// renders as the `placeholder` the application returns for it, such as a
 /// click-to-load [`ImagePlaceholder`], or else as its alt text in a muted
 /// frame. Images with a size from [`MarkdownImages::image_size`] take their
-/// own box, scaled to fit 360 by 200; others show 200px tall, at most 360px
-/// wide. Add `CustomEmoji` first so its images are not taken as ordinary
+/// own box, scaled to fit 360 by 200 (or [`MarkdownImages::max_size`]);
+/// others show 200px tall, at most 360px wide. Add `CustomEmoji` first so its images are not taken as ordinary
 /// images.
 pub struct MarkdownImages {
     resolve: ImageResolver,
     on_click: Option<ImageClick>,
     placeholder: Option<PlaceholderFor>,
     sizes: HashMap<SharedString, (u32, u32)>,
+    largest: (f32, f32),
 }
 
 impl MarkdownImages {
@@ -560,7 +570,16 @@ impl MarkdownImages {
             on_click: None,
             placeholder: None,
             sizes: HashMap::new(),
+            largest: (MARKDOWN_IMAGE_MAX_WIDTH, MARKDOWN_IMAGE_MAX_HEIGHT),
         }
+    }
+
+    /// The largest box an image of known size shows in, 360 by 200 unless
+    /// set. Mattermost shows inline images up to 500px tall, for example.
+    /// An image never shows wider than its column.
+    pub fn max_size(mut self, width: f32, height: f32) -> Self {
+        self.largest = (width.max(1.), height.max(1.));
+        self
     }
 
     /// Runs with the image URL when an image is clicked, for opening a lightbox.
@@ -661,7 +680,7 @@ impl MarkdownPlugin for MarkdownImages {
             // 16:9 at the usual height when nothing gives the size.
             let (width, height) = known
                 .or(placeholder.known_size())
-                .map(|(w, h)| markdown_image_box(w, h))
+                .map(|(w, h)| markdown_image_box_within(w, h, self.largest))
                 .unwrap_or((356., MARKDOWN_IMAGE_MAX_HEIGHT));
             return div()
                 .my(theme.space(1.))
@@ -697,16 +716,26 @@ impl MarkdownPlugin for MarkdownImages {
             })
             .map(|frame| match (source, known) {
                 (Some(source), Some((width, height))) => {
-                    let (width, height) = markdown_image_box(width, height);
-                    frame.child(
-                        super::theme::primitives::image(source)
-                            .debug_selector(|| "markdown-image".into())
-                            .w(px(width))
-                            .h(px(height))
-                            .max_w_full()
-                            .rounded(theme.radius.lg - px(1.))
-                            .object_fit(ObjectFit::Contain),
-                    )
+                    let (width, height) = markdown_image_box_within(width, height, self.largest);
+                    // The box narrows to the column and its height follows
+                    // the width (a padding fraction resolves against the
+                    // width), so a narrowed image keeps its shape instead of
+                    // letterboxing in a fixed height.
+                    frame
+                        .relative()
+                        .w(px(width))
+                        .max_w_full()
+                        .child(div().w_full().pb(relative(height / width)))
+                        .child(
+                            super::theme::primitives::image(source)
+                                .debug_selector(|| "markdown-image".into())
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full()
+                                .rounded(theme.radius.lg - px(1.))
+                                .object_fit(ObjectFit::Contain),
+                        )
                 }
                 (Some(source), None) => frame.child(
                     super::theme::primitives::image(source)
@@ -1270,6 +1299,14 @@ mod image_tests {
         assert_eq!(markdown_image_box(1200, 600), (360., 180.));
         assert_eq!(markdown_image_box(400, 800), (100., 200.));
         assert_eq!(markdown_image_box(64, 48), (64., 48.));
+        assert_eq!(
+            markdown_image_box_within(1920, 1080, (1200., 500.)),
+            (889., 500.)
+        );
+        assert_eq!(
+            markdown_image_box_within(3000, 600, (1200., 500.)),
+            (1200., 240.)
+        );
     }
 
     struct Post {
