@@ -33,6 +33,7 @@ use gpui_icons::{LucideIcon, lucide};
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::embed::{ImagePlaceholder, placeholder_in_box};
 use super::theme::{UiText, UiTheme, locale};
+use super::tooltip::{AnchoredTooltip as _, text_tooltip};
 
 /// Renders Markdown with Nova typography, code blocks, quotes and tables.
 ///
@@ -409,6 +410,8 @@ type ImageClick = Arc<dyn Fn(&SharedString, &mut Window, &mut App) + Send + Sync
 struct ResolvedImage {
     key: SharedString,
     alt: SharedString,
+    /// `![alt](url "title")`'s title, shown on hover.
+    title: Option<SharedString>,
 }
 
 /// Renders `![:tada:](emoji:tada)` images at the height of the surrounding
@@ -464,6 +467,7 @@ impl MarkdownPlugin for CustomEmoji {
                 ResolvedImage {
                     key: name.to_string().into(),
                     alt: alt.clone(),
+                    title: None,
                 },
             )
             .text(alt.clone())
@@ -627,6 +631,11 @@ impl MarkdownPlugin for MarkdownImages {
                 ResolvedImage {
                     key: image.url.clone().into(),
                     alt: alt.clone(),
+                    title: image
+                        .title
+                        .clone()
+                        .filter(|title| !title.is_empty())
+                        .map(Into::into),
                 },
             )
             .text(alt.clone())
@@ -670,6 +679,9 @@ impl MarkdownPlugin for MarkdownImages {
         let key = image.key.clone();
         div()
             .id(id)
+            .when_some(image.title.clone(), |frame, title| {
+                frame.anchored_tooltip(move |_, cx| text_tooltip(title.clone(), cx))
+            })
             .my(theme.space(1.))
             .rounded(theme.radius.lg)
             .overflow_hidden()

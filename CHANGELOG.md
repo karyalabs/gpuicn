@@ -4,6 +4,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.24
+
+[Notes](docs/releases/v0.13.24.md)
+
+### Added
+
+- Markdown: an image's title, `![alt](url "title")`, shows in a tooltip on hover.
+
 ## 0.13.23
 
 [Notes](docs/releases/v0.13.23.md)
