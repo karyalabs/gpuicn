@@ -55,6 +55,15 @@ pub(super) enum AppearanceSetting {
 }
 
 impl AppearanceSetting {
+    /// The command-line spelling.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::System => "system",
+        }
+    }
+
     fn variant(self) -> &'static str {
         match self {
             Self::Light => "Light",

@@ -343,6 +343,90 @@ pub fn main() {
     }
 }
 
+/// The `gpuicn init` command that repeats a `gpuicn new` set-up in its directory.
+fn init_command(
+    registry: Option<&str>,
+    output: &Path,
+    crate_mode: bool,
+    theme: &ThemeArgs,
+    all: bool,
+) -> String {
+    let mut command = String::from("gpuicn");
+    if let Some(registry) = registry {
+        command.push_str(&format!(" --registry {registry}"));
+    }
+    command.push_str(" init");
+    if output != Path::new("src/ui") {
+        command.push_str(&format!(" --output {}", output.display()));
+    }
+    if crate_mode {
+        command.push_str(" --crate");
+    }
+    if let Some(base_color) = &theme.base_color {
+        command.push_str(&format!(" --base-color {base_color}"));
+    }
+    if let Some(radius) = &theme.radius {
+        command.push_str(&format!(" --radius {radius}"));
+    }
+    if let Some(appearance) = theme.appearance {
+        command.push_str(&format!(" --appearance {}", appearance.name()));
+    }
+    if let Some(css) = &theme.theme {
+        command.push_str(&format!(" --theme {css}"));
+    }
+    if all {
+        command.push_str(" --all");
+    }
+    command
+}
+
+/// Declares the Rust version gpuicn needs in a manifest `cargo new` just wrote.
+fn set_rust_version(manifest_path: &Path) -> Result<()> {
+    let mut manifest: toml_edit::DocumentMut = fs::read_to_string(manifest_path)?
+        .parse()
+        .context("parse the new Cargo.toml")?;
+    if let Some(package) = manifest
+        .get_mut("package")
+        .and_then(toml_edit::Item::as_table_like_mut)
+        && !package.contains_key("rust-version")
+    {
+        package.insert(
+            "rust-version",
+            toml_edit::value(env!("CARGO_PKG_RUST_VERSION")),
+        );
+        fs::write(manifest_path, manifest.to_string())?;
+    }
+    Ok(())
+}
+
+/// Refuses a workspace root without a `[package]`: dependencies and `src/` there
+/// would break the workspace instead of setting up an app.
+fn ensure_package_manifest(root: &Path) -> Result<()> {
+    let Some(bytes) = current_file(&root.join("Cargo.toml"))? else {
+        return Ok(());
+    };
+    let manifest: toml::Table = toml::from_str(std::str::from_utf8(&bytes)?)
+        .context("parse Cargo.toml; nothing was changed")?;
+    if manifest.contains_key("package") {
+        return Ok(());
+    }
+    let members: Vec<&str> = manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(toml::Value::as_array)
+        .map(|members| members.iter().filter_map(toml::Value::as_str).collect())
+        .unwrap_or_default();
+    let members = if members.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", members.join(", "))
+    };
+    anyhow::bail!(
+        "{} has no [package]; it is a workspace root. Run `gpuicn init` inside the member crate that is your app{members}; nothing was changed",
+        root.join("Cargo.toml").display()
+    )
+}
+
 fn config_root(config: &Path) -> Result<PathBuf> {
     Ok(config
         .parent()
@@ -389,6 +473,14 @@ fn run(cli: Cli) -> Result<()> {
                 .status()
                 .context("run `cargo new`; is Cargo installed?")?;
             ensure!(status.success(), "`cargo new` failed");
+            set_rust_version(&path.join("Cargo.toml"))?;
+            let retry = init_command(cli.registry.as_deref(), &output, crate_mode, &theme, all);
+            // Once gpuicn.toml exists it holds the registry, mode and theme.
+            let resume = if all {
+                "gpuicn init --all"
+            } else {
+                "gpuicn init"
+            };
             init(
                 &path.join("gpuicn.toml"),
                 cli.registry,
@@ -399,7 +491,19 @@ fn run(cli: Cli) -> Result<()> {
                     theme,
                     all,
                 },
-            )?;
+            )
+            .with_context(|| {
+                let command = if path.join("gpuicn.toml").exists() {
+                    resume
+                } else {
+                    &retry
+                };
+                format!(
+                    "{} was created but not set up; fix the cause, then finish with `cd {} && {command}`",
+                    path.display(),
+                    path.display()
+                )
+            })?;
             println!("Next: cd {} && cargo run", path.display());
         }
         Command::Build { source, output } => build(&source, &output)?,
@@ -539,6 +643,9 @@ fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<(
         || theme.radius.is_some()
         || theme.appearance.is_some()
         || theme.theme.is_some();
+    if !config_only {
+        ensure_package_manifest(&config_root(path)?)?;
+    }
     if current_file(path)?.is_none() {
         if let Some(name) = &theme.base_color {
             theme::base_color_css(name)?;
@@ -1065,10 +1172,8 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
 
     let main_path = root.join("src/main.rs");
     let main = current_file(&main_path)?;
-    let starter = match &main {
-        None => true,
-        Some(text) => text == CARGO_NEW_MAIN.as_bytes(),
-    };
+    // A library crate has no main.rs; only replace the `cargo new` default.
+    let starter = main.as_deref() == Some(CARGO_NEW_MAIN.as_bytes());
     let next = match config.mode {
         Mode::Source => "`gpuicn add <component>`",
         Mode::Crate => "use any `ui::<component>`; `gpuicn eject <component>` copies one to edit",
@@ -1108,6 +1213,11 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
         println!("\nReady. Run `cargo run`, then {next}; `gpuicn list` shows them all.");
     } else if main.as_deref() == Some(STARTER.as_bytes()) {
         println!("\nReady. Run `cargo run`, then {next}.");
+    } else if main.is_none() {
+        println!(
+            "\nNo {} (a library crate). Add `pub mod ui;` to src/lib.rs, start apps through `ui::app::run` or call `ui::theme::init(cx)` once, then {next}.",
+            main_path.display()
+        );
     } else {
         let text = String::from_utf8_lossy(main.as_deref().unwrap_or_default());
         println!("\nKeep {} (your code).", main_path.display());
@@ -1848,6 +1958,97 @@ mod tests {
         assert_eq!(config.theme, ThemeConfig::default());
         Ok(())
     }
+    #[test]
+    fn init_refuses_a_workspace_root_and_leaves_a_library_without_main() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let workspace = temp.path().join("workspace");
+        fs::create_dir_all(&workspace)?;
+        let manifest = "[workspace]\nmembers = [\"apps/desk\", \"crates/core\"]\n";
+        fs::write(workspace.join("Cargo.toml"), manifest)?;
+        let error = init(
+            &workspace.join("gpuicn.toml"),
+            Some("r".into()),
+            InitOptions {
+                output: "src/ui".into(),
+                config_only: false,
+                crate_mode: false,
+                theme: ThemeArgs::default(),
+                all: false,
+            },
+        )
+        .expect_err("a virtual manifest is refused");
+        let message = format!("{error:#}");
+        assert!(message.contains("apps/desk, crates/core"), "{message}");
+        assert_eq!(fs::read_to_string(workspace.join("Cargo.toml"))?, manifest);
+        assert!(!workspace.join("gpuicn.toml").exists());
+        assert!(!workspace.join("src").exists());
+
+        // A library crate: everything set up except a starter main.rs.
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let library = temp.path().join("library");
+        fs::create_dir_all(library.join("src"))?;
+        fs::create_dir_all(library.join("assets/fonts"))?;
+        fs::write(
+            library.join("Cargo.toml"),
+            "[package]\nname = \"widgets\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )?;
+        fs::write(library.join("src/lib.rs"), "pub fn answer() -> u8 { 42 }\n")?;
+        for (file, _) in FONTS {
+            fs::copy(
+                repo.join("site/assets/fonts").join(file),
+                library.join("assets/fonts").join(file),
+            )?;
+        }
+        fs::write(library.join("assets/fonts/OFL.txt"), "license")?;
+        let config = Config {
+            version: 2,
+            registry: repo.join("site/pages/r").display().to_string(),
+            output: "src/ui".into(),
+            mode: Mode::Source,
+            theme: ThemeConfig::default(),
+        };
+        setup(&library, &config)?;
+        assert!(!library.join("src/main.rs").exists());
+        assert!(library.join("src/ui/app.rs").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn new_sets_the_rust_version_and_names_the_init_that_finishes_it() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let manifest = temp.path().join("Cargo.toml");
+        fs::write(
+            &manifest,
+            "[package]\nname = \"desk\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )?;
+        set_rust_version(&manifest)?;
+        let parsed: toml::Table = toml::from_str(&fs::read_to_string(&manifest)?)?;
+        assert_eq!(
+            parsed["package"]["rust-version"].as_str(),
+            Some(env!("CARGO_PKG_RUST_VERSION"))
+        );
+        let theme = ThemeArgs {
+            base_color: Some("zinc".into()),
+            appearance: Some(AppearanceSetting::Dark),
+            ..ThemeArgs::default()
+        };
+        assert_eq!(
+            init_command(None, Path::new("src/ui"), true, &theme, true),
+            "gpuicn init --crate --base-color zinc --appearance dark --all"
+        );
+        assert_eq!(
+            init_command(
+                Some("r"),
+                Path::new("src/widgets"),
+                false,
+                &ThemeArgs::default(),
+                false
+            ),
+            "gpuicn --registry r init --output src/widgets"
+        );
+        Ok(())
+    }
+
     #[test]
     fn names_normalize_and_unknown_names_get_suggestions() {
         assert_eq!(normalize(" Alert_Dialog "), "alert-dialog");
