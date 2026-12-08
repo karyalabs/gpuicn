@@ -24,6 +24,8 @@ REFERENCES = [
     ("README.md", r"cargo install gpuicn-cli --version " + V + " --locked"),
     ("README.md", r"gpuicn v" + V + " targets"),
     ("crates/ui/README.md", r"cargo install gpuicn-cli --version " + V + " --locked"),
+    ("crates/ui/README.md", r'gpuicn = "=' + V + '"'),
+    ("crates/ui/README.md", r"\n\| " + V + r" \| \d"),
     ("docs/registry.md", r"cargo install gpuicn-cli --version " + V + " --locked"),
     ("docs/registry.md", r"gpuicn v" + V + " supports"),
     ("docs/registry.md", r"karyalabs/gpuicn/v" + V + "/"),

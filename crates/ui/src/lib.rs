@@ -1,4 +1,6 @@
-//! Open-code shadcn visual ports for GPUI.
+#![doc = include_str!("../README.md")]
+//!
+//! ## Element IDs
 //!
 //! Component roots use a caller-owned [`gpui_kit::ElementId`] or a retained state entity.
 //! Keep IDs stable across renders and unique among siblings. Use semantic paths
