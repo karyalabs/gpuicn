@@ -107,7 +107,9 @@ pub fn run<V: gpui_kit::Render>(
             cx.new(|cx| root(window, cx))
         });
         cx.spawn(async move |_| {
-            window.await.expect("open the application window");
+            if let Err(error) = window.await {
+                window_failed(&error);
+            }
         })
         .detach();
         cx.activate(true);
@@ -120,6 +122,21 @@ pub fn run<V: gpui_kit::Render>(
     }
     #[cfg(not(target_family = "wasm"))]
     application.run(launch);
+}
+
+/// Without a usable GPU (a virtual machine, a missing driver) the window cannot
+/// open; say so in one line instead of a panic and its backtrace.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn window_failed(error: &dyn std::fmt::Display) -> ! {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        eprintln!(
+            "error: could not open the application window, which needs a working GPU driver: {error:#}"
+        );
+        std::process::exit(1);
+    }
+    #[cfg(target_family = "wasm")]
+    panic!("could not open the application window, which needs WebGPU: {error:#}");
 }
 
 /// The Geist families the default theme names, from the app's `assets/fonts`.
