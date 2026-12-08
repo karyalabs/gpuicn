@@ -276,8 +276,11 @@ impl RenderOnce for Toolbar {
                 if let Some(state) = &inputs[next] {
                     state.update(cx, |state, cx| state.select_all(window, cx));
                 }
-                active.update(cx, |value, _| *value = Some(target));
-                window.refresh();
+                // The keyed state re-renders only the view that owns it.
+                active.update(cx, |value, cx| {
+                    *value = Some(target);
+                    cx.notify();
+                });
                 cx.stop_propagation();
             })
             .children(children)

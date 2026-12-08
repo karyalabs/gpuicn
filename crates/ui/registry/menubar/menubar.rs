@@ -117,8 +117,11 @@ impl RenderOnce for Menubar {
                 } else {
                     target.focus(window, cx);
                 }
-                active.update(cx, |value, _| *value = next);
-                window.refresh();
+                // The keyed state re-renders only the view that owns it.
+                active.update(cx, |value, cx| {
+                    *value = next;
+                    cx.notify();
+                });
                 cx.stop_propagation();
             }),
             &self.style,

@@ -832,7 +832,7 @@ impl RenderOnce for Tree {
                                         let events =
                                             toggle_state.set_expanded(&toggle_id, !expanded);
                                         cx.stop_propagation();
-                                        window.refresh();
+                                        cx.notify(view);
                                         emit(toggle_events.as_ref(), &events, window, cx);
                                     },
                                 )
@@ -863,7 +863,7 @@ impl RenderOnce for Tree {
                         let mut events = vec![TreeEvent::Activate(node.clone())];
                         let expanded = list_state.is_expanded(&node);
                         events.extend(list_state.set_expanded(&node, !expanded));
-                        window.refresh();
+                        cx.notify(view);
                         events
                     }
                 }

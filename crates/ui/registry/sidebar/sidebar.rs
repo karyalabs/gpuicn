@@ -132,6 +132,8 @@ impl ParentElement for Sidebar {
 }
 impl RenderOnce for Sidebar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Repaint only the view that renders this sidebar after a roving key.
+        let view = window.current_view();
         let roving = self.roving_focus.then(|| {
             let model = window
                 .use_keyed_state(part(&self.id, "roving"), cx, |_, _| RovingModel::default())
@@ -201,6 +203,7 @@ impl RenderOnce for Sidebar {
                             // Capture: the scroll area under it scrolls on the arrows.
                             el.capture_key_down(move |event, window, cx| {
                                 if keys.handle_key(event, window, cx) {
+                                    cx.notify(view);
                                     cx.stop_propagation();
                                 }
                             })
@@ -347,7 +350,6 @@ impl RovingModel {
         roving.reveal(row);
         drop(roving);
         focus.focus(window, cx);
-        window.refresh();
         true
     }
 }
