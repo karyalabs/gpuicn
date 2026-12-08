@@ -142,39 +142,41 @@ fn launch(cx: &mut App) {
         ),
         cx,
     );
-    let _window = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                ..Default::default()
-            },
-            move |_window, cx| cx.new(move |_| Showcase::new(demo)),
-        )
-        .expect("failed to open showcase window");
-    #[cfg(target_family = "wasm")]
-    {
-        let mut async_cx = cx.to_async();
-        let update = wasm_bindgen::closure::Closure::<dyn FnMut(String, String, String)>::new(
-            move |theme: String, icon: String, style: String| {
-                let mode = match theme.as_str() {
-                    "light" => ThemeMode::Light,
-                    "dark" => ThemeMode::Dark,
-                    _ => return,
-                };
-                _window
-                    .update(&mut async_cx, |view, _, cx| {
-                        UiTheme::set(cx, site_theme::theme(mode, &style));
-                        if let Some(icon) = LucideIcon::from_name(&icon) {
-                            view.icon = icon;
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-            },
-        );
-        install_preview_updates(update.into_js_value());
-        preview_ready();
-    }
+    let window = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        },
+        move |_window, cx| cx.new(move |_| Showcase::new(demo)),
+    );
+    cx.spawn(async move |_cx| {
+        let _window = window.await.expect("failed to open showcase window");
+        #[cfg(target_family = "wasm")]
+        {
+            let mut async_cx = _cx.clone();
+            let update = wasm_bindgen::closure::Closure::<dyn FnMut(String, String, String)>::new(
+                move |theme: String, icon: String, style: String| {
+                    let mode = match theme.as_str() {
+                        "light" => ThemeMode::Light,
+                        "dark" => ThemeMode::Dark,
+                        _ => return,
+                    };
+                    _window
+                        .update(&mut async_cx, |view, _, cx| {
+                            UiTheme::set(cx, site_theme::theme(mode, &style));
+                            if let Some(icon) = LucideIcon::from_name(&icon) {
+                                view.icon = icon;
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            );
+            install_preview_updates(update.into_js_value());
+            preview_ready();
+        }
+    })
+    .detach();
     #[cfg(target_family = "wasm")]
     cx.activate(true);
     #[cfg(not(target_family = "wasm"))]

@@ -285,10 +285,7 @@ impl TreeState {
             return false;
         };
         node.children = children;
-        if self.replace_nodes(nodes).is_err() {
-            return false;
-        }
-        true
+        self.replace_nodes(nodes).is_ok()
     }
 
     /// Selection can hold one row (default) or several.

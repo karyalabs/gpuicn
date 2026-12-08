@@ -47,7 +47,7 @@ fn main() {
             UiTheme::set(cx, UiTheme::neutral_light());
 
             let bounds = Bounds::centered(None, size(px(1080.), px(700.)), cx);
-            cx.open_window(
+            let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
@@ -56,8 +56,11 @@ fn main() {
                     window.set_window_title("gpuicn adoption consumer");
                     cx.new(|cx| AdoptionConsumer::new(window, cx))
                 },
-            )
-            .expect("open adoption consumer");
+            );
+            cx.spawn(async move |_| {
+                window.await.expect("open adoption consumer");
+            })
+            .detach();
             cx.activate(true);
         });
 }
