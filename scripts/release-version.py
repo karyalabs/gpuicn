@@ -23,6 +23,7 @@ REFERENCES = [
     ("site/Cargo.toml", r'\[package\][^\[]*?\nversion = "' + V + '"'),
     ("README.md", r"cargo install gpuicn-cli --version " + V + " --locked"),
     ("README.md", r"gpuicn v" + V + " targets"),
+    ("README.md", r"\n\| " + V + r" \| \d"),
     ("crates/ui/README.md", r"cargo install gpuicn-cli --version " + V + " --locked"),
     ("crates/ui/README.md", r'gpuicn = "=' + V + '"'),
     ("crates/ui/README.md", r"\n\| " + V + r" \| \d"),

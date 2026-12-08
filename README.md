@@ -75,6 +75,11 @@ Your code reads `ui::button::Button` either way, so moving a component between
 the crate and your app never changes a call site. The theme always stays in the
 crate, so every component reads the same theme.
 
+To try the crate without the CLI, `cargo run -p gpuicn --example hello` in this
+repository opens a small app built from the `gpuicn` and `gpui-kit` crates
+alone; the [crate README](https://github.com/karyalabs/gpuicn/blob/main/crates/ui/README.md)
+has its Cargo.toml and `main.rs`.
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/karyalabs/gpuicn/main/docs/images/catalog-components.png" alt="gpuicn component catalog" width="100%">
 </p>
@@ -107,6 +112,15 @@ crate, so every component reads the same theme.
 
 ## Requirements and platform scope
 
+| gpuicn | GPUI Kit | gpui-pre | gpui-icons | Rust |
+| --- | --- | --- | --- | --- |
+| 0.14.0 | 0.13.0 | 0.3.16 | 0.9.0 | 1.100 |
+
+[GPUI Kit](https://github.com/longbridge/gpui-kit) is Longbridge's component
+framework for GPUI; its base controls supply the behavior gpuicn styles.
+`gpui-pre` is GPUI Kit's pinned snapshot of Zed's GPUI, which apps and
+components import as `gpui_kit::*`.
+
 Rust 1.100 or newer. gpuicn v0.14.0 targets GPUI Kit 0.13.0 and its pinned
 `gpui-pre` 0.3.16 runtime; import GPUI types through `gpui_kit`. Apps on another
 GPUI revision must migrate first. macOS native builds need Xcode's Metal toolchain;
@@ -117,6 +131,9 @@ The browser catalog renders the same Rust components through WebGPU and WASM.
 The WASM canvas does not expose a browser accessibility tree. Differences from
 shadcn and platform limits are documented per component in [docs/parity](https://github.com/karyalabs/gpuicn/tree/main/docs/parity) and
 in the catalog.
+
+**Stability.** gpuicn follows each GPUI Kit minor release with a gpuicn minor
+release. Patch releases add things or fix them.
 
 ## Example app
 
