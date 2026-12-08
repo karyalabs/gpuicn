@@ -132,8 +132,7 @@ gpuicn Workspace combines projects, tasks and local chat with saved state; pass
 Bug reports, parity gaps and component requests are welcome as
 [issues](https://github.com/karyalabs/gpuicn/issues). See
 [CONTRIBUTING.md](https://github.com/karyalabs/gpuicn/blob/main/CONTRIBUTING.md) for the development setup, the checks to run,
-and how to add a component. Project planning and validation records live in
-[docs/internal](https://github.com/karyalabs/gpuicn/tree/main/docs/internal).
+and how to add a component.
 
 ## License
 

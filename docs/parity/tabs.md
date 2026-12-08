@@ -7,5 +7,4 @@ The application passes the selected value and renders its matching panel. The ta
 
 The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
 exact exit animations and cross-platform screen-reader parity are not implied by
-the native component. See [migration qualification](../internal/validation/gpui-kit-migration.md)
-for the checks completed on this revision.
+the native component.

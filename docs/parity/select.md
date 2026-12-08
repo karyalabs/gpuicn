@@ -11,8 +11,7 @@ presentations expose the same state on their text editor.
 
 The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
 exact exit animations and cross-platform screen-reader parity are not implied by
-the native component. See [migration qualification](../internal/validation/gpui-kit-migration.md)
-for the checks completed on this revision.
+the native component.
 
 `SelectState::set_items` replaces the items while open, for results fetched
 as the person types, keeping the query, the value and the highlight when it

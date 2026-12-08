@@ -16,7 +16,7 @@ requests are welcome; say which checks you ran.
 | `xtask/` | `cargo xtask new-component <name> --category <id>` scaffolds a component in every place above. |
 | `web/` | The catalog website: static Astro pages with plain CSS, built with Bun. `bun run build` regenerates the catalog data first. |
 | `fixtures/registry-install` | A consumer app CI installs every component into. |
-| `docs/` | User docs; `docs/internal/` holds plans and validation records. |
+| `docs/` | User docs, per-component platform notes (`docs/parity/`) and release notes. |
 | `release-pins.toml` | Every pinned upstream version and hash. |
 
 ## Setup

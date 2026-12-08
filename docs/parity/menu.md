@@ -13,5 +13,4 @@ opens the submenu; moving to a sibling row closes it.
 
 The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
 exact exit animations and cross-platform screen-reader parity are not implied by
-the native component. See [migration qualification](../internal/validation/gpui-kit-migration.md)
-for the checks completed on this revision.
+the native component.
