@@ -24,7 +24,7 @@ components.
 
 ## Quick start
 
-Needs Rust 1.98 or newer. On Linux, first install GPUI's system libraries, for
+Needs Rust 1.100 or newer. On Linux, first install GPUI's system libraries, for
 example on Ubuntu:
 
 ```sh
