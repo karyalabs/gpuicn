@@ -667,7 +667,7 @@ mod tests {
         assert!(generated.contains("Appearance::Dark"));
         assert_eq!(
             fs::read_to_string(root.join("src/ui/mod.rs"))?,
-            "pub mod app_theme;\n"
+            "#![allow(dead_code, unused_imports)]\npub mod app_theme;\n"
         );
         syn::parse_file(&generated)?;
 

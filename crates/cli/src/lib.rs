@@ -40,8 +40,12 @@ const REGISTRY_SOURCE: &str = "crates/ui/registry";
 const CRATE_MOD: &str = "\
 //! gpuicn components, re-exported from the `gpuicn` crate.
 //! `gpuicn eject <component>` copies one here to edit; its `pub mod` replaces the crate's.
+#![allow(dead_code, unused_imports)]
 pub use gpuicn::*;
 ";
+/// Heads a generated `src/ui/mod.rs`: an app uses a few of each component's items,
+/// and the rest would otherwise warn in every build.
+const MOD_ALLOW: &str = "#![allow(dead_code, unused_imports)]\n";
 const CARGO_NEW_MAIN: &str = "fn main() {\n    println!(\"Hello, world!\");\n}\n";
 /// Geist files and their SHA-256 from release-pins.toml.
 const FONTS: [(&str, &str); 4] = [
@@ -992,7 +996,20 @@ fn declarations(existing: &str, modules: impl Iterator<Item = String>) -> Result
             declared.insert(name);
         }
     }
-    let mut text = existing.to_owned();
+    // Only a mod.rs gpuicn wrote (nothing but `pub mod` lines) gets the allow.
+    let generated = existing.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty()
+            || line
+                .strip_prefix("pub mod ")
+                .and_then(|rest| rest.strip_suffix(';'))
+                .is_some_and(valid_name)
+    });
+    let mut text = if generated {
+        format!("{MOD_ALLOW}{existing}")
+    } else {
+        existing.to_owned()
+    };
     for module in modules {
         if declared.insert(module.clone()) {
             if !text.is_empty() && !text.ends_with('\n') {
@@ -1841,7 +1858,7 @@ mod tests {
         install(&output, files.clone(), false, false)?;
         assert_eq!(
             fs::read_to_string(output.join("mod.rs"))?,
-            "pub mod button;\n"
+            "#![allow(dead_code, unused_imports)]\npub mod button;\n"
         );
         assert!(!root.join("outside.rs").exists());
         #[cfg(unix)]
@@ -2265,7 +2282,7 @@ mod tests {
         assert!(output.join("button.rs").exists() && output.join("theme.rs").exists());
         assert_eq!(
             fs::read_to_string(output.join("mod.rs"))?,
-            "// mine\npub mod button;\npub mod theme;\n"
+            "// mine\n#![allow(dead_code, unused_imports)]\npub mod button;\npub mod theme;\n"
         );
         assert!(remove(&source, &output, &["menu".into()], false, false, false).is_err());
         assert_eq!(
@@ -2284,7 +2301,10 @@ mod tests {
             )?
             .is_empty()
         );
-        assert_eq!(fs::read_to_string(output.join("mod.rs"))?, "// mine\n");
+        assert_eq!(
+            fs::read_to_string(output.join("mod.rs"))?,
+            "// mine\n#![allow(dead_code, unused_imports)]\n"
+        );
         Ok(())
     }
     #[test]
