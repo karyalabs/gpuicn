@@ -379,11 +379,15 @@ impl SelectState {
         cx.notify();
     }
     fn choose(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled || self.items[index].disabled {
+        // A row's index is from the render it was clicked in; `set_items` may
+        // have shortened the list since.
+        let Some(item) = self.items.get(index).cloned() else {
+            return;
+        };
+        if self.disabled || item.disabled {
             return;
         }
         if self.multiple {
-            let item = self.items[index].clone();
             let value = item.value.clone();
             if self.is_chosen(&item.value) {
                 self.chosen.retain(|chosen| chosen.value != item.value);
@@ -400,7 +404,7 @@ impl SelectState {
             cx.notify();
             return;
         }
-        self.set_value(Some(self.items[index].value.clone()), window, cx);
+        self.set_value(Some(item.value), window, cx);
         self.open = false;
         self.focus_handle(cx).focus(window, cx);
         cx.emit(SelectEvent::Change(self.value.clone()));
@@ -466,6 +470,30 @@ mod tests {
             state.update(cx, |state, cx| state.choose(0, window, cx));
             assert_eq!(state.read(cx).value().map(|v| v.as_ref()), Some("pear"));
             assert!(state.read(cx).input.read(cx).value().is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_row_from_before_the_items_shrank_does_nothing(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("apple", "Apple"),
+                        SelectItem::new("pear", "Pear"),
+                        SelectItem::new("plum", "Plum"),
+                    ],
+                    window,
+                    cx,
+                )
+            });
+            state.update(cx, |state, cx| {
+                state.set_items([SelectItem::new("fig", "Fig")], cx);
+                state.choose(2, window, cx);
+            });
+            assert_eq!(state.read(cx).value(), None);
         });
     }
 
