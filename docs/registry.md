@@ -150,6 +150,30 @@ components panic with that instruction if the theme is missing. No Node.js, npm,
 `tsconfig.json` is needed. The copied Rust files have no CLI runtime
 dependency; you can edit, move, or copy them yourself.
 
+## Run a window manually
+
+`gpuicn init` does this for you. To set it up by hand, download the fonts,
+their license and the starter:
+
+```sh
+mkdir -p assets/fonts
+for file in Geist-Regular.ttf Geist-Medium.ttf Geist-SemiBold.ttf GeistMono-Regular.ttf; do
+  curl -fL "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.14.0/site/assets/fonts/$file" -o "assets/fonts/$file"
+done
+curl -fL "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.14.0/LICENSES/Geist-OFL-1.1" -o assets/fonts/OFL.txt
+curl -fL "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.14.0/fixtures/registry-install/src/main.rs" -o src/main.rs
+cargo run
+```
+
+The starter calls `ui::theme::init(cx)` to register component actions, keyboard
+traversal and the default theme, then loads Geist,
+and composes the icon asset source. You can replace the fonts and theme with
+your own. Native builds require the platform's GPUI build tools; macOS needs
+Xcode and its Metal toolchain.
+
+Copied sources include focused behavior checks. To run them with `cargo test`,
+add the same pinned `gpui-kit` dependency under `[dev-dependencies]` with
+`features = ["test-support"]`. The starter dependency block includes this.
 ## Add and update
 
 ```sh
@@ -185,13 +209,18 @@ refuses to delete files you have edited unless you pass `--force`; use
 Rust file outside `src/ui` names (as `ui::dialog::…` or in a `use` list) and
 removes them; `theme` and `app` always stay.
 
-To adopt a newer gpuicn release, reinstall the CLI from its new tag with
-`--force` and update the registry URL in `gpuicn.toml` to that same tag. First
-commit your current app-specific edits. `gpuicn diff` then shows exactly what
-the new release changes in your source; replace files with
-`gpuicn add <component> --overwrite` and reapply the edits you still need.
+To adopt a newer gpuicn release, first commit your current app-specific edits,
+then run `gpuicn update` (see [Update and doctor](#update-and-doctor)).
+`gpuicn diff` then shows exactly what the new release changes in your source;
+replace files with `gpuicn add <component> --overwrite` and reapply the edits
+you still need.
 
-## Build a registry
+## For registry tooling
+
+The rest of this page is for people who build, mirror or serve the registry,
+or install from it with other tools. Apps don't need it.
+
+### Build a registry
 
 From the gpuicn checkout:
 
@@ -202,10 +231,10 @@ cargo run -p gpuicn-cli --locked -- build
 `registry.toml` describes component metadata and source dependencies. The build
 writes `registry.json` and inline-source items under `site/pages/r`. This JSON
 transport remains compatible with the stock shadcn installer and can be served
-as static files, mirrored, or used from a local directory. The React website's
+as static files, mirrored, or used from a local directory. The website's
 Bun/Node dependencies are separate from Rust component installation.
 
-## Optional stock shadcn installer
+### Optional stock shadcn installer
 
 The existing published registry also supports:
 
@@ -216,28 +245,3 @@ bunx shadcn@4.19.0 add https://karyalabs.dev/gpuicn/r/button.json
 This legacy route needs Node.js and the `components.json` / `tsconfig.json`
 examples in `fixtures/registry-install/`. Declare installed modules yourself
 when using it. The native CLI maintains module declarations for you.
-
-## Run a window manually
-
-`gpuicn init` does this for you. To set it up by hand, download the fonts,
-their license and the starter:
-
-```sh
-mkdir -p assets/fonts
-for file in Geist-Regular.ttf Geist-Medium.ttf Geist-SemiBold.ttf GeistMono-Regular.ttf; do
-  curl -fL "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.14.0/site/assets/fonts/$file" -o "assets/fonts/$file"
-done
-curl -fL "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.14.0/LICENSES/Geist-OFL-1.1" -o assets/fonts/OFL.txt
-curl -fL "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.14.0/fixtures/registry-install/src/main.rs" -o src/main.rs
-cargo run
-```
-
-The starter calls `ui::theme::init(cx)` to register component actions, keyboard
-traversal and the default theme, then loads Geist,
-and composes the icon asset source. You can replace the fonts and theme with
-your own. Native builds require the platform's GPUI build tools; macOS needs
-Xcode and its Metal toolchain.
-
-Copied sources include focused behavior checks. To run them with `cargo test`,
-add the same pinned `gpui-kit` dependency under `[dev-dependencies]` with
-`features = ["test-support"]`. The starter dependency block includes this.
