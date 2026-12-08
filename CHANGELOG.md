@@ -28,6 +28,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - CLI: a generated `src/ui/mod.rs` starts with `#![allow(dead_code, unused_imports)]`, so unused parts of installed components don't warn.
 - CLI: `gpuicn new` writes the Rust version gpuicn needs (`rust-version`) into the app's Cargo.toml.
 - README: the links and images work on crates.io, and the quick start lists the Rust version and the Linux system libraries.
+- Docs: the `gpuicn` crate's README, also its docs.rs front page, has a working Cargo.toml and `main.rs`, the compatibility table and the feature flags; docs.rs builds it with `syntect`.
+- Docs: `cargo run -p gpuicn --example hello` opens a small app built from the `gpuicn` and `gpui-kit` crates alone.
+- Docs: the README has a compatibility table, explains GPUI Kit and gpui-pre, and states the release policy.
+- Docs: the install guide moves the stock shadcn installer and the registry build under "For registry tooling" and points upgrades to `gpuicn update`.
+- Repository: internal plans, validation records, agent notes and unused brand drafts are gone; bug reports and component requests have issue forms, and security reports go through private advisories.
+- gpuicn Workspace: the macOS bundle identifier is `dev.karyalabs.gpuicn.workspace`.
 
 ## 0.14.0
 
