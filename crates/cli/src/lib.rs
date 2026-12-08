@@ -986,11 +986,27 @@ fn install(
         staged.push((file, path, replace));
     }
     for (file, path, replace) in staged {
-        if replace {
-            file.persist(&path).map_err(|error| error.error)?;
-        } else {
-            file.persist_noclobber(&path).map_err(|error| error.error)?;
-        }
+        persist(file, &path, replace)?;
+    }
+    Ok(())
+}
+
+/// Moves a staged file into place. Temporary files are created private (0600), so
+/// give it the mode of the file it replaces, or 0644 like a file `cargo new` writes.
+fn persist(file: NamedTempFile, path: &Path, replace: bool) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(path)
+            .map(|metadata| metadata.permissions().mode() & 0o7777)
+            .unwrap_or(0o644);
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    if replace {
+        file.persist(path).map_err(|error| error.error)?;
+    } else {
+        file.persist_noclobber(path).map_err(|error| error.error)?;
     }
     Ok(())
 }
@@ -1134,7 +1150,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::create_dir_all(path.parent().context("parent directory")?)?;
     let mut file = NamedTempFile::new_in(path.parent().context("parent directory")?)?;
     file.write_all(bytes)?;
-    file.persist_noclobber(path).map_err(|error| error.error)?;
+    persist(file, path, false)?;
     println!("Write {}", path.display());
     Ok(())
 }
@@ -1435,7 +1451,7 @@ fn remove(
     if updated_mod != existing_mod {
         let mut file = NamedTempFile::new_in(output)?;
         file.write_all(updated_mod.as_bytes())?;
-        file.persist(&mod_path).map_err(|error| error.error)?;
+        persist(file, &mod_path, true)?;
     }
     for (_, path) in doomed {
         fs::remove_file(path)?;
@@ -1699,6 +1715,20 @@ mod tests {
             "pub mod button;\n"
         );
         assert!(!root.join("outside.rs").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| -> Result<u32> {
+                Ok(fs::metadata(path)?.permissions().mode() & 0o777)
+            };
+            assert_eq!(mode(&output.join("button.rs"))?, 0o644);
+            fs::write(output.join("mod.rs"), "")?;
+            fs::set_permissions(output.join("mod.rs"), fs::Permissions::from_mode(0o664))?;
+            fs::remove_file(output.join("button.rs"))?;
+            install(&output, files.clone(), false, false)?;
+            assert_eq!(mode(&output.join("button.rs"))?, 0o644);
+            assert_eq!(mode(&output.join("mod.rs"))?, 0o664);
+        }
         fs::write(output.join("button.rs"), "// caller edit\n")?;
         fs::write(
             output.join("mod.rs"),
