@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Component catalog
+    url: https://karyalabs.dev/gpuicn/
+    about: Every component with a live preview, usage and API. Check here first.
+  - name: Report a security vulnerability
+    url: https://github.com/karyalabs/gpuicn/security/advisories/new
+    about: Report security issues privately, not as public issues.
