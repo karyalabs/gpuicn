@@ -1,0 +1,42 @@
+# Theme CSS declarations and whether the app can read them. The CLI's theme check
+# (crates/cli/src/theme.rs) and `UiTheme::from_shadcn_css`
+# (crates/ui/tests/theme_values.rs) are both tested on these lines.
+ok background: oklch(1 0 0)
+ok border: oklch(1 0 0 / 10%)
+ok primary: oklch(0.488 0.243 264.376)
+ok background: hsl(0 0% 100%)
+ok background: hsla(0, 0%, 100%, 0.5)
+ok background: 0 0% 100%
+ok background: 240 10% 3.9%
+ok background: rgb(255 255 255)
+ok background: rgba(255, 255, 255, 0.5)
+ok background: #fff
+ok background: #ffffff80
+ok background: OKLCH(1 0 0) !important
+ok chart-1: oklch(0.646 0.222 41.116deg)
+ok link: #0a84ff
+ok sidebar-background: 0 0% 98%
+ok font-sans: Geist, sans-serif
+ok shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05)
+ok tracking-normal: 0em
+ok radius: 0.625rem
+ok radius: 10px
+ok radius: 0
+ok radius: 0.0
+bad background: white
+bad background: transparent
+bad background: var(--primary)
+bad background: color(display-p3 1 0 0)
+bad background: oklch(from var(--primary) l c h)
+bad background: lab(50% 40 59)
+bad background: oklch(1 0)
+bad background: oklch(1 0 0
+bad background: oklch(1 0 0 / x)
+bad background: #ff
+bad background: #gggggg
+bad link: white
+bad sidebar-badge: var(--sidebar-primary)
+bad radius: 1em
+bad radius: var(--radius-lg)
+bad radius: -1px
+bad radius: calc(0.5rem + 2px)

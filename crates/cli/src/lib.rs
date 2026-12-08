@@ -17,7 +17,8 @@ mod theme;
 
 use maintain::{doctor, unused_components, update};
 use theme::{
-    AppearanceSetting, ThemeConfig, assets_dir, check_theme_css, write_config, write_theme_files,
+    AppearanceSetting, ThemeConfig, assets_dir, check_output, check_theme_css, write_config,
+    write_theme_files,
 };
 
 /// Raw files from the release this CLI was built from, so the default registry,
@@ -646,6 +647,7 @@ fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<(
     if !config_only {
         ensure_package_manifest(&config_root(path)?)?;
     }
+    check_output(&output)?;
     if current_file(path)?.is_none() {
         if let Some(name) = &theme.base_color {
             theme::base_color_css(name)?;
@@ -737,6 +739,7 @@ fn read_config(path: &Path, registry: Option<String>) -> Result<Config> {
     if let Some(registry) = registry {
         config.registry = registry;
     }
+    check_output(&config.output).with_context(|| format!("{}", path.display()))?;
     Ok(config)
 }
 

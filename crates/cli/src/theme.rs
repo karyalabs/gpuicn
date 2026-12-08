@@ -91,14 +91,34 @@ pub(super) fn base_color_css(name: &str) -> Result<&'static str> {
 }
 
 /// `assets/` beside the installed `ui` module's parent, so `include_bytes!` and
-/// `include_str!` paths in installed files are always `../../assets/…`.
+/// `include_str!` paths in installed files are always `../../assets/…`. Never
+/// outside `root`; [`check_output`] rejects outputs that would need it.
 pub(super) fn assets_dir(root: &Path, output: &Path) -> PathBuf {
-    let output = root.join(output);
-    output
+    root.join(output)
         .parent()
         .and_then(Path::parent)
+        .filter(|dir| dir.starts_with(root))
         .map_or_else(|| root.to_path_buf(), Path::to_path_buf)
         .join("assets")
+}
+
+/// The output directory must sit at least two levels below gpuicn.toml, inside it,
+/// because installed files reach the assets through `../../assets/`.
+pub(super) fn check_output(output: &Path) -> Result<()> {
+    use std::path::Component;
+    let inside = output
+        .components()
+        .all(|component| matches!(component, Component::Normal(_) | Component::CurDir));
+    let depth = output
+        .components()
+        .filter(|component| matches!(component, Component::Normal(_)))
+        .count();
+    ensure!(
+        inside && depth >= 2,
+        "output `{}` must be a directory at least two levels below gpuicn.toml, such as src/ui: installed files read the theme and fonts from ../../assets/",
+        output.display()
+    );
+    Ok(())
 }
 
 /// Replaces (or adds) `--radius` in the `:root` block.
@@ -113,7 +133,7 @@ pub(super) fn with_radius(css: &str, radius: &str) -> Result<String> {
     let open = root + css[root..].find('{').context("theme.css `:root` block")?;
     let close = open + css[open..].find('}').context("theme.css `:root` block")?;
     let body = &css[open + 1..close];
-    let new_body = if let Some(start) = body.find("--radius") {
+    let new_body = if let Some(start) = property_start(body, "--radius") {
         let end = start + body[start..].find(';').unwrap_or(body.len() - start);
         format!("{}--radius: {radius}{}", &body[..start], &body[end..])
     } else {
@@ -122,21 +142,159 @@ pub(super) fn with_radius(css: &str, radius: &str) -> Result<String> {
     Ok(format!("{}{new_body}{}", &css[..=open], &css[close..]))
 }
 
+/// Where the declaration of `name` starts in a block body, not `--radius-sm` for `--radius`.
+fn property_start(body: &str, name: &str) -> Option<usize> {
+    body.match_indices(name)
+        .map(|(start, _)| start)
+        .find(|&start| {
+            let before = body[..start].trim_end();
+            let after = body[start + name.len()..].trim_start();
+            (before.is_empty() || before.ends_with(';')) && after.starts_with(':')
+        })
+}
+
+// The value grammar below mirrors `UiTheme::from_shadcn_css` in
+// crates/ui/registry/theme/theme.rs (`css_length`, `css_color`, `css_number`,
+// `css_hex`, `UiColors::slot` and `optional_slot`), so a theme the CLI accepts is one
+// the app can load. `src/theme_values.txt` holds samples both sides are tested on.
+
+/// Like the runtime's `css_length`: rem, px, or a bare zero.
 fn css_length_ok(value: &str) -> bool {
     let value = value.trim();
-    let number = value
-        .strip_suffix("rem")
-        .or_else(|| value.strip_suffix("px"))
-        .unwrap_or(value);
-    number
-        .trim()
-        .parse::<f32>()
-        .is_ok_and(|n| n.is_finite() && n >= 0.)
-        && (value.ends_with("rem") || value.ends_with("px") || number.trim() == "0")
+    let pixels = if let Some(rem) = value.strip_suffix("rem") {
+        rem.trim().parse::<f32>().ok()
+    } else if let Some(pixels) = value.strip_suffix("px") {
+        pixels.trim().parse::<f32>().ok()
+    } else {
+        value.parse::<f32>().ok().filter(|value| *value == 0.)
+    };
+    pixels.is_some_and(|pixels| pixels.is_finite() && pixels >= 0.)
+}
+
+fn css_number_ok(value: &str) -> bool {
+    let value = value.trim();
+    let number = match value.strip_suffix('%') {
+        Some(value) => value.trim().parse::<f64>().ok(),
+        None => value
+            .strip_suffix("deg")
+            .unwrap_or(value)
+            .parse::<f64>()
+            .ok(),
+    };
+    number.is_some_and(f64::is_finite)
+}
+
+/// Like the runtime's `css_color`: `oklch()`, `hsl()`, `rgb()`, bare HSL or hex.
+fn css_color_ok(value: &str) -> bool {
+    let value = value.trim().trim_end_matches("!important").trim();
+    if let Some(hex) = value.strip_prefix('#') {
+        return hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && matches!(hex.len(), 3 | 4 | 6 | 8);
+    }
+    let (function, arguments) = match value.split_once('(') {
+        Some((function, arguments)) => match arguments.strip_suffix(')') {
+            Some(arguments) => (function.trim().to_ascii_lowercase(), arguments),
+            None => return false,
+        },
+        None => ("hsl".to_owned(), value),
+    };
+    let channels = match arguments.split_once('/') {
+        Some((channels, alpha)) if css_number_ok(alpha) => channels,
+        Some(_) => return false,
+        None => arguments,
+    };
+    let channels: Vec<_> = channels
+        .split(|character: char| character == ',' || character.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .collect();
+    matches!(channels.len(), 3 | 4)
+        && channels.iter().all(|channel| css_number_ok(channel))
+        && matches!(function.as_str(), "oklch" | "hsl" | "hsla" | "rgb" | "rgba")
+}
+
+/// Whether the runtime reads `--name` as a color; it ignores names it doesn't know.
+fn color_variable(name: &str) -> bool {
+    const COLORS: [&str; 46] = [
+        "background",
+        "foreground",
+        "card",
+        "card-foreground",
+        "popover",
+        "popover-foreground",
+        "primary",
+        "primary-foreground",
+        "secondary",
+        "secondary-foreground",
+        "muted",
+        "muted-foreground",
+        "accent",
+        "accent-foreground",
+        "destructive",
+        "destructive-foreground",
+        "success",
+        "success-foreground",
+        "warning",
+        "warning-foreground",
+        "info",
+        "info-foreground",
+        "border",
+        "input",
+        "ring",
+        "chart-1",
+        "chart-2",
+        "chart-3",
+        "chart-4",
+        "chart-5",
+        "sidebar",
+        "sidebar-background",
+        "sidebar-foreground",
+        "sidebar-primary",
+        "sidebar-primary-foreground",
+        "sidebar-accent",
+        "sidebar-accent-foreground",
+        "sidebar-border",
+        "sidebar-ring",
+        "link",
+        "mention-highlight",
+        "mention-highlight-foreground",
+        "new-messages",
+        "sidebar-muted-foreground",
+        "sidebar-badge",
+        "sidebar-badge-foreground",
+    ];
+    COLORS.contains(&name)
+}
+
+/// Checks every declaration in `:root` and `.dark` the way the app will read it.
+pub(super) fn check_theme_values(css: &str) -> Result<()> {
+    let mut problems = Vec::new();
+    for selector in [":root", ".dark"] {
+        for (name, value) in css_declarations(css, selector) {
+            let ok = if name == "radius" {
+                css_length_ok(&value)
+            } else {
+                !color_variable(&name) || css_color_ok(&value)
+            };
+            if !ok {
+                problems.push(format!("`{selector}` --{name}: {value}"));
+            }
+        }
+    }
+    ensure!(
+        problems.is_empty(),
+        "the app cannot read {}; use oklch(), hsl(), rgb(), hex or a bare HSL triplet for colors and rem or px for --radius (no names, var() or color())",
+        problems.join(", ")
+    );
+    Ok(())
 }
 
 /// The `--name: value` declarations of one selector's blocks, comments removed.
 pub(super) fn css_variables(css: &str, selector: &str) -> BTreeMap<String, String> {
+    css_declarations(css, selector).into_iter().collect()
+}
+
+/// Every `--name: value` declaration of one selector's blocks, in order, comments removed.
+fn css_declarations(css: &str, selector: &str) -> Vec<(String, String)> {
     let mut text = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(start) = rest.find("/*") {
@@ -146,7 +304,7 @@ pub(super) fn css_variables(css: &str, selector: &str) -> BTreeMap<String, Strin
             .map_or("", |(_, after)| after);
     }
     text.push_str(rest);
-    let mut variables = BTreeMap::new();
+    let mut variables = Vec::new();
     let mut selector_start = 0;
     let mut open: Option<(String, usize)> = None;
     for (index, character) in text.char_indices() {
@@ -163,7 +321,7 @@ pub(super) fn css_variables(css: &str, selector: &str) -> BTreeMap<String, Strin
                         if let Some((key, value)) = declaration.split_once(':')
                             && let Some(key) = key.trim().strip_prefix("--")
                         {
-                            variables.insert(key.to_owned(), value.trim().to_owned());
+                            variables.push((key.to_owned(), value.trim().to_owned()));
                         }
                     }
                 }
@@ -205,7 +363,7 @@ pub(super) fn check_theme_css(css: &str) -> Result<()> {
             "`:root` needs `--radius` as a length in rem or px"
         );
     }
-    Ok(())
+    check_theme_values(css)
 }
 
 /// The CSS the config describes: the base color with the radius applied, or the
@@ -429,6 +587,60 @@ mod tests {
             "4px"
         );
         assert!(check_theme_css(no_radius).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn theme_values_are_checked_like_the_app_reads_them() -> Result<()> {
+        for line in include_str!("theme_values.txt").lines() {
+            let Some((expected, declaration)) = line.split_once(' ') else {
+                continue;
+            };
+            if expected == "#" {
+                continue;
+            }
+            let css = format!(":root {{ --radius: 0.625rem; --{declaration}; }}\n.dark {{ }}");
+            assert_eq!(
+                check_theme_values(&css).is_ok(),
+                expected == "ok",
+                "{declaration}"
+            );
+        }
+        let with_bad_value = base_color_css("neutral")?.replacen(
+            "--background: oklch(1 0 0)",
+            "--background: white",
+            1,
+        );
+        let error = check_theme_css(&with_bad_value).expect_err("white is not readable");
+        assert!(format!("{error:#}").contains("--background: white"));
+        Ok(())
+    }
+
+    #[test]
+    fn radius_replaces_only_the_radius_and_outputs_stay_inside_the_app() -> Result<()> {
+        let css = ":root {\n  --radius-sm: 2px;\n  --radius : 4px;\n}\n";
+        assert_eq!(
+            with_radius(css, "1rem")?,
+            ":root {\n  --radius-sm: 2px;\n  --radius: 1rem;\n}\n"
+        );
+        let only_steps = ":root {\n  --radius-sm: 2px;\n}\n";
+        assert_eq!(
+            css_variables(&with_radius(only_steps, "1rem")?, ":root"),
+            BTreeMap::from([
+                ("radius".to_owned(), "1rem".to_owned()),
+                ("radius-sm".to_owned(), "2px".to_owned()),
+            ])
+        );
+
+        let root = Path::new("/apps/desk");
+        assert_eq!(assets_dir(root, Path::new("src/ui")), root.join("assets"));
+        assert_eq!(assets_dir(root, Path::new("ui")), root.join("assets"));
+        assert_eq!(assets_dir(root, Path::new("../ui")), root.join("assets"));
+        check_output(Path::new("src/ui"))?;
+        check_output(Path::new("./src/components/ui"))?;
+        for bad in ["ui", "../src/ui", "/src/ui", "src/../ui"] {
+            assert!(check_output(Path::new(bad)).is_err(), "{bad}");
+        }
         Ok(())
     }
 
