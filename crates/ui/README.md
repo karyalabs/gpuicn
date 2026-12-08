@@ -5,7 +5,7 @@ crate or as Rust source you own.
 
 ![gpuicn component catalog](https://raw.githubusercontent.com/karyalabs/gpuicn/main/docs/images/catalog-components.png)
 
-gpuicn has 70+ components, from Button and Dialog to Sidebar, Resizable and
+gpuicn has 71 components, from Button and Dialog to Sidebar, Resizable and
 Virtual List, and one themeable token system they all read. Focus, keyboard
 navigation, dismissal and accessibility roles come from
 [GPUI Kit](https://github.com/longbridge/gpui-kit); gpuicn adds the styling,
