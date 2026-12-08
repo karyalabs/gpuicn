@@ -103,9 +103,24 @@ impl HourCycle {
     /// The usual clock for a BCP 47 locale such as `en-US` (12-hour) or
     /// `en-GB` (24-hour).
     pub fn for_locale(locale: &str) -> Self {
-        let locale = locale.replace('_', "-").to_ascii_lowercase();
-        let region = locale.split('-').nth(1).unwrap_or("");
-        let language = locale.split('-').next().unwrap_or("");
+        // POSIX names such as `en_US.UTF-8` carry an encoding and modifier.
+        let locale = locale
+            .split(['.', '@'])
+            .next()
+            .unwrap_or("")
+            .replace('_', "-")
+            .to_ascii_lowercase();
+        let mut subtags = locale.split('-');
+        let language = subtags.next().unwrap_or("");
+        // The region follows an optional script (`en-Latn-US`): two letters or
+        // three digits, and never a variant or extension after it.
+        let region = subtags
+            .take_while(|subtag| subtag.len() > 1)
+            .find(|subtag| {
+                (subtag.len() == 2 && subtag.bytes().all(|byte| byte.is_ascii_alphabetic()))
+                    || (subtag.len() == 3 && subtag.bytes().all(|byte| byte.is_ascii_digit()))
+            })
+            .unwrap_or("");
         let twelve_hour_regions = [
             "us", "ca", "au", "nz", "in", "ph", "pk", "eg", "sa", "co", "mx", "bd", "my",
         ];
@@ -689,6 +704,11 @@ mod tests {
         assert_eq!(HourCycle::for_locale("en-US"), HourCycle::H12);
         assert_eq!(HourCycle::for_locale("en_GB"), HourCycle::H23);
         assert_eq!(HourCycle::for_locale("de"), HourCycle::H23);
+        assert_eq!(HourCycle::for_locale("en-Latn-US"), HourCycle::H12);
+        assert_eq!(HourCycle::for_locale("en-Latn-GB"), HourCycle::H23);
+        assert_eq!(HourCycle::for_locale("es-419"), HourCycle::H23);
+        assert_eq!(HourCycle::for_locale("en_US.UTF-8"), HourCycle::H12);
+        assert_eq!(HourCycle::for_locale("fr-x-us"), HourCycle::H23);
         let time = CalendarTime::new(0, 5).unwrap();
         assert_eq!(time.label(HourCycle::H12), "12:05 AM");
         assert_eq!(time.label(HourCycle::H23), "00:05");
