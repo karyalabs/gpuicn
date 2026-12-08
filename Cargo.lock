@@ -3342,6 +3342,7 @@ version = "0.14.0"
 dependencies = [
  "anyhow",
  "clap",
+ "proc-macro2",
  "reqwest",
  "serde",
  "serde_json",

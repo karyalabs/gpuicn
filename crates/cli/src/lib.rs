@@ -538,9 +538,9 @@ fn run(cli: Cli) -> Result<()> {
                             println!("Every installed component is used.");
                             return Ok(());
                         }
-                        println!("Unused: {}", components.join(", "));
+                        println!("Not used by your code: {}", components.join(", "));
                     }
-                    remove(&source, &output, &components, force, dry_run, own)?
+                    remove(&source, &output, &components, force, dry_run, own)?;
                 }
                 Command::Theme { action } => match action {
                     ThemeAction::Import { source } => {
@@ -1484,6 +1484,7 @@ fn diff(source: &Source, output: &Path, components: &[String], own: bool) -> Res
     Ok(())
 }
 
+/// Removes components and returns those kept because another installed one needs them.
 fn remove(
     source: &Source,
     output: &Path,
@@ -1491,7 +1492,7 @@ fn remove(
     force: bool,
     dry_run: bool,
     own: bool,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     ensure!(!components.is_empty(), "name a component to remove");
     let components: Vec<_> = components.iter().map(|name| normalize(name)).collect();
     let installed = installed_components(source, output)?;
@@ -1511,6 +1512,21 @@ fn remove(
     } else {
         collect_files(source, &remaining, own)?
     };
+    let mut kept = Vec::new();
+    for name in &components {
+        let module = name.replace('-', "_");
+        if !keep.contains_key(&module) {
+            continue;
+        }
+        let mut users = Vec::new();
+        for other in &remaining {
+            if collect_files(source, std::slice::from_ref(other), own)?.contains_key(&module) {
+                users.push(other.as_str());
+            }
+        }
+        println!("Keep {name} (still used by {})", users.join(", "));
+        kept.push(name.clone());
+    }
     let mut doomed = Vec::new();
     let mut edited = Vec::new();
     for (module, content) in collect_files(source, &components, own)? {
@@ -1555,7 +1571,7 @@ fn remove(
         );
     }
     if dry_run {
-        return Ok(());
+        return Ok(kept);
     }
     // Drop declarations first so a failed delete never leaves mod.rs naming a missing file.
     if updated_mod != existing_mod {
@@ -1566,7 +1582,7 @@ fn remove(
     for (_, path) in doomed {
         fs::remove_file(path)?;
     }
-    Ok(())
+    Ok(kept)
 }
 
 /// Copies components' own modules into a crate-mode app; their shared modules keep
@@ -2249,14 +2265,22 @@ mod tests {
             "// mine\npub mod button;\npub mod theme;\n"
         );
         assert!(remove(&source, &output, &["menu".into()], false, false, false).is_err());
-        remove(
-            &source,
-            &output,
-            &["button".into(), "theme".into()],
-            false,
-            false,
-            false,
-        )?;
+        assert_eq!(
+            remove(&source, &output, &["theme".into()], false, false, false)?,
+            ["theme"]
+        );
+        assert!(output.join("theme.rs").exists());
+        assert!(
+            remove(
+                &source,
+                &output,
+                &["button".into(), "theme".into()],
+                false,
+                false,
+                false,
+            )?
+            .is_empty()
+        );
         assert_eq!(fs::read_to_string(output.join("mod.rs"))?, "// mine\n");
         Ok(())
     }
