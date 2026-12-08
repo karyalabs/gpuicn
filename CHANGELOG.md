@@ -4,6 +4,18 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.13.26
+
+[Notes](docs/releases/v0.13.26.md)
+
+### Added
+
+- Virtual List, Tree, Commit Graph: `is_selected(&id)` tests one row's selection in constant time.
+
+### Fixed
+
+- Virtual List, Tree, Commit Graph: `selected()` with 10,000 selected rows takes about 0.5 ms instead of 12 ms.
+
 ## 0.13.25
 
 [Notes](docs/releases/v0.13.25.md)

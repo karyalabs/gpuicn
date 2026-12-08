@@ -356,6 +356,12 @@ impl CommitGraphState {
         self.list.selected()
     }
 
+    /// Whether the row with this ID is selected. O(1); use it instead of
+    /// searching [`Self::selected`] to test one row.
+    pub fn is_selected(&self, id: &ElementId) -> bool {
+        self.list.is_selected(id)
+    }
+
     /// Replaces the selection; unknown IDs are ignored.
     pub fn set_selected(&self, ids: impl IntoIterator<Item = ElementId>) {
         self.list.set_selected(ids);
@@ -759,6 +765,18 @@ mod tests {
         );
         assert_eq!(state.len(), 4);
         assert_eq!(state.row(3).map(|row| row.label), Some("commit 3".into()));
+    }
+
+    #[test]
+    fn selection_reads_in_display_order_and_tests_membership() {
+        let state = CommitGraphState::new(linear(5)).unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        let id = |name: &str| ElementId::Name(SharedString::from(name.to_owned()));
+        state.set_selected([id("c4"), id("c0"), id("c2")]);
+        assert_eq!(state.selected(), [id("c0"), id("c2"), id("c4")]);
+        assert!(state.is_selected(&id("c2")));
+        assert!(!state.is_selected(&id("c1")));
+        assert!(!state.is_selected(&id("c9")));
     }
 
     #[test]

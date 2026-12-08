@@ -408,12 +408,37 @@ impl VirtualListState {
         }
     }
 
-    /// Selected stable IDs in current row order. No full row scan for small selections.
+    /// Selected stable IDs in current row order. A small selection is sorted
+    /// by row without scanning every row; a large one is collected in one
+    /// pass over the rows. Either way each ID is hashed a bounded number of
+    /// times, so reading 10,000 selected rows fits in a frame. To test one
+    /// row, use [`Self::is_selected`] instead.
     pub fn selected(&self) -> Vec<ElementId> {
         let data = self.data.borrow();
-        let mut ids: Vec<_> = data.selected.iter().cloned().collect();
-        ids.sort_unstable_by_key(|id| data.positions[id]);
-        ids
+        let count = data.selected.len();
+        // Finding a row costs a lookup in each position chunk, so past
+        // `rows / chunks` selected IDs one walk over the rows is cheaper.
+        if count.saturating_mul(data.positions.maps.len()) >= data.items.len() {
+            return data
+                .items
+                .iter()
+                .filter(|item| data.selected.contains(&item.id))
+                .take(count)
+                .map(|item| item.id.clone())
+                .collect();
+        }
+        let mut rows: Vec<(usize, &ElementId)> = data
+            .selected
+            .iter()
+            .map(|id| (data.positions[id], id))
+            .collect();
+        rows.sort_unstable_by_key(|(row, _)| *row);
+        rows.into_iter().map(|(_, id)| id.clone()).collect()
+    }
+    /// Whether the row with this ID is selected. O(1); unlike [`Self::selected`]
+    /// it neither allocates nor sorts, so use it to test membership.
+    pub fn is_selected(&self, id: &ElementId) -> bool {
+        self.data.borrow().selected.contains(id)
     }
     /// Current selection count without allocating a snapshot.
     pub fn selected_count(&self) -> usize {
@@ -1002,6 +1027,52 @@ mod tests {
         assert_eq!(state.selected(), [id(5)]);
         state.set_selected([id(2), id(4), id(3)]);
         assert_eq!(state.selected(), [id(4)]);
+    }
+
+    #[test]
+    fn is_selected_tracks_membership_without_a_snapshot() {
+        let state = VirtualListState::new(items(&[1, 2, 3])).unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        state.set_selected([id(3), id(1)]);
+        assert!(state.is_selected(&id(1)) && state.is_selected(&id(3)));
+        assert!(!state.is_selected(&id(2)));
+        assert!(!state.is_selected(&id(9)));
+        state.select(&id(3), ListSelectionGesture::Toggle);
+        assert!(!state.is_selected(&id(3)));
+        state.replace_items(items(&[2, 3])).unwrap();
+        assert!(!state.is_selected(&id(1)));
+        assert_eq!(state.selected(), Vec::<ElementId>::new());
+    }
+
+    #[test]
+    fn sparse_selection_on_a_long_list_comes_back_in_row_order() {
+        // Few IDs among many chunks: the sorted path, not the row walk.
+        let total = CHUNK as u64 * 3;
+        let rows: Vec<u64> = (0..total).rev().collect();
+        let state = VirtualListState::new(items(&rows)).unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        state.set_selected([id(5), id(total - 1), id(CHUNK as u64), id(0)]);
+        assert_eq!(
+            state.selected(),
+            [id(total - 1), id(CHUNK as u64), id(5), id(0)]
+        );
+    }
+
+    #[test]
+    fn ten_thousand_selected_rows_come_back_in_row_order() {
+        // Rows in an order unlike their IDs, selected in yet another order.
+        let rows: Vec<u64> = (0..12_000).map(|i| (i * 7_919) % 12_000).collect();
+        let state = VirtualListState::new(items(&rows)).unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        state.set_selected((0..10_000).rev().map(id));
+        let expected: Vec<ElementId> = rows
+            .iter()
+            .filter(|row| **row < 10_000)
+            .map(|row| id(*row))
+            .collect();
+        assert_eq!(state.selected_count(), 10_000);
+        assert_eq!(state.selected(), expected);
+        assert!(state.is_selected(&id(9_999)) && !state.is_selected(&id(10_000)));
     }
 
     #[test]
