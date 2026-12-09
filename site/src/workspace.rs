@@ -71,40 +71,44 @@ pub(super) fn launch(cx: &mut App) {
         });
     let (store, data, error) = Store::open(path);
     let bounds = Bounds::centered(None, size(px(1240.), px(800.)), cx);
-    let workspace = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(1000.), px(680.))),
-                titlebar: Some(gpui_kit::TitlebarOptions {
-                    appears_transparent: true,
-                    traffic_light_position: Some(gpui_kit::point(px(20.), px(20.))),
-                    ..Default::default()
-                }),
+    let workspace = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(1000.), px(680.))),
+            titlebar: Some(gpui_kit::TitlebarOptions {
+                appears_transparent: true,
+                traffic_light_position: Some(gpui_kit::point(px(20.), px(20.))),
                 ..Default::default()
-            },
-            |window, cx| {
-                window.set_window_title("gpuicn Workspace");
-                let entity = cx.new(|cx| Workspace::new(store, data, error, cx));
-                let weak = entity.downgrade();
-                window.on_window_should_close(cx, move |_, cx| {
-                    weak.update(cx, |this, cx| {
-                        if this.details_changed() || this.unsaved {
-                            this.pending = Some(Destination::Quit);
-                            cx.notify();
-                            false
-                        } else {
-                            true
-                        }
-                    })
-                    .unwrap_or(true)
-                });
-                entity
-            },
-        )
-        .expect("open workspace");
+            }),
+            ..Default::default()
+        },
+        |window, cx| {
+            window.set_window_title("gpuicn Workspace");
+            let entity = cx.new(|cx| Workspace::new(store, data, error, cx));
+            let weak = entity.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                weak.update(cx, |this, cx| {
+                    if this.details_changed() || this.unsaved {
+                        this.pending = Some(Destination::Quit);
+                        cx.notify();
+                        false
+                    } else {
+                        true
+                    }
+                })
+                .unwrap_or(true)
+            });
+            entity
+        },
+    );
     cx.on_action(|_: &OpenGallery, cx| super::gallery::open(cx));
-    cx.on_action(move |_: &Quit, cx| request_quit(workspace, cx));
+    cx.spawn(async move |cx| {
+        let workspace = workspace.await.expect("open workspace");
+        cx.update(|cx| {
+            cx.on_action(move |_: &Quit, cx| request_quit(workspace, cx));
+        });
+    })
+    .detach();
     cx.activate(true);
 }
 

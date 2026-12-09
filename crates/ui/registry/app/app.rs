@@ -102,11 +102,14 @@ pub fn run<V: gpui_kit::Render>(
 
     let launch = move |cx: &mut App| {
         let options = config.install(cx);
-        cx.open_window(options, |window, cx| {
+        let window = cx.open_window(options, |window, cx| {
             follow_system(window, cx).detach();
             cx.new(|cx| root(window, cx))
+        });
+        cx.spawn(async move |_| {
+            window.await.expect("open the application window");
         })
-        .expect("open the application window");
+        .detach();
         cx.activate(true);
     };
     let application = gpui_kit::platform::application().with_assets(LucideAssetSource);

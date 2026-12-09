@@ -41,7 +41,7 @@ fn main() {
                 ])
                 .expect("load bundled Geist fonts");
             UiTheme::set(cx, UiTheme::neutral_light());
-            cx.open_window(
+            let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
@@ -86,8 +86,11 @@ fn main() {
                             .then(|| Rc::new(RefCell::new(Benchmark::default()))),
                     })
                 },
-            )
-            .expect("open native review window");
+            );
+            cx.spawn(async move |_| {
+                window.await.expect("open native review window");
+            })
+            .detach();
             cx.activate(true);
         });
 }

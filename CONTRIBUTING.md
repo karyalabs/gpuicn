@@ -21,8 +21,8 @@ requests are welcome; say which checks you ran.
 
 ## Setup
 
-Use Rust 1.99.1 for development (CI's toolchain); the minimum supported Rust is
-1.98, the first release that builds gpui-pre 0.3.10 on macOS. On macOS, install Xcode's Metal toolchain. On Linux, install GPUI's system
+Use Rust 1.100.1 for development (CI's toolchain); the minimum supported Rust is
+1.100, the first release that builds gpui-pre 0.3.15 and later. On macOS, install Xcode's Metal toolchain. On Linux, install GPUI's system
 libraries, for example on Ubuntu:
 
 ```sh
@@ -32,9 +32,9 @@ sudo apt-get install libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommo
 The website additionally needs the pinned WASM nightly, Trunk 0.21.14 and Bun:
 
 ```sh
-rustup toolchain install nightly-2026-08-17 --component rust-src --target wasm32-unknown-unknown
+rustup toolchain install nightly-2026-11-28 --component rust-src --target wasm32-unknown-unknown
 cd site
-RUSTUP_TOOLCHAIN=nightly-2026-08-17 CARGO_UNSTABLE_BUILD_STD=std,panic_abort trunk build --release --dist ../web/public/demo --public-url /gpuicn/demo/
+RUSTUP_TOOLCHAIN=nightly-2026-11-28 CARGO_UNSTABLE_BUILD_STD=std,panic_abort trunk build --release --dist ../web/public/demo --public-url /gpuicn/demo/
 cd ../web
 bun install
 bun run dev

@@ -81,7 +81,7 @@ pub(super) fn launch(cx: &mut App) {
 
 pub(super) fn open(cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1180.), px(780.)), cx);
-    cx.open_window(
+    let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(800.), px(600.))),
@@ -91,8 +91,11 @@ pub(super) fn open(cx: &mut App) {
             window.set_window_title("gpuicn Showcase");
             cx.new(Gallery::new)
         },
-    )
-    .expect("failed to open the gallery window");
+    );
+    cx.spawn(async move |_| {
+        window.await.expect("failed to open the gallery window");
+    })
+    .detach();
     cx.activate(true);
 }
 

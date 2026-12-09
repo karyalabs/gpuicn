@@ -54,7 +54,7 @@ jobs:
           ref: ${{ inputs.site_ref || inputs.release_tag }}
       - uses: karyalabs/.github/actions/rust-toolchain@v1
         with:
-          toolchain: nightly-2026-08-17
+          toolchain: nightly-2026-11-28
           targets: wasm32-unknown-unknown
           components: rust-src
       - uses: Swatinem/rust-cache@v2
