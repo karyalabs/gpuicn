@@ -304,6 +304,12 @@ impl TreeState {
             .collect()
     }
 
+    /// Whether the node with this ID is selected. O(1); use it instead of
+    /// searching [`Self::selected`] to test one node.
+    pub fn is_selected(&self, id: &SharedString) -> bool {
+        self.list.is_selected(&list_id(id))
+    }
+
     /// Replaces selection; unknown, hidden or disabled IDs are ignored.
     pub fn set_selected(&self, ids: impl IntoIterator<Item = SharedString>) {
         self.list
@@ -1036,6 +1042,30 @@ mod tests {
         assert!(labels(&state).contains(&"    tree.rs".to_owned()));
         assert!(!state.reveal(&"missing".into()));
         assert_eq!(state.depth(&"src/ui/tree.rs".into()), Some(2));
+    }
+
+    #[test]
+    fn selection_reads_in_visible_order_and_tests_membership() {
+        let state = TreeState::new(sample(), ["src".into()]).unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        state.set_selected([
+            "README.md".into(),
+            "src/lib.rs".into(),
+            "src/main.rs".into(),
+            "src".into(),
+        ]);
+        assert_eq!(
+            state.selected(),
+            [
+                SharedString::from("src"),
+                "src/main.rs".into(),
+                "README.md".into()
+            ]
+        );
+        assert!(state.is_selected(&"src/main.rs".into()));
+        assert!(!state.is_selected(&"src/lib.rs".into()), "disabled");
+        assert!(!state.is_selected(&"src/ui".into()));
+        assert!(!state.is_selected(&"missing".into()));
     }
 
     #[test]

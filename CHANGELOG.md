@@ -35,6 +35,18 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Repository: internal plans, validation records, agent notes and unused brand drafts are gone; bug reports and component requests have issue forms, and security reports go through private advisories.
 - gpuicn Workspace: the macOS bundle identifier is `dev.karyalabs.gpuicn.workspace`.
 
+## 0.14.1
+
+[Notes](docs/releases/v0.14.1.md)
+
+### Added
+
+- Virtual List, Tree, Commit Graph: `is_selected(&id)` tests one row's selection in constant time.
+
+### Fixed
+
+- Virtual List, Tree, Commit Graph: `selected()` with 10,000 selected rows takes about 0.5 ms instead of 12 ms.
+
 ## 0.14.0
 
 [Notes](docs/releases/v0.14.0.md)
