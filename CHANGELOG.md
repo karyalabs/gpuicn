@@ -4,7 +4,11 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
-## Unreleased
+## 0.14.2
+
+### Dependencies
+
+- gpui-icons 0.10.0: the `<svg>` tag every Lucide icon shares is embedded once, about 430 KB less in every app. `LucideIcon::svg_bytes()` is no longer a `const fn`.
 
 ### Fixed
 
