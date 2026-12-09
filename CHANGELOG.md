@@ -4,9 +4,9 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
-## 0.13.26
+## 0.14.1
 
-[Notes](docs/releases/v0.13.26.md)
+[Notes](docs/releases/v0.14.1.md)
 
 ### Added
 
@@ -15,6 +15,21 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Fixed
 
 - Virtual List, Tree, Commit Graph: `selected()` with 10,000 selected rows takes about 0.5 ms instead of 12 ms.
+
+## 0.14.0
+
+[Notes](docs/releases/v0.14.0.md)
+
+### Changed
+
+- Runtime pins: GPUI Kit `=0.13.0`, `gpui-pre-platform` `=0.3.16`,
+  gpui-icons `=0.9.0` (Lucide 1.89.0). Rust 1.100 or newer.
+- gpuicn turns on GPUI Kit's `gpui-pre` and `x11` features, so apps keep
+  upstream GPUI and X11 support.
+- GPUI opens windows asynchronously: `open_window` returns a task. `app::run`
+  awaits it.
+- Sidebar drops its `IntoElement` impl; GPUI now provides it for every
+  `Element`.
 
 ## 0.13.25
 

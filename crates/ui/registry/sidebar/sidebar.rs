@@ -365,13 +365,6 @@ struct RovingScope {
     child: AnyElement,
 }
 
-impl IntoElement for RovingScope {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for RovingScope {
     type RequestLayoutState = ();
     type PrepaintState = ();
