@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_imports)]
 pub mod accordion;
 pub mod alert_dialog;
 pub mod app;

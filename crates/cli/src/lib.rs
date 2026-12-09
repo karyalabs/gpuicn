@@ -17,7 +17,8 @@ mod theme;
 
 use maintain::{doctor, unused_components, update};
 use theme::{
-    AppearanceSetting, ThemeConfig, assets_dir, check_theme_css, write_config, write_theme_files,
+    AppearanceSetting, ThemeConfig, assets_dir, check_output, check_theme_css, write_config,
+    write_theme_files,
 };
 
 /// Raw files from the release this CLI was built from, so the default registry,
@@ -39,8 +40,12 @@ const REGISTRY_SOURCE: &str = "crates/ui/registry";
 const CRATE_MOD: &str = "\
 //! gpuicn components, re-exported from the `gpuicn` crate.
 //! `gpuicn eject <component>` copies one here to edit; its `pub mod` replaces the crate's.
+#![allow(dead_code, unused_imports)]
 pub use gpuicn::*;
 ";
+/// Heads a generated `src/ui/mod.rs`: an app uses a few of each component's items,
+/// and the rest would otherwise warn in every build.
+const MOD_ALLOW: &str = "#![allow(dead_code, unused_imports)]\n";
 const CARGO_NEW_MAIN: &str = "fn main() {\n    println!(\"Hello, world!\");\n}\n";
 /// Geist files and their SHA-256 from release-pins.toml.
 const FONTS: [(&str, &str); 4] = [
@@ -343,6 +348,90 @@ pub fn main() {
     }
 }
 
+/// The `gpuicn init` command that repeats a `gpuicn new` set-up in its directory.
+fn init_command(
+    registry: Option<&str>,
+    output: &Path,
+    crate_mode: bool,
+    theme: &ThemeArgs,
+    all: bool,
+) -> String {
+    let mut command = String::from("gpuicn");
+    if let Some(registry) = registry {
+        command.push_str(&format!(" --registry {registry}"));
+    }
+    command.push_str(" init");
+    if output != Path::new("src/ui") {
+        command.push_str(&format!(" --output {}", output.display()));
+    }
+    if crate_mode {
+        command.push_str(" --crate");
+    }
+    if let Some(base_color) = &theme.base_color {
+        command.push_str(&format!(" --base-color {base_color}"));
+    }
+    if let Some(radius) = &theme.radius {
+        command.push_str(&format!(" --radius {radius}"));
+    }
+    if let Some(appearance) = theme.appearance {
+        command.push_str(&format!(" --appearance {}", appearance.name()));
+    }
+    if let Some(css) = &theme.theme {
+        command.push_str(&format!(" --theme {css}"));
+    }
+    if all {
+        command.push_str(" --all");
+    }
+    command
+}
+
+/// Declares the Rust version gpuicn needs in a manifest `cargo new` just wrote.
+fn set_rust_version(manifest_path: &Path) -> Result<()> {
+    let mut manifest: toml_edit::DocumentMut = fs::read_to_string(manifest_path)?
+        .parse()
+        .context("parse the new Cargo.toml")?;
+    if let Some(package) = manifest
+        .get_mut("package")
+        .and_then(toml_edit::Item::as_table_like_mut)
+        && !package.contains_key("rust-version")
+    {
+        package.insert(
+            "rust-version",
+            toml_edit::value(env!("CARGO_PKG_RUST_VERSION")),
+        );
+        fs::write(manifest_path, manifest.to_string())?;
+    }
+    Ok(())
+}
+
+/// Refuses a workspace root without a `[package]`: dependencies and `src/` there
+/// would break the workspace instead of setting up an app.
+fn ensure_package_manifest(root: &Path) -> Result<()> {
+    let Some(bytes) = current_file(&root.join("Cargo.toml"))? else {
+        return Ok(());
+    };
+    let manifest: toml::Table = toml::from_str(std::str::from_utf8(&bytes)?)
+        .context("parse Cargo.toml; nothing was changed")?;
+    if manifest.contains_key("package") {
+        return Ok(());
+    }
+    let members: Vec<&str> = manifest
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(toml::Value::as_array)
+        .map(|members| members.iter().filter_map(toml::Value::as_str).collect())
+        .unwrap_or_default();
+    let members = if members.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", members.join(", "))
+    };
+    anyhow::bail!(
+        "{} has no [package]; it is a workspace root. Run `gpuicn init` inside the member crate that is your app{members}; nothing was changed",
+        root.join("Cargo.toml").display()
+    )
+}
+
 fn config_root(config: &Path) -> Result<PathBuf> {
     Ok(config
         .parent()
@@ -389,6 +478,14 @@ fn run(cli: Cli) -> Result<()> {
                 .status()
                 .context("run `cargo new`; is Cargo installed?")?;
             ensure!(status.success(), "`cargo new` failed");
+            set_rust_version(&path.join("Cargo.toml"))?;
+            let retry = init_command(cli.registry.as_deref(), &output, crate_mode, &theme, all);
+            // Once gpuicn.toml exists it holds the registry, mode and theme.
+            let resume = if all {
+                "gpuicn init --all"
+            } else {
+                "gpuicn init"
+            };
             init(
                 &path.join("gpuicn.toml"),
                 cli.registry,
@@ -399,7 +496,19 @@ fn run(cli: Cli) -> Result<()> {
                     theme,
                     all,
                 },
-            )?;
+            )
+            .with_context(|| {
+                let command = if path.join("gpuicn.toml").exists() {
+                    resume
+                } else {
+                    &retry
+                };
+                format!(
+                    "{} was created but not set up; fix the cause, then finish with `cd {} && {command}`",
+                    path.display(),
+                    path.display()
+                )
+            })?;
             println!("Next: cd {} && cargo run", path.display());
         }
         Command::Build { source, output } => build(&source, &output)?,
@@ -434,9 +543,9 @@ fn run(cli: Cli) -> Result<()> {
                             println!("Every installed component is used.");
                             return Ok(());
                         }
-                        println!("Unused: {}", components.join(", "));
+                        println!("Not used by your code: {}", components.join(", "));
                     }
-                    remove(&source, &output, &components, force, dry_run, own)?
+                    remove(&source, &output, &components, force, dry_run, own)?;
                 }
                 Command::Theme { action } => match action {
                     ThemeAction::Import { source } => {
@@ -539,6 +648,10 @@ fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<(
         || theme.radius.is_some()
         || theme.appearance.is_some()
         || theme.theme.is_some();
+    if !config_only {
+        ensure_package_manifest(&config_root(path)?)?;
+    }
+    check_output(&output)?;
     if current_file(path)?.is_none() {
         if let Some(name) = &theme.base_color {
             theme::base_color_css(name)?;
@@ -630,6 +743,7 @@ fn read_config(path: &Path, registry: Option<String>) -> Result<Config> {
     if let Some(registry) = registry {
         config.registry = registry;
     }
+    check_output(&config.output).with_context(|| format!("{}", path.display()))?;
     Ok(config)
 }
 
@@ -882,7 +996,20 @@ fn declarations(existing: &str, modules: impl Iterator<Item = String>) -> Result
             declared.insert(name);
         }
     }
-    let mut text = existing.to_owned();
+    // Only a mod.rs gpuicn wrote (nothing but `pub mod` lines) gets the allow.
+    let generated = existing.lines().all(|line| {
+        let line = line.trim();
+        line.is_empty()
+            || line
+                .strip_prefix("pub mod ")
+                .and_then(|rest| rest.strip_suffix(';'))
+                .is_some_and(valid_name)
+    });
+    let mut text = if generated {
+        format!("{MOD_ALLOW}{existing}")
+    } else {
+        existing.to_owned()
+    };
     for module in modules {
         if declared.insert(module.clone()) {
             if !text.is_empty() && !text.ends_with('\n') {
@@ -986,11 +1113,27 @@ fn install(
         staged.push((file, path, replace));
     }
     for (file, path, replace) in staged {
-        if replace {
-            file.persist(&path).map_err(|error| error.error)?;
-        } else {
-            file.persist_noclobber(&path).map_err(|error| error.error)?;
-        }
+        persist(file, &path, replace)?;
+    }
+    Ok(())
+}
+
+/// Moves a staged file into place. Temporary files are created private (0600), so
+/// give it the mode of the file it replaces, or 0644 like a file `cargo new` writes.
+fn persist(file: NamedTempFile, path: &Path, replace: bool) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(path)
+            .map(|metadata| metadata.permissions().mode() & 0o7777)
+            .unwrap_or(0o644);
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    if replace {
+        file.persist(path).map_err(|error| error.error)?;
+    } else {
+        file.persist_noclobber(path).map_err(|error| error.error)?;
     }
     Ok(())
 }
@@ -1049,10 +1192,8 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
 
     let main_path = root.join("src/main.rs");
     let main = current_file(&main_path)?;
-    let starter = match &main {
-        None => true,
-        Some(text) => text == CARGO_NEW_MAIN.as_bytes(),
-    };
+    // A library crate has no main.rs; only replace the `cargo new` default.
+    let starter = main.as_deref() == Some(CARGO_NEW_MAIN.as_bytes());
     let next = match config.mode {
         Mode::Source => "`gpuicn add <component>`",
         Mode::Crate => "use any `ui::<component>`; `gpuicn eject <component>` copies one to edit",
@@ -1092,6 +1233,11 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
         println!("\nReady. Run `cargo run`, then {next}; `gpuicn list` shows them all.");
     } else if main.as_deref() == Some(STARTER.as_bytes()) {
         println!("\nReady. Run `cargo run`, then {next}.");
+    } else if main.is_none() {
+        println!(
+            "\nNo {} (a library crate). Add `pub mod ui;` to src/lib.rs, start apps through `ui::app::run` or call `ui::theme::init(cx)` once, then {next}.",
+            main_path.display()
+        );
     } else {
         let text = String::from_utf8_lossy(main.as_deref().unwrap_or_default());
         println!("\nKeep {} (your code).", main_path.display());
@@ -1134,7 +1280,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::create_dir_all(path.parent().context("parent directory")?)?;
     let mut file = NamedTempFile::new_in(path.parent().context("parent directory")?)?;
     file.write_all(bytes)?;
-    file.persist_noclobber(path).map_err(|error| error.error)?;
+    persist(file, path, false)?;
     println!("Write {}", path.display());
     Ok(())
 }
@@ -1358,6 +1504,7 @@ fn diff(source: &Source, output: &Path, components: &[String], own: bool) -> Res
     Ok(())
 }
 
+/// Removes components and returns those kept because another installed one needs them.
 fn remove(
     source: &Source,
     output: &Path,
@@ -1365,7 +1512,7 @@ fn remove(
     force: bool,
     dry_run: bool,
     own: bool,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     ensure!(!components.is_empty(), "name a component to remove");
     let components: Vec<_> = components.iter().map(|name| normalize(name)).collect();
     let installed = installed_components(source, output)?;
@@ -1385,6 +1532,21 @@ fn remove(
     } else {
         collect_files(source, &remaining, own)?
     };
+    let mut kept = Vec::new();
+    for name in &components {
+        let module = name.replace('-', "_");
+        if !keep.contains_key(&module) {
+            continue;
+        }
+        let mut users = Vec::new();
+        for other in &remaining {
+            if collect_files(source, std::slice::from_ref(other), own)?.contains_key(&module) {
+                users.push(other.as_str());
+            }
+        }
+        println!("Keep {name} (still used by {})", users.join(", "));
+        kept.push(name.clone());
+    }
     let mut doomed = Vec::new();
     let mut edited = Vec::new();
     for (module, content) in collect_files(source, &components, own)? {
@@ -1429,18 +1591,18 @@ fn remove(
         );
     }
     if dry_run {
-        return Ok(());
+        return Ok(kept);
     }
     // Drop declarations first so a failed delete never leaves mod.rs naming a missing file.
     if updated_mod != existing_mod {
         let mut file = NamedTempFile::new_in(output)?;
         file.write_all(updated_mod.as_bytes())?;
-        file.persist(&mod_path).map_err(|error| error.error)?;
+        persist(file, &mod_path, true)?;
     }
     for (_, path) in doomed {
         fs::remove_file(path)?;
     }
-    Ok(())
+    Ok(kept)
 }
 
 /// Copies components' own modules into a crate-mode app; their shared modules keep
@@ -1696,9 +1858,23 @@ mod tests {
         install(&output, files.clone(), false, false)?;
         assert_eq!(
             fs::read_to_string(output.join("mod.rs"))?,
-            "pub mod button;\n"
+            "#![allow(dead_code, unused_imports)]\npub mod button;\n"
         );
         assert!(!root.join("outside.rs").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| -> Result<u32> {
+                Ok(fs::metadata(path)?.permissions().mode() & 0o777)
+            };
+            assert_eq!(mode(&output.join("button.rs"))?, 0o644);
+            fs::write(output.join("mod.rs"), "")?;
+            fs::set_permissions(output.join("mod.rs"), fs::Permissions::from_mode(0o664))?;
+            fs::remove_file(output.join("button.rs"))?;
+            install(&output, files.clone(), false, false)?;
+            assert_eq!(mode(&output.join("button.rs"))?, 0o644);
+            assert_eq!(mode(&output.join("mod.rs"))?, 0o664);
+        }
         fs::write(output.join("button.rs"), "// caller edit\n")?;
         fs::write(
             output.join("mod.rs"),
@@ -1818,6 +1994,97 @@ mod tests {
         assert_eq!(config.theme, ThemeConfig::default());
         Ok(())
     }
+    #[test]
+    fn init_refuses_a_workspace_root_and_leaves_a_library_without_main() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let workspace = temp.path().join("workspace");
+        fs::create_dir_all(&workspace)?;
+        let manifest = "[workspace]\nmembers = [\"apps/desk\", \"crates/core\"]\n";
+        fs::write(workspace.join("Cargo.toml"), manifest)?;
+        let error = init(
+            &workspace.join("gpuicn.toml"),
+            Some("r".into()),
+            InitOptions {
+                output: "src/ui".into(),
+                config_only: false,
+                crate_mode: false,
+                theme: ThemeArgs::default(),
+                all: false,
+            },
+        )
+        .expect_err("a virtual manifest is refused");
+        let message = format!("{error:#}");
+        assert!(message.contains("apps/desk, crates/core"), "{message}");
+        assert_eq!(fs::read_to_string(workspace.join("Cargo.toml"))?, manifest);
+        assert!(!workspace.join("gpuicn.toml").exists());
+        assert!(!workspace.join("src").exists());
+
+        // A library crate: everything set up except a starter main.rs.
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let library = temp.path().join("library");
+        fs::create_dir_all(library.join("src"))?;
+        fs::create_dir_all(library.join("assets/fonts"))?;
+        fs::write(
+            library.join("Cargo.toml"),
+            "[package]\nname = \"widgets\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )?;
+        fs::write(library.join("src/lib.rs"), "pub fn answer() -> u8 { 42 }\n")?;
+        for (file, _) in FONTS {
+            fs::copy(
+                repo.join("site/assets/fonts").join(file),
+                library.join("assets/fonts").join(file),
+            )?;
+        }
+        fs::write(library.join("assets/fonts/OFL.txt"), "license")?;
+        let config = Config {
+            version: 2,
+            registry: repo.join("site/pages/r").display().to_string(),
+            output: "src/ui".into(),
+            mode: Mode::Source,
+            theme: ThemeConfig::default(),
+        };
+        setup(&library, &config)?;
+        assert!(!library.join("src/main.rs").exists());
+        assert!(library.join("src/ui/app.rs").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn new_sets_the_rust_version_and_names_the_init_that_finishes_it() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let manifest = temp.path().join("Cargo.toml");
+        fs::write(
+            &manifest,
+            "[package]\nname = \"desk\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )?;
+        set_rust_version(&manifest)?;
+        let parsed: toml::Table = toml::from_str(&fs::read_to_string(&manifest)?)?;
+        assert_eq!(
+            parsed["package"]["rust-version"].as_str(),
+            Some(env!("CARGO_PKG_RUST_VERSION"))
+        );
+        let theme = ThemeArgs {
+            base_color: Some("zinc".into()),
+            appearance: Some(AppearanceSetting::Dark),
+            ..ThemeArgs::default()
+        };
+        assert_eq!(
+            init_command(None, Path::new("src/ui"), true, &theme, true),
+            "gpuicn init --crate --base-color zinc --appearance dark --all"
+        );
+        assert_eq!(
+            init_command(
+                Some("r"),
+                Path::new("src/widgets"),
+                false,
+                &ThemeArgs::default(),
+                false
+            ),
+            "gpuicn --registry r init --output src/widgets"
+        );
+        Ok(())
+    }
+
     #[test]
     fn names_normalize_and_unknown_names_get_suggestions() {
         assert_eq!(normalize(" Alert_Dialog "), "alert-dialog");
@@ -2015,18 +2282,29 @@ mod tests {
         assert!(output.join("button.rs").exists() && output.join("theme.rs").exists());
         assert_eq!(
             fs::read_to_string(output.join("mod.rs"))?,
-            "// mine\npub mod button;\npub mod theme;\n"
+            "// mine\n#![allow(dead_code, unused_imports)]\npub mod button;\npub mod theme;\n"
         );
         assert!(remove(&source, &output, &["menu".into()], false, false, false).is_err());
-        remove(
-            &source,
-            &output,
-            &["button".into(), "theme".into()],
-            false,
-            false,
-            false,
-        )?;
-        assert_eq!(fs::read_to_string(output.join("mod.rs"))?, "// mine\n");
+        assert_eq!(
+            remove(&source, &output, &["theme".into()], false, false, false)?,
+            ["theme"]
+        );
+        assert!(output.join("theme.rs").exists());
+        assert!(
+            remove(
+                &source,
+                &output,
+                &["button".into(), "theme".into()],
+                false,
+                false,
+                false,
+            )?
+            .is_empty()
+        );
+        assert_eq!(
+            fs::read_to_string(output.join("mod.rs"))?,
+            "// mine\n#![allow(dead_code, unused_imports)]\n"
+        );
         Ok(())
     }
     #[test]

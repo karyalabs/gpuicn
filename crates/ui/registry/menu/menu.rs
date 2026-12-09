@@ -326,12 +326,23 @@ impl MenuState {
     fn level(&self, depth: usize) -> &[MenuItem] {
         let mut items = self.items.as_slice();
         for &index in self.path.iter().take(depth) {
-            items = &items[index].children;
+            items = items
+                .get(index)
+                .map_or(&[], |item| item.children.as_slice());
         }
         items
     }
+    /// The item a row handler names. Rows keep the depth and index they were
+    /// rendered with, so after `set_items` or a closed submenu they may name
+    /// nothing.
+    fn item(&self, depth: usize, index: usize) -> Option<&MenuItem> {
+        if depth > self.path.len() {
+            return None;
+        }
+        self.level(depth).get(index)
+    }
     fn highlight(&mut self, depth: usize, index: usize, cx: &mut Context<Self>) {
-        if !self.level(depth)[index].enabled() {
+        if !self.item(depth, index).is_some_and(MenuItem::enabled) {
             return;
         }
         if self.highlighted.get(depth).copied().flatten() == Some(index) {
@@ -352,7 +363,10 @@ impl MenuState {
         cx: &mut Context<Self>,
     ) {
         self.submenu_timer = None;
-        if self.level(depth)[index].children.is_empty() || self.path.get(depth) == Some(&index) {
+        let Some(item) = self.item(depth, index) else {
+            return;
+        };
+        if item.children.is_empty() || self.path.get(depth) == Some(&index) {
             return;
         }
         self.submenu_timer = Some(cx.spawn_in(window, async move |this, cx| {
@@ -368,10 +382,10 @@ impl MenuState {
         }));
     }
     fn open_submenu(&mut self, depth: usize, index: usize, cx: &mut Context<Self>) {
-        let first = self.level(depth)[index]
-            .children
-            .iter()
-            .position(MenuItem::enabled);
+        let Some(item) = self.item(depth, index) else {
+            return;
+        };
+        let first = item.children.iter().position(MenuItem::enabled);
         self.path.truncate(depth);
         self.path.push(index);
         self.highlighted.truncate(depth + 1);
@@ -386,7 +400,9 @@ impl MenuState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let item = self.level(depth)[index].clone();
+        let Some(item) = self.item(depth, index).cloned() else {
+            return;
+        };
         if !item.enabled() {
             return;
         }
@@ -649,8 +665,13 @@ impl Render for MenuState {
                     })
                     .on_prepaint(move |bounds, window, cx| {
                         entity.update(cx, |this, _| {
-                            if this.row_bounds[depth][index] != bounds {
-                                this.row_bounds[depth][index] = bounds;
+                            if let Some(row) = this
+                                .row_bounds
+                                .get_mut(depth)
+                                .and_then(|level| level.get_mut(index))
+                                && *row != bounds
+                            {
+                                *row = bounds;
                                 window.request_animation_frame();
                             }
                         })
@@ -969,6 +990,37 @@ mod tests {
         let popup = cx.debug_bounds("menu-popup-0").expect("the menu is open");
         // Twelve 32px rows plus padding: taller than the old 288px cap.
         assert!(popup.size.height > px(12. * 32.), "{popup:?}");
+    }
+
+    #[gpui_kit::test]
+    fn rows_from_an_older_render_do_nothing(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|_, cx| LongMenu {
+            state: cx.new(|cx| {
+                MenuState::new(
+                    (0..4).map(|i| MenuItem::new(("item", i as u64), format!("Action {i}"))),
+                    cx,
+                )
+            }),
+        });
+        cx.update(|window, cx| {
+            let state = view.read(cx).state.clone();
+            state.update(cx, |menu, cx| {
+                menu.open(window, cx);
+                // An async reload shrinks the list after the rows rendered.
+                menu.set_items([MenuItem::new("only", "Only")], cx);
+                menu.highlight(0, 3, cx);
+                menu.highlight(2, 0, cx);
+                menu.hover_submenu(0, 3, window, cx);
+                menu.open_submenu(0, 3, cx);
+                menu.activate(0, 3, &ClickEvent::default(), window, cx);
+                menu.activate(1, 0, &ClickEvent::default(), window, cx);
+                assert!(menu.is_open());
+                assert_eq!(menu.highlighted, [Some(0)]);
+                assert!(menu.path.is_empty());
+            });
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
     }
 
     #[gpui_kit::test]

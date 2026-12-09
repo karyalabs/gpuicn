@@ -323,7 +323,7 @@ impl Message {
         self
     }
     /// Sets the text written before this message's selected text when a
-    /// copy spans several messages, such as "Ada [12:24]: ", so the copy
+    /// copy spans several messages, such as `"Ada [12:24]: "`, so the copy
     /// reads one line per message. A selection inside one message copies
     /// as before, with no prefix. Wrap the window in `selection_root`.
     pub fn copy_prefix(mut self, prefix: impl Into<SharedString>) -> Self {

@@ -16,7 +16,7 @@ requests are welcome; say which checks you ran.
 | `xtask/` | `cargo xtask new-component <name> --category <id>` scaffolds a component in every place above. |
 | `web/` | The catalog website: static Astro pages with plain CSS, built with Bun. `bun run build` regenerates the catalog data first. |
 | `fixtures/registry-install` | A consumer app CI installs every component into. |
-| `docs/` | User docs; `docs/internal/` holds plans and validation records. |
+| `docs/` | User docs, per-component platform notes (`docs/parity/`) and release notes. |
 | `release-pins.toml` | Every pinned upstream version and hash. |
 
 ## Setup
@@ -125,6 +125,8 @@ Merging a version bump to `main` is the release; nothing runs on a laptop.
    `cargo run -p gpuicn-cli --locked -- build`.
 3. Update `release-pins.toml`, `crates/cli/templates/dependencies.toml` and the
    fixture together when an upstream pin moves; the CLI tests fail if they drift.
+   Also update the compatibility tables in `README.md` and `crates/ui/README.md`
+   and the `gpui-kit` line in `crates/ui/README.md`.
    A new gpui-icons version must be released from its own repository first.
 4. Merge. When CI passes on `main`, the **Release** workflow:
    - tags the commit `v<version>`;

@@ -92,7 +92,7 @@ def main():
         with (contents / "Info.plist").open("wb") as file:
             plistlib.dump({
                 "CFBundleName": "gpuicn Workspace", "CFBundleDisplayName": "gpuicn Workspace",
-                "CFBundleIdentifier": "com.imajha.gpuicn.workspace",
+                "CFBundleIdentifier": "dev.karyalabs.gpuicn.workspace",
                 "CFBundleExecutable": "gpuicn-workspace", "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": version.split("-")[0], "CFBundleVersion": "1",
                 "CFBundleIconFile": "Showcase.icns", "NSHighResolutionCapable": True,

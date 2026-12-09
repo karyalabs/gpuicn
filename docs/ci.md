@@ -19,9 +19,8 @@ the Rust toolchain is read from `release-pins.toml`.
 
 ## Runners
 
-gpuicn's Linux and macOS jobs can run on Karya's self-hosted machines, the
-same ones Matty uses: an Ubuntu box at OVH for Linux and a Mac mini for macOS
-(Matty's `docs/self-hosted-runners.md` covers setting them up).
+gpuicn's Linux and macOS jobs can run on Karya Labs' self-hosted runners, the
+same ones Matty uses.
 
 The organization variables `KARYA_LINUX_RUNNER` and `KARYA_MACOS_RUNNER`
 decide where the CI jobs run, for every Karya Labs repository. Until they
@@ -46,14 +45,14 @@ What runs where once both are set:
 
 | Workflow | Job | Runner |
 | --- | --- | --- |
-| CI | `rust` | Mac mini |
-| CI | `linux`, `wasm` | OVH box |
-| Verify release | `registry-install` | Mac mini |
-| Verify release | `new-apps` | OVH box |
+| CI | `rust` | self-hosted macOS |
+| CI | `linux`, `wasm` | self-hosted Linux |
+| Verify release | `registry-install` | self-hosted macOS |
+| Verify release | `new-apps` | self-hosted Linux |
 | Verify release | `wasm-size` | GitHub's Ubuntu 24.04 (Playwright needs that image) |
 | Build release downloads | all | GitHub's runners (signing, and an arm64 Linux build) |
 
 On a self-hosted runner the checkout keeps `target/` so builds stay warm, and
 `scripts/ci/prepare-workspace` clears everything else a previous job left.
 `scripts/ci/apt-install` installs GPUI's Linux libraries only when one is
-missing, so the box needs them preinstalled (it has them for Matty).
+missing, so the Linux runner needs them preinstalled.

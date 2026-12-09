@@ -2066,8 +2066,11 @@ impl RovingFocus {
         enabled[current].1.clone().tab_stop(false);
         let handle = enabled[next].1.clone().tab_stop(true);
         handle.focus(window, cx);
-        self.active.update(cx, |value, _| *value = Some(handle));
-        window.refresh();
+        // The keyed state re-renders only the view that owns it.
+        self.active.update(cx, |value, cx| {
+            *value = Some(handle);
+            cx.notify();
+        });
         cx.stop_propagation();
         Some(enabled[next].0)
     }

@@ -432,15 +432,19 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
     Ok(())
 }
 
-/// Installed components no Rust file outside the output directory refers to.
-/// `theme` and `app` are never unused: `app_theme.rs` and the starter need them.
+/// Installed components no Rust file outside the output directory refers to, in
+/// `src/`, `examples/`, `tests/` and `benches/`. When in doubt a component counts as
+/// used. `theme` and `app` are never unused: `app_theme.rs` and the starter need them.
 pub(super) fn unused_components(
     root: &Path,
     output: &Path,
     installed: &[String],
 ) -> Result<Vec<String>> {
-    let mut code = String::new();
-    let mut stack = vec![root.join("src")];
+    let mut used = BTreeSet::new();
+    let mut stack: Vec<_> = ["src", "examples", "tests", "benches"]
+        .iter()
+        .map(|dir| root.join(dir))
+        .collect();
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -453,27 +457,66 @@ pub(super) fn unused_components(
             if path.is_dir() {
                 stack.push(path);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
-                code.push_str(&fs::read_to_string(&path)?);
-                code.push('\n');
+                used_names(&fs::read_to_string(&path)?, &mut used);
             }
         }
     }
     Ok(installed
         .iter()
         .filter(|name| *name != "theme" && *name != "app")
-        .filter(|name| !names_module(&code, &name.replace('-', "_")))
+        .filter(|name| !used.contains(&name.replace('-', "_")))
         .cloned()
         .collect())
 }
 
-/// Whether `text` uses `module::` or `module;` as a path segment.
-fn names_module(text: &str, module: &str) -> bool {
-    text.match_indices(module).any(|(start, _)| {
-        let before = text[..start].chars().next_back();
-        let after = &text[start + module.len()..];
-        !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
-            && (after.starts_with("::") || after.starts_with(';') || after.starts_with(','))
-    })
+/// Adds the identifiers `text` could use as a module: path segments (`dialog::`,
+/// `ui::dialog`) and `use` items (`dialog;`, `{dialog, sidebar}`, `kbd as k`).
+/// Comments and strings don't count. A file that does not tokenize adds every word.
+fn used_names(text: &str, used: &mut BTreeSet<String>) {
+    match text.parse::<proc_macro2::TokenStream>() {
+        Ok(tokens) => path_names(tokens, used),
+        Err(_) => used.extend(
+            text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .filter(|word| !word.is_empty())
+                .map(str::to_owned),
+        ),
+    }
+}
+
+fn path_names(tokens: proc_macro2::TokenStream, used: &mut BTreeSet<String>) {
+    use proc_macro2::{Spacing, TokenTree};
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    let path_separator = |index: usize| {
+        matches!(
+            (tokens.get(index), tokens.get(index + 1)),
+            (Some(TokenTree::Punct(first)), Some(TokenTree::Punct(second)))
+                if first.as_char() == ':'
+                    && first.spacing() == Spacing::Joint
+                    && second.as_char() == ':'
+        )
+    };
+    for (index, token) in tokens.iter().enumerate() {
+        match token {
+            TokenTree::Group(group) => path_names(group.stream(), used),
+            TokenTree::Ident(ident) => {
+                let after_separator = index >= 2 && path_separator(index - 2);
+                let before_use_end = match tokens.get(index + 1) {
+                    // The last item of a group or file: `{dialog, sidebar}`.
+                    None => true,
+                    Some(TokenTree::Punct(punct)) => {
+                        matches!(punct.as_char(), ';' | ',') || path_separator(index + 1)
+                    }
+                    Some(TokenTree::Ident(next)) => next == "as",
+                    Some(_) => false,
+                };
+                if after_separator || before_use_end {
+                    let name = ident.to_string();
+                    used.insert(name.strip_prefix("r#").unwrap_or(&name).to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -541,6 +584,45 @@ mod tests {
         assert_eq!(
             unused_components(root, &root.join("src/ui"), &installed)?,
             ["select", "toast"]
+        );
+
+        let installed: Vec<String> = [
+            "accordion",
+            "badge",
+            "calendar",
+            "card",
+            "dialog",
+            "kbd",
+            "sidebar",
+            "skeleton",
+            "slider",
+            "spinner",
+            "table",
+            "toast",
+        ]
+        .map(String::from)
+        .into();
+        fs::write(
+            root.join("src/main.rs"),
+            "mod ui;\nuse ui::{dialog, sidebar};\nuse ui::kbd as k;\nuse crate::ui::{\n    accordion\n};\n\
+             // toast::toast() is only mentioned in a comment\n\
+             fn x() { let label = \"spinner::Spinner\"; let table = 1; }\n",
+        )?;
+        fs::remove_file(root.join("src/screens/home.rs"))?;
+        fs::create_dir_all(root.join("examples"))?;
+        fs::write(
+            root.join("examples/demo.rs"),
+            "use gallery::ui::card::Card;",
+        )?;
+        fs::create_dir_all(root.join("tests"))?;
+        fs::write(root.join("tests/it.rs"), "use gallery::ui::badge;")?;
+        fs::create_dir_all(root.join("benches"))?;
+        fs::write(root.join("benches/draw.rs"), "fn f() { calendar :: x(); }")?;
+        // Does not tokenize, so every word in it counts as used.
+        fs::write(root.join("src/broken.rs"), "fn slider( { \"")?;
+        assert_eq!(
+            unused_components(root, &root.join("src/ui"), &installed)?,
+            ["skeleton", "spinner", "table", "toast"]
         );
         Ok(())
     }

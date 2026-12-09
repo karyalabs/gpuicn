@@ -1,0 +1,61 @@
+name: Bug report
+description: A component, the theme or the CLI does something wrong.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: gpuicn version
+      description: "`gpuicn --version`, or the `gpuicn` version in Cargo.toml for crate mode."
+      placeholder: "0.14.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How you use gpuicn
+      options:
+        - Source mode (components copied into src/ui)
+        - Crate mode (the gpuicn crate)
+        - The CLI only
+        - The website catalog
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system and version; on Linux, X11 or Wayland.
+      placeholder: "macOS 15.4 on Apple silicon"
+    validations:
+      required: true
+  - type: input
+    id: component
+    attributes:
+      label: Component or command
+      placeholder: "dialog, or gpuicn add"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest code or the commands that show the problem.
+      placeholder: |
+        1. Open a Dialog with an Input inside it
+        2. Press Tab
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened instead. Screenshots and logs help.
+    validations:
+      required: true

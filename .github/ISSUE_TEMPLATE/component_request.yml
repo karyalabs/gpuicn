@@ -1,0 +1,29 @@
+name: Component request
+description: Ask for a new component, or for a variant or option on an existing one.
+labels: ["enhancement"]
+body:
+  - type: input
+    id: component
+    attributes:
+      label: Component
+      description: The shadcn/ui component it corresponds to, if there is one.
+      placeholder: "Data table"
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What you want to build with it
+      description: The screen or interaction in your app. Application data, routing and persistence stay in your app; the component covers the reusable part.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected behavior
+      description: Keyboard, pointer and focus behavior, and any states or variants it needs.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Links to the shadcn/ui page or to native apps that do this well.

@@ -1229,7 +1229,7 @@ pub const QUOTED_MESSAGE_LINES: usize = 4;
 /// link; a muted line says where it was first posted; the body is clamped
 /// to a few lines with a "Show more" toggle, and an optional strip below it
 /// holds the quoted post's files or images. The card is named "Quoted
-/// message from <author>" for assistive technology.
+/// message from" and the author's name for assistive technology.
 #[derive(IntoElement)]
 pub struct QuotedMessage {
     style: gpui_kit::StyleRefinement,
@@ -1280,8 +1280,8 @@ impl QuotedMessage {
         self.timestamp = Some(timestamp.into());
         self
     }
-    /// Names the channel the post came from, shown as "Originally posted in
-    /// <channel>". Leave it out for direct messages.
+    /// Names the channel the post came from, shown after "Originally posted in";
+    /// leave it out for direct messages.
     pub fn channel(mut self, channel: impl Into<SharedString>) -> Self {
         self.channel = Some(channel.into());
         self

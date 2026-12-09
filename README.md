@@ -1,12 +1,12 @@
 # gpuicn
 
 <div align="center">
-  <img src="web/public/brand/gpuicn-panels-transparent.png" alt="gpuicn logo" width="96">
+  <img src="https://raw.githubusercontent.com/karyalabs/gpuicn/main/web/public/brand/gpuicn-panels-transparent.png" alt="gpuicn logo" width="96">
   <p>Native, editable UI components for <a href="https://www.gpui.rs/">GPUI</a>.</p>
   <p>
     <a href="https://karyalabs.dev/gpuicn/">Catalog</a> ·
-    <a href="docs/registry.md">Install</a> ·
-    <a href="docs/theming.md">Theming</a> ·
+    <a href="https://github.com/karyalabs/gpuicn/blob/main/docs/registry.md">Install</a> ·
+    <a href="https://github.com/karyalabs/gpuicn/blob/main/docs/theming.md">Theming</a> ·
     <a href="https://github.com/karyalabs/gpuicn/issues">Issues</a>
   </p>
 </div>
@@ -23,6 +23,13 @@ components.
 > shows exactly what an update would change in your copy.
 
 ## Quick start
+
+Needs Rust 1.100 or newer. On Linux, first install GPUI's system libraries, for
+example on Ubuntu:
+
+```sh
+sudo apt-get install libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+```
 
 ```sh
 cargo install gpuicn-cli --version 0.14.1 --locked
@@ -68,8 +75,13 @@ Your code reads `ui::button::Button` either way, so moving a component between
 the crate and your app never changes a call site. The theme always stays in the
 crate, so every component reads the same theme.
 
+To try the crate without the CLI, `cargo run -p gpuicn --example hello` in this
+repository opens a small app built from the `gpuicn` and `gpui-kit` crates
+alone; the [crate README](https://github.com/karyalabs/gpuicn/blob/main/crates/ui/README.md)
+has its Cargo.toml and `main.rs`.
+
 <p align="center">
-  <img src="docs/images/catalog-components.png" alt="gpuicn component catalog" width="100%">
+  <img src="https://raw.githubusercontent.com/karyalabs/gpuicn/main/docs/images/catalog-components.png" alt="gpuicn component catalog" width="100%">
 </p>
 
 ## Everyday commands
@@ -93,22 +105,35 @@ crate, so every component reads the same theme.
 ## Learn more
 
 - [Catalog](https://karyalabs.dev/gpuicn/): live GPUI/WASM previews, usage and API for every component
-- [Install and update](docs/registry.md): what `init` does, manual setup, upgrading
-- [Theming](docs/theming.md): colors, density, type, radius, motion, and importing shadcn themes
-- [Changelog](CHANGELOG.md) and [release notes](docs/releases/)
+- [Install and update](https://github.com/karyalabs/gpuicn/blob/main/docs/registry.md): what `init` does, manual setup, upgrading
+- [Theming](https://github.com/karyalabs/gpuicn/blob/main/docs/theming.md): colors, density, type, radius, motion, and importing shadcn themes
+- [Changelog](https://github.com/karyalabs/gpuicn/blob/main/CHANGELOG.md) and [release notes](https://github.com/karyalabs/gpuicn/tree/main/docs/releases)
 - [gpui-icons](https://github.com/karyalabs/gpui-icons): the full Lucide icon set the components use
 
 ## Requirements and platform scope
 
+| gpuicn | GPUI Kit | gpui-pre | gpui-icons | Rust |
+| --- | --- | --- | --- | --- |
+| 0.14.1 | 0.13.0 | 0.3.16 | 0.9.0 | 1.100 |
+
+[GPUI Kit](https://github.com/longbridge/gpui-kit) is Longbridge's component
+framework for GPUI; its base controls supply the behavior gpuicn styles.
+`gpui-pre` is GPUI Kit's pinned snapshot of Zed's GPUI, which apps and
+components import as `gpui_kit::*`.
+
 Rust 1.100 or newer. gpuicn v0.14.1 targets GPUI Kit 0.13.0 and its pinned
 `gpui-pre` 0.3.16 runtime; import GPUI types through `gpui_kit`. Apps on another
 GPUI revision must migrate first. macOS native builds need Xcode's Metal toolchain;
-Linux needs the usual GPUI system libraries (fontconfig, xkbcommon, Wayland/X11).
+Linux needs GPUI's system libraries (fontconfig, xcb, xkbcommon, Wayland), listed
+in the quick start.
 
 The browser catalog renders the same Rust components through WebGPU and WASM.
 The WASM canvas does not expose a browser accessibility tree. Differences from
-shadcn and platform limits are documented per component in `docs/parity/` and
+shadcn and platform limits are documented per component in [docs/parity](https://github.com/karyalabs/gpuicn/tree/main/docs/parity) and
 in the catalog.
+
+**Stability.** gpuicn follows each GPUI Kit minor release with a gpuicn minor
+release. Patch releases add things or fix them.
 
 ## Example app
 
@@ -117,16 +142,15 @@ cargo run --release -p gpuicn-showcase --features gpui_platform/runtime_shaders
 ```
 
 gpuicn Workspace combines projects, tasks and local chat with saved state; pass
-`-- --catalog` for the component gallery. See [showcase packaging](docs/showcase.md).
+`-- --catalog` for the component gallery. See [showcase packaging](https://github.com/karyalabs/gpuicn/blob/main/docs/showcase.md).
 
 ## Contributing
 
 Bug reports, parity gaps and component requests are welcome as
 [issues](https://github.com/karyalabs/gpuicn/issues). See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks to run,
-and how to add a component. Project planning and validation records live in
-[docs/internal](docs/internal/).
+[CONTRIBUTING.md](https://github.com/karyalabs/gpuicn/blob/main/CONTRIBUTING.md) for the development setup, the checks to run,
+and how to add a component.
 
 ## License
 
-gpuicn is available under the [MIT License](LICENSE).
+gpuicn is available under the [MIT License](https://github.com/karyalabs/gpuicn/blob/main/LICENSE).

@@ -900,7 +900,7 @@ impl RenderOnce for VirtualList {
                                 } else {
                                     down_state.select(&down_id, ListSelectionGesture::Replace);
                                 }
-                                window.refresh();
+                                cx.notify(view);
                                 if let Some(change) = &down_change {
                                     change(&VirtualListEvent::SelectionChanged, window, cx);
                                 }
@@ -917,7 +917,7 @@ impl RenderOnce for VirtualList {
                                     ListSelectionGesture::from_modifiers(event.modifiers),
                                 ) {
                                     left_focus.focus(window, cx);
-                                    window.refresh();
+                                    cx.notify(view);
                                     if let Some(change) = &left_change {
                                         change(&VirtualListEvent::SelectionChanged, window, cx);
                                     }
@@ -964,7 +964,7 @@ impl RenderOnce for VirtualList {
                                         if let Some(index) = state.index_of(&id) {
                                             state.reveal_nearest(index);
                                         }
-                                        window.refresh();
+                                        cx.notify(view);
                                         if let Some(change) = &change {
                                             change(&event, window, cx);
                                         }

@@ -7,8 +7,7 @@ Kit Button supplies pointer, native keyboard and accessibility activation. gpuic
 
 The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
 exact exit animations and cross-platform screen-reader parity are not implied by
-the native component. See [migration qualification](../internal/validation/gpui-kit-migration.md)
-for the checks completed on this revision.
+the native component.
 
 `tint` fills the button with one application color, such as an integration's
 `#3f51b5`, composited over the background when translucent. The text is the

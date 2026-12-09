@@ -4,6 +4,37 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Fixed
+
+- CLI: `gpuicn init` at a workspace root without `[package]` stops and names the member crates to run it in, instead of breaking the workspace.
+- CLI: `gpuicn init` in a library crate no longer writes a `src/main.rs`; the starter replaces only the `cargo new` default.
+- CLI: when `gpuicn new` fails after creating the app, it prints the `gpuicn init` command that finishes the set-up.
+- CLI: `gpuicn remove --unused` keeps components used through `use ui::{dialog, sidebar}`, `use ui::kbd as k` and from `examples/`, `tests/` and `benches/`.
+- CLI: `gpuicn remove` says which components still use a component it keeps.
+- CLI: `gpuicn theme import`, `init --theme` and `doctor` reject theme values the app cannot read, such as `white`, `var()` or `color()`, instead of the app panicking at startup.
+- CLI: `gpuicn theme set --radius` changes `--radius`, not `--radius-sm` when that comes first.
+- CLI: an `--output` less than two folders deep is refused instead of writing `assets/` outside the app.
+- CLI: installed files are readable by everyone (0644), or keep the mode of the file they replace, instead of 0600.
+- CLI: downloads work behind proxies that use a company certificate; the system's certificates are trusted as well as the bundled ones.
+- Menu, Select: clicking a row after the items were replaced with fewer no longer panics.
+- Date Time Picker: `HourCycle::for_locale("en-Latn-US")` reads the region after the script and picks a 12-hour clock.
+- App: `app::run` on a machine without a usable GPU prints one line naming the cause and exits with status 1 instead of panicking.
+- Virtual List, Tree, Sidebar, Menubar, Toolbar, Tabs, Radio Group, Toggle Group: clicks and arrow keys repaint only the view that renders them, so an app's other cached views are reused.
+
+### Changed
+
+- CLI: a generated `src/ui/mod.rs` starts with `#![allow(dead_code, unused_imports)]`, so unused parts of installed components don't warn.
+- CLI: `gpuicn new` writes the Rust version gpuicn needs (`rust-version`) into the app's Cargo.toml.
+- README: the links and images work on crates.io, and the quick start lists the Rust version and the Linux system libraries.
+- Docs: the `gpuicn` crate's README, also its docs.rs front page, has a working Cargo.toml and `main.rs`, the compatibility table and the feature flags; docs.rs builds it with `syntect`.
+- Docs: `cargo run -p gpuicn --example hello` opens a small app built from the `gpuicn` and `gpui-kit` crates alone.
+- Docs: the README has a compatibility table, explains GPUI Kit and gpui-pre, and states the release policy.
+- Docs: the install guide moves the stock shadcn installer and the registry build under "For registry tooling" and points upgrades to `gpuicn update`.
+- Repository: internal plans, validation records, agent notes and unused brand drafts are gone; bug reports and component requests have issue forms, and security reports go through private advisories.
+- gpuicn Workspace: the macOS bundle identifier is `dev.karyalabs.gpuicn.workspace`.
+
 ## 0.14.1
 
 [Notes](docs/releases/v0.14.1.md)
