@@ -151,6 +151,16 @@ Bug reports, parity gaps and component requests are welcome as
 [CONTRIBUTING.md](https://github.com/karyalabs/gpuicn/blob/main/CONTRIBUTING.md) for the development setup, the checks to run,
 and how to add a component.
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=karyalabs%2Fmatty&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=karyalabs/gpuicn&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=karyalabs/gpuicn&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=karyalabs/gpuicn&type=date&legend=top-left" />
+ </picture>
+</a>
+
 ## License
 
 gpuicn is available under the [MIT License](https://github.com/karyalabs/gpuicn/blob/main/LICENSE).
