@@ -4,6 +4,16 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Added
+
+- Title Bar: `press::claim_drag(element)`, `press::claim_drag_now(cx)` and `press::drag_claimed(cx)` in `theme::primitives`, for a claimed control that drags by hand inside a window drag area, so its press never moves the window. Also `WINDOW_DRAG_THRESHOLD`.
+
+### Fixed
+
+- Title Bar: a `window_drag_area` (and `TitleBar`) moves the window only once the pointer has gone 4px from the press, so a click on a button inside that wobbles a pixel stays the button's click. A double-click on a control no longer zooms the window, and a right-click on one no longer opens the Linux window menu. Text fields, sliders, resize handles and `on_drag` sources inside keep their drags.
+
 ## 0.14.3
 
 ### Fixed
