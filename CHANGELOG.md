@@ -4,6 +4,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Added
+
+- Input, Composer: `Textarea::placeholder_color(color)` and `ComposerState::set_placeholder_color(Some(color))` draw a field's placeholder in its own color instead of the theme's muted foreground, for a hint that should recede further, such as a chat composer's.
+
 ## 0.14.3
 
 ### Fixed
