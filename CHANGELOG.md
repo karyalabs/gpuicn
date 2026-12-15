@@ -4,6 +4,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Fixed
+
+- Toggle: a pressed `ToggleVariant::Sidebar` toggle keeps its fill under the pointer, as a selected `SidebarItem` does, so an app's own pressed colors no longer turn into the hover fill with the pressed icon color on it.
+
 ## 0.14.3
 
 ### Fixed
