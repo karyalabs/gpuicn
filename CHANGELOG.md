@@ -4,6 +4,15 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Added
+
+- Markdown: `CustomEmoji::tooltips(true)` names each emoji on hover with the
+  emoji large over its `:name:`, in the same tooltip as a reaction chip's
+  (`message::emoji_tooltip`). An emoji drawn as its alt text, such as
+  `![🎉](emoji:tada)`, is named too. Off by default.
+
 ## 0.14.3
 
 ### Fixed
