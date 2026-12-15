@@ -4,6 +4,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Fixed
+
+- Lightbox: a click on the backdrop beside a zoomed image closes the viewer, as it does at fit; before, any zoom turned the whole stage into a pan area and only Escape or the close button closed it. A press that moves more than 4px still pans.
+
 ## 0.14.3
 
 ### Fixed
