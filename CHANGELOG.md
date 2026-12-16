@@ -4,6 +4,33 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Added
+
+- Menu: a panel is at most `MENU_MAX_HEIGHT` (560px at the default spacing)
+  tall, or `MenuState::max_height`, and scrolls past it, so a long menu no
+  longer runs the height of a tall window; the cap grows with the theme's
+  spacing. A fade a row tall over the top or bottom edge shows there is more
+  to scroll to, from the first frame, and a row picked with the keyboard
+  scrolls into view.
+- Menu: `MenuState::compact()` keeps rows with an icon at 32px and tightens
+  the gap around separators, for long menus such as a chat message's.
+- Menu: `MenuState::consume_dismissing_press()` lets a left press outside
+  the menu only close it, so it does not also click what is under it; a
+  right press, or a press on another menu's trigger, still reaches it.
+- Button: `Button::opens_menu()`, and `press::opens_menu()` for any element,
+  mark a menu trigger, so a press on it that closes another menu opens its
+  own in the same click. A `Menu` button is one already.
+
+### Fixed
+
+- Message List: dragging the scrollbar thumb scrolls the transcript by pixels, as far as the thumb moves, instead of jumping a whole message at a time and sometimes back. A click on the track still goes to that point of the transcript. Dragging up through rows not seen yet moves the content one way only, by those rows' real heights, which the scrollbar now reads from the rows the list lays out above and below the viewport. A drag held past the end of the rows, as when the estimate frozen at its start is taller than the rows turned out to be, stops at the last row.
+- Message List, Message: rows under a still pointer no longer flash their hover highlight, action bar and gutter time one after another while the list scrolls. The list pauses row hover in its window while it moves (`theme::primitives::pause_row_hover`), and the row under the pointer shows its hover 80 ms after the list stops, or as soon as the pointer moves. While the scrollbar's thumb or track is held, rows show no hover at all, until it is let go.
+- Message: rows with a copy prefix scroll into view without a stall on Linux. Their invisible copy-group markers use characters interface fonts have, so the text system no longer tries every installed font for each row; in Matty's transcript with about 380 fonts installed, the median scroll frame went from 22 ms to 8.5 ms. Each marker carries a token only this process knows, so text a message carries, even a well-formed marker, is copied as written and can't change what a reader pastes.
+- Resizable: the panes take their asked sizes in the frame the group first shows and in the frame after a resize, instead of both starting at their minimum size (or the old extent) and moving a frame later. Once the group has measured itself it draws again if the handle's limits changed, so the handle moves without waiting for another redraw, and the second pane stops at its maximum, across and down.
+- Resizable: the handle takes 1px of the layout and draws the separator line itself, as shadcn's `ResizableHandle` does, so the group's background no longer shows in a strip on either side of the line. Its 8px hit area (focus, keys, hover, grip) lies over the panes' edges and paints after them.
+
 ## 0.15.0
 
 ### Changed
@@ -23,20 +50,6 @@ Notable changes to gpuicn. Detailed notes for each release are in
   (`message::emoji_tooltip`). An emoji drawn as its alt text, such as
   `![🎉](emoji:tada)`, is named too. Off by default.
 - Title Bar: `press::claim_drag(element)`, `press::claim_drag_now(cx)` and `press::drag_claimed(cx)` in `theme::primitives`, for a claimed control that drags by hand inside a window drag area, so its press never moves the window. Also `WINDOW_DRAG_THRESHOLD`.
-- Menu: a panel is at most `MENU_MAX_HEIGHT` (560px at the default spacing)
-  tall, or `MenuState::max_height`, and scrolls past it, so a long menu no
-  longer runs the height of a tall window; the cap grows with the theme's
-  spacing. A fade a row tall over the top or bottom edge shows there is more
-  to scroll to, from the first frame, and a row picked with the keyboard
-  scrolls into view.
-- Menu: `MenuState::compact()` keeps rows with an icon at 32px and tightens
-  the gap around separators, for long menus such as a chat message's.
-- Menu: `MenuState::consume_dismissing_press()` lets a left press outside
-  the menu only close it, so it does not also click what is under it; a
-  right press, or a press on another menu's trigger, still reaches it.
-- Button: `Button::opens_menu()`, and `press::opens_menu()` for any element,
-  mark a menu trigger, so a press on it that closes another menu opens its
-  own in the same click. A `Menu` button is one already.
 
 ### Fixed
 
