@@ -22,6 +22,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Button: `Button::opens_menu()`, and `press::opens_menu()` for any element,
   mark a menu trigger, so a press on it that closes another menu opens its
   own in the same click. A `Menu` button is one already.
+- Collapsible: `ShowMore::estimated_height(height)` takes a rough height for content not yet measured, such as one from its line count, so long content starts collapsed, with its Show more link, in its first frame. The measured height replaces it once the content lays out.
 
 ### Fixed
 
@@ -31,6 +32,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Resizable: the panes take their asked sizes in the frame the group first shows and in the frame after a resize, instead of both starting at their minimum size (or the old extent) and moving a frame later. Once the group has measured itself it draws again if the handle's limits changed, so the handle moves without waiting for another redraw, and the second pane stops at its maximum, across and down.
 - Resizable: the handle takes 1px of the layout and draws the separator line itself, as shadcn's `ResizableHandle` does, so the group's background no longer shows in a strip on either side of the line. Its 8px hit area (focus, keys, hover, grip) lies over the panes' edges and paints after them.
 - Message: a press on a button of the action bar, such as `...`, that moves a pixel or two before it is let go no longer hides the bar until release; it stays a click on that button. A press let go outside the row no longer counts toward a later click on it.
+- Collapsible: a `ShowMore` whose content showed before, such as a long message in a channel opened again, is collapsed with its Show more link in its first frame instead of one frame later. It remembers by id whether its content overflowed when last measured.
 
 ## 0.15.0
 
