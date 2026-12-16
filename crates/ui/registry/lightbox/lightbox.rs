@@ -358,6 +358,7 @@ impl Render for LightboxState {
         div()
             .id((id.clone(), "stage"))
             .relative()
+            .capture_any_mouse_down(|_, _, cx| super::theme::primitives::press::reset(cx))
             .w(self.stage.x)
             .h(self.stage.y)
             .overflow_hidden()
@@ -852,6 +853,13 @@ mod tests {
             app.read_with(cx, |app, _| app.handle.is_open()),
             "no control's click closed the viewer"
         );
+        let height = cx.update(|window, _| window.viewport_size().height);
+        cx.simulate_click(
+            point(px(20.), height - px(20.)),
+            gpui_kit::Modifiers::none(),
+        );
+        cx.run_until_parked();
+        assert!(!app.read_with(cx, |app, _| app.handle.is_open()));
     }
 
     #[gpui_kit::test]
