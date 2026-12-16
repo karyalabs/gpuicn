@@ -47,6 +47,7 @@ impl Default for PaneLimits {
 
 struct State {
     bounds: Bounds<Pixels>,
+    measured: bool,
     focus: FocusHandle,
     drag: Option<(f32, f32)>,
 }
@@ -158,6 +159,7 @@ impl RenderOnce for Resizable {
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "resize-state".into());
         let state = window.use_keyed_state(key, cx, |_, cx| State {
             bounds: Bounds::default(),
+            measured: false,
             focus: cx.focus_handle(),
             drag: None,
         });
@@ -170,7 +172,8 @@ impl RenderOnce for Resizable {
         // pane takes the asked size within what is known, and the second
         // the rest of the space the group really has, so neither is drawn
         // at a size it gives up a frame later.
-        let measured = extent(axis, state.read(cx).bounds) > 0.;
+        // A collapsed group can have a measured extent of zero.
+        let measured = state.read(cx).measured;
         let (first_size, _, low, high) = if measured {
             geometry(
                 extent(axis, state.read(cx).bounds),
@@ -378,6 +381,7 @@ impl RenderOnce for Resizable {
                             geometry(extent(axis, bounds), preferred, first_limits, second_limits);
                         measure_state.update(cx, |state, cx| {
                             state.bounds = bounds;
+                            state.measured = true;
                             if (first, measured_low, measured_high) != (first_size, low, high) {
                                 cx.notify();
                             }
@@ -564,12 +568,13 @@ mod interaction_tests {
     /// Counts the frames the group draws in, and the handle's limits in
     /// the last one, as its keyboard End reaches them.
     struct Limits {
+        width: Pixels,
         frames: Rc<std::cell::Cell<usize>>,
     }
     impl Render for Limits {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             let frames = self.frames.clone();
-            div().w(px(700.)).h(px(300.)).child(
+            div().w(self.width).h(px(300.)).child(
                 Resizable::new("test.split", "Resize test", px(200.))
                     .first(
                         canvas(move |_, _, _| frames.set(frames.get() + 1), |_, _, _, _| {})
@@ -588,18 +593,23 @@ mod interaction_tests {
     /// leaving the handle still until something else draws.
     #[test]
     fn the_group_draws_again_once_it_knows_its_limits() {
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
-        let frames = Rc::new(std::cell::Cell::new(0));
-        let counted = frames.clone();
-        let _window = cx.add_window(move |_, _| Limits { frames: counted });
-        // The window's first frame, and whatever it asks to draw.
-        cx.run_until_parked();
-        assert_eq!(frames.get(), 2, "the measured limits drew a second frame");
-        // And no more: the second frame laid out what it measured.
-        cx.run_until_parked();
-        assert_eq!(frames.get(), 2);
+        for width in [px(700.), px(0.)] {
+            let dispatcher = gpui_kit::TestDispatcher::new(0);
+            let mut cx = TestAppContext::build(dispatcher.clone(), None);
+            cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
+            let frames = Rc::new(std::cell::Cell::new(0));
+            let counted = frames.clone();
+            let _window = cx.add_window(move |_, _| Limits {
+                frames: counted,
+                width,
+            });
+            // The window's first frame, and whatever it asks to draw.
+            cx.run_until_parked();
+            assert_eq!(frames.get(), 2, "the measured limits drew a second frame");
+            // And no more: the second frame laid out what it measured.
+            cx.run_until_parked();
+            assert_eq!(frames.get(), 2);
+        }
     }
 
     /// With the measured limits, the keyboard moves the handle across them.
