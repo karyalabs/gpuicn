@@ -31,6 +31,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Resizable: the panes take their asked sizes in the frame the group first shows and in the frame after a resize, instead of both starting at their minimum size (or the old extent) and moving a frame later. Once the group has measured itself it draws again if the handle's limits changed, so the handle moves without waiting for another redraw, and the second pane stops at its maximum, across and down.
 - Resizable: the handle takes 1px of the layout and draws the separator line itself, as shadcn's `ResizableHandle` does, so the group's background no longer shows in a strip on either side of the line. Its 8px hit area (focus, keys, hover, grip) lies over the panes' edges and paints after them.
 - Message: a press on a button of the action bar, such as `...`, that moves a pixel or two before it is let go no longer hides the bar until release; it stays a click on that button. A press let go outside the row no longer counts toward a later click on it.
+- Message List: the "Jump to latest" pill shows in the first frame of a transcript that opens away from its end, such as a channel opened at its first unread message, instead of one frame later. Whether the reader is scrolled up is now read after the rows lay out in the same frame.
 
 ## 0.15.0
 
