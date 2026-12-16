@@ -6,7 +6,7 @@
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, EventEmitter, ImageSource,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, ImageSource,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ObjectFit, ParentElement as _,
     Pixels, Point, Render, Role, SharedString, Size, StatefulInteractiveElement as _, Styled,
     StyledImage as _, Window, div, hsla, point, prelude::FluentBuilder as _, px, size,
@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::dialog::{Dialog, DialogHandle, modal_focus};
+use super::menu::{Menu, MenuItem, MenuState};
 use super::theme::{
     UiText, UiTheme,
     locale::{self, DirectionalStyled as _},
@@ -98,6 +99,19 @@ pub struct LightboxState {
     dragged: bool,
     /// Closes the lightbox from a click on the backdrop.
     dialog: Option<DialogHandle>,
+    /// The image's right-click menu, when the application gives one.
+    context_menu: Option<ContextMenu>,
+}
+
+/// The entries an application offers on a right-click on the image: it
+/// gets the image's index and the image.
+type ContextItems =
+    std::rc::Rc<dyn Fn(usize, &LightboxImage, &mut Window, &mut App) -> Vec<MenuItem>>;
+
+/// A lightbox's right-click menu: its state and what fills it.
+struct ContextMenu {
+    state: Entity<MenuState>,
+    items: ContextItems,
 }
 
 impl EventEmitter<LightboxEvent> for LightboxState {}
@@ -118,6 +132,7 @@ impl LightboxState {
             press_origin: None,
             dragged: false,
             dialog: None,
+            context_menu: None,
         }
     }
 
@@ -131,6 +146,28 @@ impl LightboxState {
     ) {
         self.images = images.into_iter().collect();
         self.show(index, cx);
+    }
+
+    /// Opens a menu on a right-click on the image, with the entries `items`
+    /// returns for it, such as Copy image or Save image as. `items` gets the
+    /// image's index and the image; an empty list shows no menu. A
+    /// right-click never closes the viewer or counts as a click beside the
+    /// image.
+    pub fn set_context_menu(
+        &mut self,
+        items: impl Fn(usize, &LightboxImage, &mut Window, &mut App) -> Vec<MenuItem> + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_menu = Some(ContextMenu {
+            state: cx.new(|cx| MenuState::new([], cx)),
+            items: std::rc::Rc::new(items),
+        });
+    }
+
+    /// The image's right-click menu, when [`set_context_menu`](Self::set_context_menu)
+    /// gave one.
+    pub fn context_menu_state(&self) -> Option<&Entity<MenuState>> {
+        self.context_menu.as_ref().map(|menu| &menu.state)
     }
 
     /// The images.
@@ -437,23 +474,57 @@ impl Render for LightboxState {
             .when_some(current.clone(), |stage, image| {
                 let width = self.fit.x * zoom;
                 let height = self.fit.y * zoom;
-                stage.child(
-                    div()
-                        .absolute()
-                        .left((self.stage.x - width) / 2. + self.pan.x)
-                        .top((self.stage.y - height) / 2. + self.pan.y)
-                        .w(width)
-                        .h(height)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, _, _| this.press_inside = true),
+                let (left, top) = (
+                    (self.stage.x - width) / 2. + self.pan.x,
+                    (self.stage.y - height) / 2. + self.pan.y,
+                );
+                let picture = div()
+                    .size_full()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.press_inside = true),
+                    )
+                    .child(
+                        super::theme::primitives::image(image.source.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    );
+                match &self.context_menu {
+                    // The menu's area is the picture: a right-click on it
+                    // fills the menu for this image first, then opens it.
+                    Some(menu) => {
+                        let (state, items, index) =
+                            (menu.state.clone(), menu.items.clone(), self.index);
+                        let label = image.name.clone();
+                        let current = image.clone();
+                        stage.child(
+                            Menu::new(&menu.state, label)
+                                .context_area(picture.capture_any_mouse_down(
+                                    move |event, window, cx| {
+                                        if event.button == MouseButton::Right {
+                                            let items = items(index, &current, window, cx);
+                                            state
+                                                .update(cx, |state, cx| state.set_items(items, cx));
+                                        }
+                                    },
+                                ))
+                                .absolute()
+                                .left(left)
+                                .top(top)
+                                .w(width)
+                                .h(height),
                         )
-                        .child(
-                            super::theme::primitives::image(image.source)
-                                .size_full()
-                                .object_fit(ObjectFit::Contain),
-                        ),
-                )
+                    }
+                    None => stage.child(
+                        div()
+                            .absolute()
+                            .left(left)
+                            .top(top)
+                            .w(width)
+                            .h(height)
+                            .child(picture),
+                    ),
+                }
             })
             .when(count > 1, |stage| {
                 stage
@@ -815,6 +886,91 @@ mod tests {
             });
         }
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// A right-click on the image opens the application's menu for that
+    /// image, and neither closes the viewer nor counts as a click beside
+    /// the image; an entry runs with the image it was opened for.
+    #[gpui_kit::test]
+    fn a_right_click_on_the_image_opens_the_apps_menu(cx: &mut TestAppContext) {
+        use gpui_kit::{
+            Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, test::TestQueryExt as _,
+        };
+        use std::{cell::RefCell, rc::Rc};
+        cx.update(super::super::theme::init);
+        let (app, cx) = cx.add_window_view(|_, cx| App {
+            handle: super::DialogHandle::new(false),
+            state: cx.new(|_| {
+                LightboxState::new(
+                    ["a.png", "b.png"]
+                        .map(|name| LightboxImage::new(name, name).dimensions(100, 100)),
+                )
+            }),
+            marked: false,
+        });
+        let copied: Rc<RefCell<Vec<String>>> = Rc::default();
+        let state = app.read_with(cx, |app, _| app.state.clone());
+        {
+            let copied = copied.clone();
+            state.update(cx, move |state, cx| {
+                state.set_context_menu(
+                    move |index, image, _, _| {
+                        let (copied, name) = (copied.clone(), image.name.to_string());
+                        vec![
+                            super::MenuItem::new(("copy", index), "Copy image")
+                                .on_click(move |_, _, _| copied.borrow_mut().push(name.clone())),
+                        ]
+                    },
+                    cx,
+                )
+            });
+        }
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            let handle = app.read(cx).handle.clone();
+            handle.open(window, cx);
+        });
+        cx.run_until_parked();
+        state.update(cx, |state, cx| state.next(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let viewport = cx.update(|window, _| window.viewport_size());
+        let center = point(viewport.width / 2., viewport.height / 2.);
+        cx.simulate_event(MouseDownEvent {
+            position: center,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Right,
+            click_count: 1,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: center,
+            modifiers: Modifiers::none(),
+            button: MouseButton::Right,
+            click_count: 1,
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let menu = state.read_with(cx, |state, _| state.context_menu_state().cloned().unwrap());
+        assert!(
+            menu.read_with(cx, |menu, _| menu.is_open()),
+            "the menu opened"
+        );
+        assert!(
+            app.read_with(cx, |app, _| app.handle.is_open()),
+            "a right-click doesn't close the viewer"
+        );
+        let entry = cx
+            .update(|window, _| window.find_by_label("Copy image"))
+            .bounds()
+            .center();
+        cx.simulate_click(entry, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            *copied.borrow(),
+            ["b.png"],
+            "the entry ran for the image shown"
+        );
+        assert!(app.read_with(cx, |app, _| app.handle.is_open()));
     }
 
     #[gpui_kit::test]
