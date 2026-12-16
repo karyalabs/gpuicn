@@ -84,3 +84,5 @@ A standalone release still works. It tests the current Matty master,
 then opens a draft pin PR with the registry checksum and documentation
 updated. An existing branch must match exactly. A conflicting fix is
 left intact for review. This path cannot authorize a Matty release.
+
+The canary and release checks run Matty’s GPUI preparation script when present in the selected Matty checkout. The library itself continues to use stock GPUI.

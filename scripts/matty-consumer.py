@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 import tomllib
 import urllib.error
@@ -87,6 +88,9 @@ def main():
         updated = row.rsplit("|", 2)[0].replace(marker, marker.replace(old, version))
         pins.write_text(doc.replace(row, f"{updated}| {date}, release automation |"))
 
+    prepare = matty / "scripts/prepare-gpui.py"
+    if prepare.is_file():
+        subprocess.run([sys.executable, prepare], cwd=matty, check=True)
     manifest.write_text(original.replace("\n" + pin + "\n", "\n" + target + "\n"))
     # Resolve the changed requirement, retaining the rest of Matty's lockfile.
     for attempt in range(1 if args.candidate else 5):
