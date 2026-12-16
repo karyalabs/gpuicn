@@ -769,6 +769,17 @@ impl RenderOnce for Message {
                         let pressed = pressed.clone();
                         move |event, _, _| *pressed.borrow_mut() = Some(event.clone())
                     })
+                    // A press that ends outside the row, or a later press
+                    // outside it, is not the start of the row's click: a
+                    // release inside near where it began must not open it.
+                    .on_mouse_up_out(MouseButton::Left, {
+                        let pressed = pressed.clone();
+                        move |_, _, _| *pressed.borrow_mut() = None
+                    })
+                    .on_mouse_down_out({
+                        let pressed = pressed.clone();
+                        move |_, _, _| *pressed.borrow_mut() = None
+                    })
                     .on_mouse_up(MouseButton::Left, move |event, window, cx| {
                         let Some(down) = pressed.borrow_mut().take() else {
                             return;
@@ -1550,6 +1561,41 @@ mod tests {
                 ),
             )
         }
+    }
+
+    /// A press on the row that is let go outside it leaves nothing behind:
+    /// a later press just outside the row's edge, let go inside it near
+    /// where the first press began, does not open the row.
+    #[gpui_kit::test]
+    fn a_press_released_outside_the_row_does_not_open_it_later(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, MouseButton};
+        cx.update(super::super::theme::init);
+        let clicks = Rc::new(std::cell::Cell::new(0));
+        let probe = clicks.clone();
+        let window = cx.add_window(move |_, _| RowClickProbe(probe));
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let row = cx.debug_bounds("row").expect("row drew");
+        let body = gpui_kit::point(row.left() + px(300.), row.top() + px(20.));
+        let away = gpui_kit::point(body.x, row.bottom() + px(60.));
+        let just_outside = gpui_kit::point(body.x, row.bottom() + px(1.));
+        let near_first = gpui_kit::point(body.x + px(1.), body.y);
+
+        cx.simulate_mouse_down(body, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(away, MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_down(just_outside, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_up(near_first, MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            clicks.get(),
+            0,
+            "a release inside opened the row from a stale press"
+        );
+
+        // The row still opens on a plain click.
+        cx.simulate_click(body, Modifiers::default());
+        assert_eq!(clicks.get(), 1);
     }
 
     struct ControlInBodyProbe(Rc<std::cell::Cell<usize>>, Rc<std::cell::Cell<usize>>);
