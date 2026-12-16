@@ -8,6 +8,15 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Added
 
+- Collapsible: `ShowMore::estimated_height(height)` takes a rough height for content not yet measured, such as one from its line count, so long content starts collapsed, with its Show more link, in its first frame. The measured height replaces it once the content lays out.
+### Fixed
+
+- Collapsible: a `ShowMore` whose content showed before, such as a long message in a channel opened again, is collapsed with its Show more link in its first frame instead of one frame later. It remembers by id whether its content overflowed when last measured.
+
+## 0.15.1
+
+### Added
+
 - Menu: a panel is at most `MENU_MAX_HEIGHT` (560px at the default spacing)
   tall, or `MenuState::max_height`, and scrolls past it, so a long menu no
   longer runs the height of a tall window; the cap grows with the theme's
@@ -22,7 +31,6 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Button: `Button::opens_menu()`, and `press::opens_menu()` for any element,
   mark a menu trigger, so a press on it that closes another menu opens its
   own in the same click. A `Menu` button is one already.
-- Collapsible: `ShowMore::estimated_height(height)` takes a rough height for content not yet measured, such as one from its line count, so long content starts collapsed, with its Show more link, in its first frame. The measured height replaces it once the content lays out.
 
 ### Fixed
 
@@ -31,8 +39,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Message: rows with a copy prefix scroll into view without a stall on Linux. Their invisible copy-group markers use characters interface fonts have, so the text system no longer tries every installed font for each row; in Matty's transcript with about 380 fonts installed, the median scroll frame went from 22 ms to 8.5 ms. Each marker carries a token only this process knows, so text a message carries, even a well-formed marker, is copied as written and can't change what a reader pastes.
 - Resizable: the panes take their asked sizes in the frame the group first shows and in the frame after a resize, instead of both starting at their minimum size (or the old extent) and moving a frame later. Once the group has measured itself it draws again if the handle's limits changed, so the handle moves without waiting for another redraw, and the second pane stops at its maximum, across and down.
 - Resizable: the handle takes 1px of the layout and draws the separator line itself, as shadcn's `ResizableHandle` does, so the group's background no longer shows in a strip on either side of the line. Its 8px hit area (focus, keys, hover, grip) lies over the panes' edges and paints after them.
+- Lightbox: double-clicking a control activates it twice without zooming, and the next backdrop click closes the viewer.
 - Message: a press on a button of the action bar, such as `...`, that moves a pixel or two before it is let go no longer hides the bar until release; it stays a click on that button. A press let go outside the row no longer counts toward a later click on it.
-- Collapsible: a `ShowMore` whose content showed before, such as a long message in a channel opened again, is collapsed with its Show more link in its first frame instead of one frame later. It remembers by id whether its content overflowed when last measured.
 
 ## 0.15.0
 
