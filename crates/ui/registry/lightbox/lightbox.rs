@@ -101,6 +101,9 @@ pub struct LightboxState {
     dialog: Option<DialogHandle>,
     /// The image's right-click menu, when the application gives one.
     context_menu: Option<ContextMenu>,
+    /// The viewer was open at the last render, so a newly opened one
+    /// moves keyboard focus to the picture once.
+    open: bool,
 }
 
 /// The entries an application offers on a right-click on the image: it
@@ -133,6 +136,7 @@ impl LightboxState {
             dragged: false,
             dialog: None,
             context_menu: None,
+            open: false,
         }
     }
 
@@ -588,7 +592,9 @@ impl Render for LightboxState {
 /// Keep it mounted while closed, like `dialog`. Toolbar `actions` render
 /// before the close button, such as a download or open-in-browser button.
 /// Escape, the close button and a click on the dark area around the image
-/// close it; focus returns to where it was.
+/// close it; focus returns to where it was. Opening it focuses the picture
+/// when it has a context menu, so Shift+F10 opens that menu at once; Tab
+/// stays inside the viewer.
 pub fn lightbox(
     id: impl Into<ElementId>,
     handle: &DialogHandle,
@@ -601,6 +607,20 @@ pub fn lightbox(
     let theme = UiTheme::read(cx).clone();
     let open = handle.is_open();
     let focus = modal_focus::prepare(id.clone(), open, window, cx);
+    let scope = modal_focus::ModalFocus::new(id.clone());
+    // A newly opened viewer puts focus on the picture, inside the popup, so
+    // closing it still returns focus to where it was.
+    let picture = state.update(cx, |state, cx| {
+        let opened = open && !state.open;
+        state.open = open;
+        opened
+            .then_some(state.context_menu.as_ref())
+            .flatten()
+            .map(|menu| menu.state.read(cx).trigger_focus())
+    });
+    if let Some(picture) = picture {
+        picture.focus(window, cx);
+    }
     let name = state
         .read(cx)
         .current()
@@ -715,7 +735,7 @@ pub fn lightbox(
     let key_state = state.clone();
     // Escape is an action in the lightbox's own key context, so an app's
     // Escape shortcut around it doesn't swallow the key.
-    let popup = dismiss::on_escape(div(), move |window, cx| {
+    let popup = dismiss::on_escape(scope.trap(div(), true), move |window, cx| {
         escape.close(window, cx);
         true
     })
@@ -735,6 +755,8 @@ pub fn lightbox(
     .flex_col()
     .font_family(theme.fonts.body.clone())
     .text_size(theme.text(14.))
+    .child(scope.boundary(false))
+    .child(scope.boundary(true))
     .child(top)
     .child(state.clone());
     Dialog::new(cx)
@@ -917,11 +939,13 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
 
-    /// The application's menu opens on a right-click on the image and on
-    /// Shift+F10 with the picture focused, always filled for the image
-    /// shown: a right-click doesn't close the viewer or count as a click
-    /// beside the image, and after a right-click on one image, the next
-    /// image's Shift+F10 offers and runs that image's entries.
+    /// The application's menu opens on a right-click on the image and, from
+    /// the keyboard, on Shift+F10 as soon as the viewer opens, always
+    /// filled for the image shown: a right-click doesn't close the viewer or
+    /// count as a click beside the image, and after a right-click on one
+    /// image, the next image's Shift+F10 offers and runs that image's
+    /// entries. Tab goes round the viewer's controls and back to the picture
+    /// without leaving the viewer.
     #[gpui_kit::test]
     fn the_apps_menu_opens_for_the_image_shown_from_pointer_and_keyboard(cx: &mut TestAppContext) {
         use gpui_kit::{
@@ -971,13 +995,13 @@ mod tests {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.update(|window, _| window.find_all_by_label(label).len()) > 0
         };
-        let focus_picture = |cx: &mut gpui_kit::VisualTestContext| {
-            let focus = menu.read_with(cx, |menu, _| menu.trigger_focus());
-            cx.update(|window, cx| window.focus(&focus, cx));
+        let picture = menu.read_with(cx, |menu, _| menu.trigger_focus());
+        let on_picture = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|window, _| picture.is_focused(window))
         };
+        assert!(on_picture(cx), "opening the viewer focuses the picture");
 
-        // Shift+F10 before any right-click: the menu has a's entries.
-        focus_picture(cx);
+        // Shift+F10 right after opening: the menu has a's entries.
         cx.simulate_keystrokes("shift-f10");
         assert!(
             is_open(cx) && shown(cx, "Copy a.png"),
@@ -985,6 +1009,23 @@ mod tests {
         );
         cx.simulate_keystrokes("escape");
         assert!(!is_open(cx));
+        assert!(
+            app.read_with(cx, |app, _| app.handle.is_open()),
+            "Escape closes the menu, not the viewer"
+        );
+        assert!(on_picture(cx), "focus is back on the picture");
+
+        // Tab goes round the controls (zoom out, zoom in, close, the
+        // picture, previous, next) and comes back to the picture.
+        for _ in 0..6 {
+            cx.simulate_keystrokes("tab");
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(
+                cx.update(|window, cx| window.focused(cx).is_some()),
+                "Tab stays in the viewer"
+            );
+        }
+        assert!(on_picture(cx), "Tab comes back round to the picture");
 
         // A right-click on a: its menu, and the viewer stays open.
         let viewport = cx.update(|window, _| window.viewport_size());
@@ -1013,10 +1054,13 @@ mod tests {
         cx.simulate_keystrokes("escape");
         assert!(!is_open(cx));
 
-        // On to b: Shift+F10 offers b's entries, not a's, and runs them on b.
-        state.update(cx, |state, cx| state.next(cx));
+        // On to b with the arrow key: the picture keeps focus, and Shift+F10
+        // offers b's entries, not a's, and runs them on b.
+        assert!(on_picture(cx));
+        cx.simulate_keystrokes("right");
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        focus_picture(cx);
+        assert_eq!(state.read_with(cx, |state, _| state.index()), 1);
+        assert!(on_picture(cx), "the next image keeps the picture focused");
         cx.simulate_keystrokes("shift-f10");
         assert!(is_open(cx), "Shift+F10 opens b's menu");
         assert!(shown(cx, "Copy b.png") && !shown(cx, "Copy a.png"));
