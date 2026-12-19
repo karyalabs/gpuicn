@@ -906,7 +906,10 @@ impl MarkdownBlocks {
     /// Renders the text of a table cell or heading: `source` is inline
     /// Markdown, already escaped so that it parses as one paragraph. Return
     /// the application's Markdown view for it, such as [`markdown_with`] with
-    /// its plugins and link handler; keep `id`.
+    /// its plugins and link handler; keep `id`. When set, it renders every
+    /// non-empty cell and heading. Without it, gpuicn draws a cell or heading
+    /// that holds only plain, bold, italic or struck-through text as styled
+    /// text directly, without a nested Markdown view.
     pub fn inline(
         mut self,
         view: impl Fn(ElementId, SharedString, &mut Window, &mut App) -> MarkdownView
@@ -924,6 +927,13 @@ impl MarkdownBlocks {
     pub fn html_as_text(mut self) -> Self {
         self.text_html = true;
         self
+    }
+
+    /// The plain styled text for `content` when it has only text, bold,
+    /// italic and strikethrough, and the app set no [`Self::inline`]
+    /// renderer, which then draws every cell and heading itself.
+    fn simple<'a>(&self, content: &'a InlineSource) -> Option<&'a SimpleInline> {
+        content.simple.as_ref().filter(|_| self.inline.is_none())
     }
 
     fn inline_view(
@@ -1031,12 +1041,11 @@ impl MarkdownBlocks {
                         });
                     match row.get(ix).filter(|content| {
                         !content.source.is_empty()
-                            && content
-                                .simple
-                                .as_ref()
+                            && self
+                                .simple(content)
                                 .is_none_or(|simple| !simple.text.is_empty())
                     }) {
-                        Some(content) => match &content.simple {
+                        Some(content) => match self.simple(content) {
                             Some(simple) => cell.child(simple.render()),
                             None => cell.child(
                                 self.inline_view(
@@ -1102,7 +1111,7 @@ impl MarkdownBlocks {
             .when(heading.level >= 6, |el| {
                 el.text_color(theme.colors.muted_foreground)
             })
-            .child(match &heading.content.simple {
+            .child(match self.simple(&heading.content) {
                 Some(simple) => simple.render(),
                 None => self
                     .inline_view(
@@ -1225,7 +1234,19 @@ fn collect_simple_inline(
         match child {
             Node::Text(node) => {
                 let start = text.len();
-                text.push_str(&node.value);
+                // A soft line break, as in a multi-line setext heading, is a
+                // space, as the Markdown view draws it; only `Break` is a line
+                // break.
+                let mut lines = node.value.split('\n').peekable();
+                while let Some(line) = lines.next() {
+                    match lines.peek() {
+                        Some(_) => {
+                            text.push_str(line.strip_suffix('\r').unwrap_or(line));
+                            text.push(' ');
+                        }
+                        None => text.push_str(line),
+                    }
+                }
                 if flags != 0 && text.len() > start {
                     highlights.push((start..text.len(), flags));
                 }
@@ -1281,13 +1302,9 @@ fn inline_source(children: &[markdown_ast::Node], cx: &MarkdownParseContext<'_>)
             highlights,
         }
     });
-    let trimmed = source.trim();
     InlineSource {
-        source: if simple.is_some() {
-            trimmed.into()
-        } else {
-            escape_block_start(trimmed).into()
-        },
+        // Still escaped when simple: an app's `inline` renderer parses it.
+        source: escape_block_start(source.trim()).into(),
         runs,
         simple,
     }
@@ -1714,61 +1731,108 @@ mod image_tests {
         );
     }
 
-    #[gpui_kit::test]
-    fn simple_inline_fast_path_and_fallbacks_work(cx: &mut TestAppContext) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+    /// Renders `source` with an `inline` renderer that records the sources
+    /// it is called with.
+    fn inline_calls(source: &'static str, cx: &mut TestAppContext) -> Vec<SharedString> {
+        use std::sync::Mutex;
         cx.update(super::super::theme::init);
-        let simple_calls = Arc::new(AtomicUsize::new(0));
-        let rich_calls = Arc::new(AtomicUsize::new(0));
-        let calls_simple = simple_calls.clone();
-        let calls_rich = rich_calls.clone();
-
-        struct SimpleAndRich {
-            calls_simple: Arc<AtomicUsize>,
-            calls_rich: Arc<AtomicUsize>,
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        struct Recorded {
+            source: &'static str,
+            calls: Arc<Mutex<Vec<SharedString>>>,
         }
-        impl Render for SimpleAndRich {
+        impl Render for Recorded {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let simple_calls = self.calls_simple.clone();
-                let rich_calls = self.calls_rich.clone();
-                div()
-                    .w(px(600.))
-                    .child(markdown_with(
-                        "simple-md",
-                        "# 1. Intro\n\n| Col | Val |\n| --- | --- |\n| plain | **bold** *it* ~~del~~ |\n",
-                        MarkdownBlocks::new().inline(move |id, src, _, cx| {
-                            simple_calls.fetch_add(1, Ordering::Relaxed);
-                            markdown(id, src, cx)
-                        }),
-                        cx,
-                    ))
-                    .child(markdown_with(
-                        "rich-md",
-                        "| Code | Link |\n| --- | --- |\n| `x` | [site](https://example.com) |\n",
-                        MarkdownBlocks::new().inline(move |id, src, _, cx| {
-                            rich_calls.fetch_add(1, Ordering::Relaxed);
-                            markdown(id, src, cx)
-                        }),
-                        cx,
-                    ))
+                let calls = self.calls.clone();
+                div().w(px(600.)).child(markdown_with(
+                    "recorded-md",
+                    self.source,
+                    MarkdownBlocks::new().inline(move |id, src, _, cx| {
+                        calls.lock().unwrap().push(src.clone());
+                        markdown(id, src, cx)
+                    }),
+                    cx,
+                ))
             }
         }
-        let window = cx.add_window(move |_, _| SimpleAndRich {
-            calls_simple,
-            calls_rich,
+        let recorded = calls.clone();
+        let window = cx.add_window(move |_, _| Recorded {
+            source,
+            calls: recorded,
         });
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            simple_calls.load(Ordering::Relaxed),
-            0,
-            "simple cells and heading must bypass inline_view"
+        calls.lock().map(|calls| calls.clone()).unwrap()
+    }
+
+    #[gpui_kit::test]
+    fn simple_inline_fast_path_and_fallbacks_work(cx: &mut TestAppContext) {
+        // With no `inline` renderer, a simple cell or heading has styled text
+        // and skips the nested Markdown view; code and links do not.
+        let simple = InlineSource {
+            source: "**bold** *it* ~~del~~".into(),
+            runs: Vec::new(),
+            simple: Some(SimpleInline {
+                text: "bold it del".into(),
+                highlights: vec![(0..4, SIMPLE_BOLD)],
+            }),
+        };
+        let rich = InlineSource {
+            source: "`x`".into(),
+            runs: Vec::new(),
+            simple: None,
+        };
+        let plain = MarkdownBlocks::new();
+        assert!(plain.simple(&simple).is_some());
+        assert!(plain.simple(&rich).is_none());
+        let custom = MarkdownBlocks::new().inline(|id, src, _, cx| markdown(id, src, cx));
+        assert!(
+            custom.simple(&simple).is_none(),
+            "an app's inline renderer draws every cell and heading"
+        );
+
+        let calls = inline_calls(
+            "| Code | Link |\n| --- | --- |\n| `x` | [site](https://example.com) |\n",
+            cx,
         );
         assert!(
-            rich_calls.load(Ordering::Relaxed) >= 2,
-            "code and link cells must still call inline_view, got {}",
-            rich_calls.load(Ordering::Relaxed)
+            calls.iter().any(|src| src.as_ref() == "`x`")
+                && calls.iter().any(|src| src.contains("example.com")),
+            "code and link cells call inline: {calls:?}"
         );
+    }
+
+    #[gpui_kit::test]
+    fn inline_renderer_is_called_for_simple_cells_and_headings(cx: &mut TestAppContext) {
+        let calls = inline_calls(
+            "# 1. Intro\n\n| Col | Val |\n| --- | --- |\n| plain | **bold** *it* ~~del~~ |\n",
+            cx,
+        );
+        for expected in ["1\\. Intro", "Col", "Val", "plain", "**bold** *it* ~~del~~"] {
+            assert!(
+                calls.iter().any(|src| src.as_ref() == expected),
+                "inline called with {expected:?}: {calls:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn simple_inline_draws_soft_breaks_as_spaces_and_hard_breaks_as_lines() {
+        let mut text = String::new();
+        let mut highlights = Vec::new();
+        let nodes = [
+            markdown_ast::Node::Text(markdown_ast::Text {
+                value: "Multi\nline\r\nheading".into(),
+                position: None,
+            }),
+            markdown_ast::Node::Break(markdown_ast::Break { position: None }),
+            markdown_ast::Node::Text(markdown_ast::Text {
+                value: "next".into(),
+                position: None,
+            }),
+        ];
+        assert!(collect_simple_inline(&nodes, 0, &mut text, &mut highlights));
+        assert_eq!(text, "Multi line heading\nnext");
     }
 
     #[test]

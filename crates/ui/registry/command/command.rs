@@ -249,13 +249,7 @@ impl CommandState {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let raw_query = self.filter.then(|| self.input.read(cx).value());
-        let query: std::borrow::Cow<'_, str> = match raw_query.as_ref() {
-            Some(raw) if !raw.is_empty() && !raw.is_ascii() => {
-                std::borrow::Cow::Owned(raw.to_lowercase())
-            }
-            Some(raw) => std::borrow::Cow::Borrowed(raw.as_ref()),
-            None => std::borrow::Cow::Borrowed(""),
-        };
+        let query = prepare_query(raw_query.as_ref().map_or("", |raw| raw.as_ref()));
         let query_ascii = query.is_ascii();
         let mut ungrouped: Vec<usize> = Vec::new();
         let mut grouped: Vec<Vec<usize>> = Vec::new();
@@ -359,6 +353,23 @@ fn contains_ignore_ascii_case(text: &str, query: &str) -> bool {
         .any(|window| window.eq_ignore_ascii_case(query.as_bytes()))
 }
 
+/// Lowercases the query once per refilter, so every label and keyword is
+/// compared against the same folded form whichever side is ASCII. Borrows when
+/// the query is already lowercase ASCII.
+fn prepare_query(raw: &str) -> std::borrow::Cow<'_, str> {
+    if raw.is_ascii() {
+        if raw.bytes().any(|b| b.is_ascii_uppercase()) {
+            std::borrow::Cow::Owned(raw.to_ascii_lowercase())
+        } else {
+            std::borrow::Cow::Borrowed(raw)
+        }
+    } else {
+        std::borrow::Cow::Owned(raw.to_lowercase())
+    }
+}
+
+/// `query` must come from [`prepare_query`]. An ASCII query and ASCII text
+/// compare bytes ignoring ASCII case; otherwise the text is lowercased.
 fn matches_query_prepared(item: &CommandItem, query: &str, query_ascii: bool) -> bool {
     if query.is_empty() {
         return true;
@@ -391,11 +402,7 @@ fn matches_query_prepared(item: &CommandItem, query: &str, query_ascii: bool) ->
 /// query's characters in order, so `"gnrl"` finds "general".
 #[cfg(test)]
 fn matches_query(item: &CommandItem, query: &str) -> bool {
-    let query: std::borrow::Cow<'_, str> = if query.is_ascii() {
-        std::borrow::Cow::Borrowed(query)
-    } else {
-        std::borrow::Cow::Owned(query.to_lowercase())
-    };
+    let query = prepare_query(query);
     let query_ascii = query.is_ascii();
     matches_query_prepared(item, &query, query_ascii)
 }
@@ -715,5 +722,28 @@ mod tests {
         assert!(matches_query(&item, "gnrl"));
         assert!(matches_query(&item, "square"));
         assert!(!matches_query(&item, "random"));
+    }
+
+    #[test]
+    fn query_case_folds_whichever_side_is_ascii() {
+        // Uppercase ASCII query against non-ASCII label and keyword.
+        let cafe = CommandItem::new("cafe", "Café chat").keywords(["Crème brûlée"]);
+        assert!(matches_query(&cafe, "Caf"));
+        assert!(matches_query(&cafe, "CAF"));
+        assert!(matches_query(&cafe, "CRM")); // subsequence of the keyword
+        assert!(matches_query(&cafe, "CHAT"));
+        assert!(!matches_query(&cafe, "Tea"));
+        // Non-ASCII query, any case, against non-ASCII text.
+        assert!(matches_query(&cafe, "CAFÉ"));
+        assert!(matches_query(&cafe, "BRÛLÉE"));
+        // Non-ASCII query against an ASCII label, and the ASCII fast path.
+        let general = CommandItem::new("general", "General").keywords(["Town Square"]);
+        assert!(!matches_query(&general, "Généra"));
+        assert!(matches_query(&general, "GENERAL"));
+        assert!(matches_query(&general, "town"));
+        assert!(matches_query(&general, "TWN SQ"));
+        // A non-ASCII uppercase that lowercases to ASCII (Kelvin sign).
+        let kitchen = CommandItem::new("kitchen", "Kitchen");
+        assert!(matches_query(&kitchen, "\u{212A}IT"));
     }
 }

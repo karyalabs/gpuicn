@@ -6,6 +6,7 @@ use super::{
     theme::{UiText, UiTheme, apply_style, locale},
 };
 use gpui_icons::{LucideIcon, lucide};
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::base::{
     Button, ElementExt as _, Placement, Positioner, Select as BaseSelect,
     actions::{SelectDown, SelectUp},
@@ -328,30 +329,30 @@ impl SelectState {
         {
             return indices.clone();
         }
-        let indices: Vec<usize> = if raw_query.is_ascii() {
-            let needle = raw_query.as_bytes();
-            self.items
-                .iter()
-                .enumerate()
-                .filter_map(|(i, item)| {
-                    item.label
-                        .as_bytes()
-                        .windows(needle.len())
-                        .any(|w| w.eq_ignore_ascii_case(needle))
-                        .then_some(i)
-                })
-                .collect()
-        } else {
-            let query = raw_query.to_lowercase();
-            self.items
-                .iter()
-                .enumerate()
-                .filter_map(|(i, item)| {
-                    (!item.label.is_ascii() && item.label.to_lowercase().contains(&query))
-                        .then_some(i)
-                })
-                .collect()
-        };
+        // Bytes compared ignoring ASCII case when the query and the label are
+        // both ASCII; otherwise both lowercased, so folds such as the Kelvin
+        // sign to `k` still match.
+        let query = raw_query.to_lowercase();
+        let query_ascii = raw_query.is_ascii();
+        let needle = raw_query.as_bytes();
+        let indices: Vec<usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let found = if query_ascii && item.label.is_ascii() {
+                    item.label.len() >= needle.len()
+                        && item
+                            .label
+                            .as_bytes()
+                            .windows(needle.len())
+                            .any(|w| w.eq_ignore_ascii_case(needle))
+                } else {
+                    item.label.to_lowercase().contains(&query)
+                };
+                found.then_some(i)
+            })
+            .collect();
         *self.visible_cache.borrow_mut() =
             Some((self.mode, raw_query, self.items_version, indices.clone()));
         indices
@@ -669,6 +670,43 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn filtering_ignores_case_whichever_side_is_ascii(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("cafe", "Café"),
+                        SelectItem::new("kelvin", "\u{212A}elvin"),
+                        SelectItem::new("general", "General"),
+                    ],
+                    window,
+                    cx,
+                )
+            });
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.set_open(true, window, cx);
+                for (query, expected) in [
+                    ("CAF", vec![0]),
+                    ("CAFÉ", vec![0]),
+                    ("kel", vec![1]),
+                    ("GEN", vec![2]),
+                    ("É", vec![0]),
+                    ("\u{212A}", vec![1]),
+                ] {
+                    state
+                        .input
+                        .update(cx, |input, cx| input.set_value(query, window, cx));
+                    assert_eq!(state.visible(cx), expected, "query {query:?}");
+                }
+            });
+        });
+    }
+
+    #[gpui_kit::test]
     fn large_select_virtualizes_and_navigates(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestQueryExt as _;
         cx.update(super::super::theme::init);
@@ -698,6 +736,83 @@ mod tests {
         cx.update(|window, _| {
             assert_eq!(window.find_all_by_label("Option 0").len(), 1);
             assert_eq!(window.find_all_by_label("Option 4999").len(), 0);
+        });
+        let state = host.read_with(cx, |host, _| host.0.clone());
+
+        // Opening with a value far down the list scrolls it into view.
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_open(false, window, cx);
+                state.set_value(Some("v-4000".into()), window, cx);
+                state.set_open(true, window, cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(4000));
+            let row = window.find_by_label("Option 4000");
+            let list = &window.find_all_by_role(Role::ListBox)[0];
+            assert!(
+                list.bounds().top() <= row.bounds().top()
+                    && row.bounds().bottom() <= list.bounds().bottom(),
+                "the chosen row is in view: {:?} in {:?}",
+                row.bounds(),
+                list.bounds()
+            );
+            assert!(window.find_all_by_label("Option 0").is_empty());
+        });
+
+        // Up from the first row, pressed with focus on the select, wraps to
+        // the last row and scrolls to it.
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_open(false, window, cx);
+                state.set_value(None, window, cx);
+                state.set_open(true, window, cx);
+            });
+            window.focus(&state.focus_handle(cx), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(0));
+            assert_eq!(window.find_all_by_label("Option 0").len(), 1);
+        });
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(4999));
+            let row = window.find_by_label("Option 4999");
+            let list = &window.find_all_by_role(Role::ListBox)[0];
+            assert!(
+                row.bounds().bottom() <= list.bounds().bottom(),
+                "the last row is in view: {:?} in {:?}",
+                row.bounds(),
+                list.bounds()
+            );
+        });
+
+        // While loading, the status row and the rows together stay inside
+        // the popup: End scrolls the last row to the bottom of the rows,
+        // which end inside the popup.
+        cx.update(|_, cx| state.update(cx, |state, cx| state.set_loading(true, cx)));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(4999));
+            let list = &window.find_all_by_role(Role::ListBox)[0];
+            let lowest = window
+                .find_all_by_role(Role::ListBoxOption)
+                .iter()
+                .map(|row| row.bounds().bottom())
+                .fold(gpui_kit::px(0.), gpui_kit::Pixels::max);
+            assert!(
+                lowest <= list.bounds().bottom(),
+                "rows end at {lowest:?}, below the popup {:?}",
+                list.bounds()
+            );
         });
     }
 }
@@ -882,6 +997,7 @@ impl Render for SelectState {
             let max_rows_h = theme.space(60.) - theme.space(2.) - gpui_kit::px(2.);
             let mut list = div()
                 .id((id.clone(), "list"))
+                .test_support()
                 .role(Role::ListBox)
                 .aria_label(self.label.clone())
                 .w(self.bounds.size.width.max(theme.space(48.)))

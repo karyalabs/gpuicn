@@ -273,14 +273,39 @@ impl HeightNode {
         Self::rebalance(cur)
     }
 
-    fn split_lt(node: Option<Box<Self>>, limit: usize) -> Option<Box<Self>> {
-        let mut cur = node?;
-        if cur.index >= limit {
-            Self::split_lt(cur.left.take(), limit)
-        } else {
-            cur.right = Self::split_lt(cur.right.take(), limit);
-            Some(Self::rebalance(cur))
+    /// Pushes the `(index, height)` of every node below `limit`, in order.
+    fn collect_lt(node: Option<Box<Self>>, limit: usize, out: &mut Vec<(usize, f32)>) {
+        let Some(mut cur) = node else {
+            return;
+        };
+        Self::collect_lt(cur.left.take(), limit, out);
+        if cur.index < limit {
+            out.push((cur.index, cur.height));
+            Self::collect_lt(cur.right.take(), limit, out);
         }
+    }
+
+    /// A balanced tree of `sorted`, which is in index order.
+    fn build(sorted: &[(usize, f32)]) -> Option<Box<Self>> {
+        if sorted.is_empty() {
+            return None;
+        }
+        let mid = sorted.len() / 2;
+        let (index, height) = sorted[mid];
+        let mut node = Self::new(index, height);
+        node.left = Self::build(&sorted[..mid]);
+        node.right = Self::build(&sorted[mid + 1..]);
+        node.update();
+        Some(node)
+    }
+
+    /// The nodes below `limit`, rebuilt balanced. Cutting a subtree off
+    /// can unbalance a node by more than one rotation fixes, and prunes are
+    /// rare (the row count shrank), so this rebuilds in O(n).
+    fn split_lt(node: Option<Box<Self>>, limit: usize) -> Option<Box<Self>> {
+        let mut kept = Vec::with_capacity(Self::count(node.as_deref()));
+        Self::collect_lt(node, limit, &mut kept);
+        Self::build(&kept)
     }
 }
 
@@ -1779,6 +1804,29 @@ mod tests {
         );
     }
 
+    /// Checks every node's cached count, sum and height, and the AVL
+    /// balance invariant; returns the subtree's height.
+    fn assert_balanced(node: Option<&HeightNode>) -> i32 {
+        let Some(node) = node else {
+            return 0;
+        };
+        let left = assert_balanced(node.left.as_deref());
+        let right = assert_balanced(node.right.as_deref());
+        assert!(
+            (left - right).abs() <= 1,
+            "node {} unbalanced: {left} vs {right}",
+            node.index
+        );
+        assert_eq!(i32::from(node.avl_height), left.max(right) + 1);
+        assert_eq!(
+            node.sub_count,
+            1 + HeightNode::count(node.left.as_deref()) + HeightNode::count(node.right.as_deref())
+        );
+        assert!(node.left.as_deref().is_none_or(|l| l.index < node.index));
+        assert!(node.right.as_deref().is_none_or(|r| r.index > node.index));
+        left.max(right) + 1
+    }
+
     #[test]
     fn height_tree_matches_btreemap_reference() {
         let mut tree = HeightTree::default();
@@ -1793,16 +1841,24 @@ mod tests {
             let h = 20.0 + ((next() % 180) as f32);
             tree.insert(ix, px(h));
             reference.insert(ix, h);
-            if step % 120 == 119 {
-                let limit = (next() % 450) as usize;
+            if step % 40 == 39 {
+                // Mostly small cuts off the top, as when rows go, sometimes
+                // deep ones.
+                let max = reference.keys().next_back().copied().unwrap_or(0);
+                let limit = if next() % 4 == 0 {
+                    (next() % 450) as usize
+                } else {
+                    max.saturating_sub((next() % 40) as usize)
+                };
                 tree.prune(limit);
                 reference.split_off(&limit);
             }
+            assert_balanced(tree.root.as_deref());
             assert_eq!(tree.len(), reference.len());
             assert_eq!(tree.max_index(), reference.keys().next_back().copied());
             let ref_sum: f64 = reference.values().map(|&v| f64::from(v)).sum();
             assert!((tree.sum() - ref_sum).abs() < 1e-6);
-            if step % 25 == 0 {
+            if step % 5 == 0 {
                 let end = (next() % 550) as usize;
                 let ref_prefix = reference
                     .range(..end)
@@ -1813,7 +1869,9 @@ mod tests {
                 assert_eq!(got.0, ref_prefix.0);
                 assert!((got.1 - ref_prefix.1).abs() < 1e-6);
 
-                let count = 500usize;
+                // Below the largest index too, so rows at or past `count`
+                // are skipped.
+                let count = 1 + (next() % 550) as usize;
                 let avg = if reference.is_empty() {
                     40.0
                 } else {
