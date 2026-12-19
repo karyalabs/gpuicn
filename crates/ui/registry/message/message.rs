@@ -5,14 +5,17 @@
 //! one sender collapse into continuation rows.
 
 use super::tooltip::AnchoredTooltip as _;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
-    AnyElement, AnyView, App, Axis, Bounds, ClickEvent, ElementId, EntityId, FontWeight, Global,
-    ImageSource, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    WindowId, div, prelude::FluentBuilder as _, px, relative,
+    AnyElement, AnyView, App, Axis, Bounds, ClickEvent, ElementId, FontWeight, ImageSource,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Window, div,
+    prelude::FluentBuilder as _, px, relative,
 };
 
 use gpui_kit::base::{ElementExt as _, GlobalState, TextSelection};
@@ -123,155 +126,26 @@ enum Actions {
     Lazy(BuildActions),
 }
 
-/// Whether the pointer is on a row or on its action bar, which floats partly
-/// outside the row; the bar shows while either is hovered.
+/// A row's pointer state. It lives in the row's frame-scoped element state,
+/// as `use_keyed_state` would keep it but without an entity per row: keyed
+/// by the row's element path, and dropped the first frame the row isn't
+/// drawn, so a row that leaves the list, or a channel switched away from by
+/// keyboard, comes back unhovered and with no press under way.
 #[derive(Default)]
-struct HoverState {
-    row: bool,
-    bar: bool,
+struct RowState {
+    /// Whether the pointer is on the row or on its action bar, which floats
+    /// partly outside the row; the bar shows while either is hovered.
+    row_hovered: Cell<bool>,
+    bar_hovered: Cell<bool>,
+    /// The press that may become the row's click.
+    press: RefCell<Option<MouseDownEvent>>,
+    /// Set while the current press started on the row's blank space.
+    blank_press: Cell<bool>,
 }
 
-type HoverKey = (WindowId, EntityId, ElementId);
-
-#[derive(Default)]
-struct HoveredMessages(RefCell<Vec<(HoverKey, HoverState)>>);
-
-impl Global for HoveredMessages {}
-
-impl HoveredMessages {
-    fn is_hovered(key: &HoverKey, cx: &App) -> bool {
-        cx.try_global::<Self>().is_some_and(|map| {
-            map.0
-                .borrow()
-                .iter()
-                .any(|(k, state)| k == key && (state.row || state.bar))
-        })
-    }
-
-    fn set_row(key: HoverKey, hovered: bool, cx: &mut App) -> bool {
-        if cx.try_global::<Self>().is_none() {
-            if !hovered {
-                return false;
-            }
-            cx.set_global(Self::default());
-        }
-        let mut entries = cx.global::<Self>().0.borrow_mut();
-        if let Some(pos) = entries.iter().position(|(k, _)| k == &key) {
-            let changed = entries[pos].1.row != hovered;
-            entries[pos].1.row = hovered;
-            if !entries[pos].1.row && !entries[pos].1.bar {
-                entries.swap_remove(pos);
-            }
-            changed
-        } else if hovered {
-            entries.push((
-                key,
-                HoverState {
-                    row: true,
-                    bar: false,
-                },
-            ));
-            true
-        } else {
-            false
-        }
-    }
-
-    fn set_bar(key: HoverKey, hovered: bool, cx: &mut App) -> bool {
-        if cx.try_global::<Self>().is_none() {
-            if !hovered {
-                return false;
-            }
-            cx.set_global(Self::default());
-        }
-        let mut entries = cx.global::<Self>().0.borrow_mut();
-        if let Some(pos) = entries.iter().position(|(k, _)| k == &key) {
-            let changed = entries[pos].1.bar != hovered;
-            entries[pos].1.bar = hovered;
-            if !entries[pos].1.row && !entries[pos].1.bar {
-                entries.swap_remove(pos);
-            }
-            changed
-        } else if hovered {
-            entries.push((
-                key,
-                HoverState {
-                    row: false,
-                    bar: true,
-                },
-            ));
-            true
-        } else {
-            false
-        }
-    }
-}
-
-#[derive(Default)]
-struct RowPressState {
-    active: RefCell<Option<(WindowId, ElementId, MouseDownEvent)>>,
-    blank: RefCell<Option<(WindowId, ElementId)>>,
-}
-
-impl Global for RowPressState {}
-
-impl RowPressState {
-    fn clear_blank(window: WindowId, cx: &mut App) {
-        if let Some(state) = cx.try_global::<Self>() {
-            let mut blank = state.blank.borrow_mut();
-            if blank.as_ref().is_some_and(|(w, _)| *w == window) {
-                *blank = None;
-            }
-        }
-    }
-
-    fn set_blank(window: WindowId, id: ElementId, cx: &mut App) {
-        if cx.try_global::<Self>().is_none() {
-            cx.set_global(Self::default());
-        }
-        *cx.global::<Self>().blank.borrow_mut() = Some((window, id));
-    }
-
-    fn is_blank(window: WindowId, id: &ElementId, cx: &App) -> bool {
-        cx.try_global::<Self>().is_some_and(|state| {
-            state
-                .blank
-                .borrow()
-                .as_ref()
-                .is_some_and(|(w, cur)| *w == window && cur == id)
-        })
-    }
-
-    fn set_active(window: WindowId, id: ElementId, event: MouseDownEvent, cx: &mut App) {
-        if cx.try_global::<Self>().is_none() {
-            cx.set_global(Self::default());
-        }
-        *cx.global::<Self>().active.borrow_mut() = Some((window, id, event));
-    }
-
-    fn clear_active(window: WindowId, id: &ElementId, cx: &mut App) {
-        if let Some(state) = cx.try_global::<Self>() {
-            let mut active = state.active.borrow_mut();
-            if active
-                .as_ref()
-                .is_some_and(|(w, cur, _)| *w == window && cur == id)
-            {
-                *active = None;
-            }
-        }
-    }
-
-    fn take_active(window: WindowId, id: &ElementId, cx: &mut App) -> Option<MouseDownEvent> {
-        let state = cx.try_global::<Self>()?;
-        let mut active = state.active.borrow_mut();
-        if active
-            .as_ref()
-            .is_some_and(|(w, cur, _)| *w == window && cur == id)
-        {
-            active.take().map(|(_, _, event)| event)
-        } else {
-            None
-        }
+impl RowState {
+    fn hovered(&self) -> bool {
+        self.row_hovered.get() || self.bar_hovered.get()
     }
 }
 
@@ -555,8 +429,14 @@ impl RenderOnce for Message {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
         let dir = theme.direction;
-        let window_id = window.window_handle().window_id();
         let view_id = window.current_view();
+        let row_state =
+            window.with_global_id((self.id.clone(), "row-state").into(), |id, window| {
+                window.with_element_state(id, |state: Option<Rc<RowState>>, _| {
+                    let state = state.unwrap_or_default();
+                    (state.clone(), state)
+                })
+            });
         let selected = self.highlight == MessageHighlight::Selected;
         // While the list scrolls, the row under the pointer shows none of
         // its hover: highlight, action bar, author extras or gutter time.
@@ -570,12 +450,7 @@ impl RenderOnce for Message {
         // Only the hovered or selected row lays out its action bar; a hidden
         // bar in every row cost each frame its layout, hitboxes and paint.
         let track_hover = self.actions.is_some() || self.author_hover.is_some();
-        let hover_key = track_hover.then(|| (window_id, view_id, self.id.clone()));
-        let show_actions = selected
-            || !paused
-                && hover_key
-                    .as_ref()
-                    .is_some_and(|key| HoveredMessages::is_hovered(key, cx));
+        let show_actions = selected || !paused && track_hover && row_state.hovered();
         let author_hover = self
             .author_hover
             .filter(|_| show_actions && !self.continuation)
@@ -834,7 +709,6 @@ impl RenderOnce for Message {
         let permalink = colors.warning;
         let copy_prefix = self.copy_prefix.clone();
         let marker_id = self.id.clone();
-        let blank_row_id = self.id.clone();
         let root = div()
             .id(self.id.clone())
             .when_some(group, |row, group| row.group(group))
@@ -878,16 +752,22 @@ impl RenderOnce for Message {
             // chat client; a press on text still starts one, and Shift
             // still extends the current selection.
             // The claim is the row's own, so its click still opens it.
-            .capture_any_mouse_down(move |_, _, cx| RowPressState::clear_blank(window_id, cx))
-            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                if event.click_count == 1
-                    && !event.modifiers.shift
-                    && !press::claimed(cx)
-                    && !TextSelection::is_selectable_at(event.position, window, cx)
-                {
-                    GlobalState::init(cx);
-                    GlobalState::suppress_text_selection(cx);
-                    RowPressState::set_blank(window_id, blank_row_id.clone(), cx);
+            .capture_any_mouse_down({
+                let state = row_state.clone();
+                move |_, _, _| state.blank_press.set(false)
+            })
+            .on_mouse_down(MouseButton::Left, {
+                let state = row_state.clone();
+                move |event, window, cx| {
+                    if event.click_count == 1
+                        && !event.modifiers.shift
+                        && !press::claimed(cx)
+                        && !TextSelection::is_selectable_at(event.position, window, cx)
+                    {
+                        GlobalState::init(cx);
+                        GlobalState::suppress_text_selection(cx);
+                        state.blank_press.set(true);
+                    }
                 }
             })
             .when_some(self.on_click, |row, handler| {
@@ -899,25 +779,25 @@ impl RenderOnce for Message {
                 // GPUI reports an element with a click under way unhovered
                 // once the pointer moves, so a press on the action bar's
                 // `...` that moved a pixel hid the bar it was on.
-                let down_id = self.id.clone();
-                let up_out_id = self.id.clone();
-                let down_out_id = self.id.clone();
-                let up_id = self.id.clone();
+                let state = row_state.clone();
                 row.capture_any_mouse_down(|_, _, cx| press::reset(cx))
-                    .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-                        RowPressState::set_active(window_id, down_id.clone(), event.clone(), cx);
+                    .on_mouse_down(MouseButton::Left, {
+                        let state = state.clone();
+                        move |event, _, _| *state.press.borrow_mut() = Some(event.clone())
                     })
                     // A press that ends outside the row, or a later press
                     // outside it, is not the start of the row's click: a
                     // release inside near where it began must not open it.
-                    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                        RowPressState::clear_active(window_id, &up_out_id, cx);
+                    .on_mouse_up_out(MouseButton::Left, {
+                        let state = state.clone();
+                        move |_, _, _| *state.press.borrow_mut() = None
                     })
-                    .on_mouse_down_out(move |_, _, cx| {
-                        RowPressState::clear_active(window_id, &down_out_id, cx);
+                    .on_mouse_down_out({
+                        let state = state.clone();
+                        move |_, _, _| *state.press.borrow_mut() = None
                     })
                     .on_mouse_up(MouseButton::Left, move |event, window, cx| {
-                        let Some(down) = RowPressState::take_active(window_id, &up_id, cx) else {
+                        let Some(down) = state.press.borrow_mut().take() else {
                             return;
                         };
                         let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
@@ -925,24 +805,26 @@ impl RenderOnce for Message {
                             up: event.clone(),
                         });
                         if is_plain_click(&click)
-                            && (!press::claimed(cx)
-                                || RowPressState::is_blank(window_id, &up_id, cx))
+                            && (!press::claimed(cx) || state.blank_press.get())
                             && !TextSelection::has_selection(window, cx)
                         {
                             handler(&click, window, cx)
                         }
                     })
             })
-            .when_some(hover_key.clone(), |row, key| {
+            .when(track_hover, |row| {
+                let state = row_state.clone();
                 row.on_hover(move |hovered, window, cx| {
                     let paused = super::theme::primitives::row_hover_paused(window, cx);
-                    if HoveredMessages::set_row(key.clone(), *hovered, cx) && !paused {
-                        cx.notify(key.1);
+                    // A paused row shows no hover; the list draws again when
+                    // the pause ends.
+                    if state.row_hovered.replace(*hovered) != *hovered && !paused {
+                        cx.notify(view_id);
                     }
                 })
             })
             .when_some(actions, |row, actions| {
-                let bar_hover = hover_key.clone();
+                let bar_state = row_state.clone();
                 row.child(
                     div()
                         .id((self.id.clone(), "actions"))
@@ -952,10 +834,10 @@ impl RenderOnce for Message {
                         // A click between the bar's buttons is not a click
                         // on the row.
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .when_some(bar_hover, |bar, key| {
+                        .when(track_hover, |bar| {
                             bar.on_hover(move |hovered, _, cx| {
-                                if HoveredMessages::set_bar(key.clone(), *hovered, cx) {
-                                    cx.notify(key.1);
+                                if bar_state.bar_hovered.replace(*hovered) != *hovered {
+                                    cx.notify(view_id);
                                 }
                             })
                         })
@@ -2154,6 +2036,114 @@ mod tests {
                 2,
                 "{density:?}: Enter on the focused name"
             );
+        }
+    }
+
+    /// A row whose hover action bar can leave the screen, as a channel's
+    /// messages do when another channel opens.
+    struct MountableRow(Rc<std::cell::Cell<bool>>);
+
+    impl Render for MountableRow {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(600.))
+                .pt(px(40.))
+                .flex()
+                .flex_col()
+                .when(self.0.get(), |list| {
+                    list.child(
+                        div().debug_selector(|| "row".into()).child(
+                            Message::new("a")
+                                .author("Arya")
+                                .child("Hello")
+                                .actions_with(|_, _| {
+                                    div()
+                                        .size(px(20.))
+                                        .debug_selector(|| "bar".into())
+                                        .into_any_element()
+                                }),
+                        ),
+                    )
+                })
+                .child(div().h(px(200.)).debug_selector(|| "elsewhere".into()))
+        }
+    }
+
+    /// A row's hover lives only while the row is drawn: a row hovered when it
+    /// left the screen, with no pointer move to say the pointer left, comes
+    /// back without its action bar.
+    #[gpui_kit::test]
+    fn a_row_that_leaves_while_hovered_comes_back_unhovered(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let shown = Rc::new(std::cell::Cell::new(true));
+        let window = cx.add_window({
+            let shown = shown.clone();
+            move |_, _| MountableRow(shown)
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let row = cx.debug_bounds("row").expect("row drew");
+        cx.simulate_mouse_move(row.center(), None, gpui_kit::Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("bar").is_some(), "the hovered row's bar");
+
+        // Another channel opens from the keyboard; the pointer moves on over
+        // what replaced the row.
+        shown.set(false);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let elsewhere = cx.debug_bounds("elsewhere").expect("drew");
+        cx.simulate_mouse_move(elsewhere.center(), None, gpui_kit::Modifiers::default());
+        shown.set(true);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds("bar").is_none(),
+            "a row back on screen is not hovered"
+        );
+    }
+
+    /// The same post in two lists, such as the channel and the thread pane.
+    struct TwoLists(Rc<std::cell::Cell<usize>>, Rc<std::cell::Cell<usize>>);
+
+    impl Render for TwoLists {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let list = |name: &'static str, clicks: Rc<std::cell::Cell<usize>>| {
+                div().id(name).w(px(600.)).pt(px(40.)).child(
+                    div().debug_selector(move || format!("row-{name}")).child(
+                        Message::new("post")
+                            .author("Arya")
+                            .child("Hello")
+                            .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+                    ),
+                )
+            };
+            div()
+                .flex()
+                .flex_col()
+                .child(list("channel", self.0.clone()))
+                .child(list("thread", self.1.clone()))
+        }
+    }
+
+    /// A row's press is its own: the same post id in another list neither
+    /// takes nor cancels it.
+    #[gpui_kit::test]
+    fn the_same_post_in_two_lists_keeps_its_own_click(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let channel = Rc::new(std::cell::Cell::new(0));
+        let thread = Rc::new(std::cell::Cell::new(0));
+        let window = cx.add_window({
+            let (channel, thread) = (channel.clone(), thread.clone());
+            move |_, _| TwoLists(channel, thread)
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        for (name, expected) in [("row-thread", (0, 1)), ("row-channel", (1, 1))] {
+            let row = cx.debug_bounds(name).expect("row drew");
+            let body = gpui_kit::point(row.left() + px(300.), row.top() + px(20.));
+            cx.simulate_click(body, gpui_kit::Modifiers::default());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!((channel.get(), thread.get()), expected, "a click on {name}");
         }
     }
 }

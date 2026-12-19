@@ -14,7 +14,7 @@ use gpui_kit::{
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 
 /// Adds a tooltip to one existing button, preserving a single focus target.
@@ -222,19 +222,50 @@ struct TriggerSpec {
     view_id: EntityId,
 }
 
+type TriggerBatch = Rc<RefCell<Vec<TriggerSpec>>>;
+
 enum BatchPhase {
     Prepainting,
-    Painting(Rc<RefCell<Vec<TriggerSpec>>>),
+    /// Held weakly: the batch belongs to the window listeners that read it,
+    /// and goes, with its builders, when the frame holding them is replaced.
+    Painting(Weak<RefCell<Vec<TriggerSpec>>>),
 }
 
 /// The one hovered trigger in the application: a pointer hovers one place at a
 /// time, so one slot serves every window.
+///
+/// Both fields are behind `RefCell`s so the hot paths reach the coordinator
+/// with `cx.global`: `default_global` and `global_mut` queue a global-observer
+/// notification on every call, once per trigger per frame here.
 #[derive(Default)]
 struct AnchoredTips {
-    active: Option<ActiveTip>,
+    active: RefCell<Option<ActiveTip>>,
     staging: RefCell<HashMap<(AnyWindowHandle, EntityId), BatchPhase>>,
 }
 impl Global for AnchoredTips {}
+
+impl AnchoredTips {
+    fn get(cx: &mut App) -> &Self {
+        if !cx.has_global::<Self>() {
+            cx.set_global(Self::default());
+        }
+        cx.global::<Self>()
+    }
+
+    /// Takes the active tip if `take` says so, returning the view to redraw
+    /// when it had shown. The old tip is dropped outside the borrow.
+    fn take_active_if(cx: &mut App, take: impl FnOnce(&ActiveTip) -> bool) -> Option<EntityId> {
+        let taken = {
+            let mut active = Self::get(cx).active.borrow_mut();
+            if active.as_ref().is_some_and(take) {
+                active.take()
+            } else {
+                None
+            }
+        };
+        taken.and_then(|active| active.view.is_some().then_some(active.view_id))
+    }
+}
 
 struct ActiveTip {
     window: AnyWindowHandle,
@@ -275,8 +306,8 @@ fn anchor(build: TipBuilder) -> impl IntoElement {
             let hitbox = window.insert_hitbox(trigger, HitboxBehavior::Normal);
             let handle = window.window_handle();
             let view_id = window.current_view();
-            let tips = cx.default_global::<AnchoredTips>();
-            let view = if let Some(active) = tips.active.as_mut()
+            let tips = AnchoredTips::get(cx);
+            let view = if let Some(active) = tips.active.borrow_mut().as_mut()
                 && active.is(handle, trigger)
             {
                 active.hitbox = hitbox.clone();
@@ -306,20 +337,26 @@ fn anchor(build: TipBuilder) -> impl IntoElement {
                 build,
                 view_id,
             };
-            let batch = {
-                let tips = cx.default_global::<AnchoredTips>();
-                let mut staging = tips.staging.borrow_mut();
-                match staging.get(&(handle, view_id)) {
-                    Some(BatchPhase::Painting(batch)) => {
-                        batch.borrow_mut().push(spec);
-                        return;
-                    }
-                    _ => {
-                        let batch = Rc::new(RefCell::new(vec![spec]));
-                        staging.insert((handle, view_id), BatchPhase::Painting(batch.clone()));
-                        batch
-                    }
+            let batch: TriggerBatch = {
+                let mut staging = AnchoredTips::get(cx).staging.borrow_mut();
+                if let Some(BatchPhase::Painting(batch)) = staging.get(&(handle, view_id))
+                    && let Some(batch) = batch.upgrade()
+                {
+                    batch.borrow_mut().push(spec);
+                    return;
                 }
+                // The view's first trigger this frame. Forget the batches
+                // whose frame is gone: views no longer drawn, windows closed.
+                staging.retain(|_, phase| match phase {
+                    BatchPhase::Prepainting => true,
+                    BatchPhase::Painting(batch) => batch.strong_count() > 0,
+                });
+                let batch = Rc::new(RefCell::new(vec![spec]));
+                staging.insert(
+                    (handle, view_id),
+                    BatchPhase::Painting(Rc::downgrade(&batch)),
+                );
+                batch
             };
             let move_batch = batch.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
@@ -370,42 +407,28 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
         }
     }
     let Some(hit) = winner else {
-        let notify = {
-            let tips = cx.default_global::<AnchoredTips>();
-            let clear = tips
-                .active
-                .as_ref()
-                .is_some_and(|active| active.window == handle && !active.hitbox.is_hovered(window));
-            if clear {
-                tips.active
-                    .take()
-                    .and_then(|active| active.view.is_some().then_some(active.view_id))
-            } else {
-                None
-            }
-        };
+        let notify = AnchoredTips::take_active_if(cx, |active| {
+            active.window == handle && !active.hitbox.is_hovered(window)
+        });
         if let Some(view_id) = notify {
             cx.notify(view_id);
         }
         return;
     };
-    let prev_notify = {
-        let tips = cx.default_global::<AnchoredTips>();
-        if let Some(active) = tips.active.as_ref() {
-            if active.is(handle, hit.trigger) {
-                return;
-            }
-            if active.window == handle
-                && active.hitbox.is_hovered(window)
-                && contains(hit.trigger, active.trigger)
-            {
-                return;
-            }
-        }
-        tips.active
-            .take()
-            .and_then(|active| active.view.is_some().then_some(active.view_id))
-    };
+    let keep = AnchoredTips::get(cx)
+        .active
+        .borrow()
+        .as_ref()
+        .is_some_and(|active| {
+            active.is(handle, hit.trigger)
+                || active.window == handle
+                    && active.hitbox.is_hovered(window)
+                    && contains(hit.trigger, active.trigger)
+        });
+    if keep {
+        return;
+    }
+    let prev_notify = AnchoredTips::take_active_if(cx, |_| true);
     if let Some(prev_view) = prev_notify {
         cx.notify(prev_view);
     }
@@ -417,14 +440,14 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
     let task = window.spawn(cx, async move |cx| {
         cx.background_executor().timer(delay).await;
         cx.update(|window, cx| {
-            let due = cx
-                .global::<AnchoredTips>()
+            let due = AnchoredTips::get(cx)
                 .active
+                .borrow()
                 .as_ref()
                 .is_some_and(|active| active.is(handle, trigger) && !active.dismissed);
             if due {
                 let view = build(window, cx);
-                if let Some(active) = cx.global_mut::<AnchoredTips>().active.as_mut() {
+                if let Some(active) = AnchoredTips::get(cx).active.borrow_mut().as_mut() {
                     active.view = Some(view);
                 }
                 cx.notify(view_id);
@@ -432,7 +455,7 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
         })
         .ok();
     });
-    cx.global_mut::<AnchoredTips>().active = Some(ActiveTip {
+    let _previous = AnchoredTips::get(cx).active.replace(Some(ActiveTip {
         window: handle,
         view_id,
         trigger,
@@ -440,25 +463,12 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
         view: None,
         dismissed: false,
         _delay: Some(task),
-    });
+    }));
 }
 
 fn exit_window(window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
-    let notify = {
-        let tips = cx.default_global::<AnchoredTips>();
-        if tips
-            .active
-            .as_ref()
-            .is_some_and(|active| active.window == handle)
-        {
-            tips.active
-                .take()
-                .and_then(|active| active.view.is_some().then_some(active.view_id))
-        } else {
-            None
-        }
-    };
+    let notify = AnchoredTips::take_active_if(cx, |active| active.window == handle);
     if let Some(view_id) = notify {
         cx.notify(view_id);
     }
@@ -466,11 +476,13 @@ fn exit_window(window: &mut Window, cx: &mut App) {
 
 fn dismiss_active_if_hovered(window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
-    let target = cx
-        .try_global::<AnchoredTips>()
-        .and_then(|tips| tips.active.as_ref())
-        .filter(|active| active.window == handle && active.hitbox.is_hovered(window))
-        .map(|active| (active.trigger, active.view_id));
+    let target = cx.try_global::<AnchoredTips>().and_then(|tips| {
+        tips.active
+            .borrow()
+            .as_ref()
+            .filter(|active| active.window == handle && active.hitbox.is_hovered(window))
+            .map(|active| (active.trigger, active.view_id))
+    });
     if let Some((trigger, view_id)) = target
         && dismiss(handle, trigger, cx)
     {
@@ -479,16 +491,20 @@ fn dismiss_active_if_hovered(window: &mut Window, cx: &mut App) {
 }
 
 fn dismiss(window: AnyWindowHandle, trigger: Bounds<Pixels>, cx: &mut App) -> bool {
-    if let Some(active) = cx.default_global::<AnchoredTips>().active.as_mut()
-        && active.is(window, trigger)
-    {
-        let had_view = active.view.is_some();
-        active.dismissed = true;
-        active.view = None;
-        active._delay = None;
-        return had_view;
-    }
-    false
+    let (had_view, _dropped) = {
+        let mut active = AnchoredTips::get(cx).active.borrow_mut();
+        match active.as_mut() {
+            Some(active) if active.is(window, trigger) => {
+                active.dismissed = true;
+                (
+                    active.view.is_some(),
+                    (active.view.take(), active._delay.take()),
+                )
+            }
+            _ => return false,
+        }
+    };
+    had_view
 }
 
 /// The tip placed on its side of the trigger with the arrow drawn from the
@@ -855,5 +871,152 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert!(visual.debug_bounds("anchored-tooltip").is_none());
         assert!(renders.load(Ordering::Relaxed) > shown);
+    }
+
+    /// A tip that names itself, so a test can tell which trigger won.
+    struct Tip(&'static str);
+    impl Render for Tip {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let name = self.0;
+            div()
+                .debug_selector(move || format!("tip-{name}"))
+                .size(px(20.))
+        }
+    }
+
+    fn tip(name: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+        move |_, cx| cx.new(|_| Tip(name)).into()
+    }
+
+    struct Inner;
+    impl Render for Inner {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("inner")
+                .size(px(40.))
+                .anchored_tooltip(tip("inner"))
+        }
+    }
+
+    /// An outer trigger in one view around an inner trigger in another.
+    struct Nested(gpui_kit::Entity<Inner>);
+    impl Render for Nested {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div()
+                    .id("outer")
+                    .absolute()
+                    .top(px(100.))
+                    .left(px(100.))
+                    .size(px(120.))
+                    .child(self.0.clone())
+                    .anchored_tooltip(tip("outer")),
+            )
+        }
+    }
+
+    fn show_at(visual: &mut gpui_kit::VisualTestContext, at: gpui_kit::Point<Pixels>) {
+        visual.simulate_mouse_move(at, None, Modifiers::default());
+        visual.executor().advance_clock(Duration::from_millis(550));
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// The inner trigger's tip wins over the one around it, though they are
+    /// in different views, and each window keeps its own triggers.
+    #[gpui_kit::test]
+    fn nested_triggers_across_views_and_windows(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let mut windows = [(); 2].map(|_| {
+            let window = cx.add_window(|_, cx| Nested(cx.new(|_| Inner)));
+            gpui_kit::VisualTestContext::from_window(window.into(), cx)
+        });
+        for visual in &mut windows {
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        for visual in &mut windows {
+            show_at(visual, gpui_kit::point(px(110.), px(110.)));
+            assert!(visual.debug_bounds("tip-inner").is_some(), "inner wins");
+            assert!(visual.debug_bounds("tip-outer").is_none());
+            show_at(visual, gpui_kit::point(px(200.), px(200.)));
+            assert!(visual.debug_bounds("tip-outer").is_some(), "outer alone");
+            assert!(visual.debug_bounds("tip-inner").is_none());
+            show_at(visual, gpui_kit::point(px(400.), px(400.)));
+            assert!(visual.debug_bounds("anchored-tooltip").is_none());
+        }
+    }
+
+    struct Child(Rc<()>);
+    impl Render for Child {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let token = self.0.clone();
+            div()
+                .id("child")
+                .size(px(20.))
+                .anchored_tooltip(move |_, cx| {
+                    let _ = &token;
+                    text_tooltip("Child".into(), cx)
+                })
+        }
+    }
+
+    /// Views whose triggers draw and go, frame after frame.
+    struct Churn {
+        children: Vec<gpui_kit::Entity<Child>>,
+    }
+    impl Render for Churn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .id("stays")
+                        .size(px(20.))
+                        .anchored_tooltip(|_, cx| text_tooltip("Stays".into(), cx)),
+                )
+                .children(self.children.iter().cloned())
+        }
+    }
+
+    /// The coordinator keeps a frame's trigger batches only while that frame
+    /// is on screen: views that stop drawing triggers leave no entry and no
+    /// builder behind.
+    #[gpui_kit::test]
+    fn the_coordinator_forgets_triggers_that_go(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let token = Rc::new(());
+        let (churn, visual) = cx.add_window_view(|_, _| Churn {
+            children: Vec::new(),
+        });
+        for _ in 0..5 {
+            visual.update(|_, cx| {
+                churn.update(cx, |churn, cx| {
+                    churn.children = (0..3).map(|_| cx.new(|_| Child(token.clone()))).collect();
+                    cx.notify();
+                })
+            });
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        let staged = |visual: &mut gpui_kit::VisualTestContext| {
+            visual.update(|_, cx| cx.global::<AnchoredTips>().staging.borrow().len())
+        };
+        assert!(staged(visual) <= 4, "one batch per view drawn now");
+
+        visual.update(|_, cx| {
+            churn.update(cx, |churn, cx| {
+                churn.children.clear();
+                cx.notify();
+            })
+        });
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.update(|_, cx| churn.update(cx, |_, cx| cx.notify()));
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.run_until_parked();
+        assert_eq!(staged(visual), 1, "only the view still drawing a trigger");
+        assert_eq!(
+            Rc::strong_count(&token),
+            1,
+            "no builder of a vanished trigger is kept"
+        );
     }
 }
