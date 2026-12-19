@@ -105,6 +105,11 @@ struct Place {
 pub struct GifPickerState {
     input: Entity<InputState>,
     gifs: Vec<Gif>,
+    places: Vec<Place>,
+    columns: [Vec<usize>; COLUMNS],
+    bottoms: [f32; COLUMNS],
+    grid_height: f32,
+    layout_key: Option<(u32, u32)>,
     more: bool,
     loading: bool,
     /// More was asked for and has not come yet.
@@ -162,6 +167,11 @@ impl GifPickerState {
         Self {
             input,
             gifs: Vec::new(),
+            places: Vec::new(),
+            columns: std::array::from_fn(|_| Vec::new()),
+            bottoms: [0f32; COLUMNS],
+            grid_height: 0.,
+            layout_key: None,
             more: false,
             loading: true,
             asked: false,
@@ -173,6 +183,47 @@ impl GifPickerState {
         }
     }
 
+    fn invalidate_layout(&mut self) {
+        self.places.clear();
+        for column in &mut self.columns {
+            column.clear();
+        }
+        self.bottoms = [0f32; COLUMNS];
+        self.grid_height = 0.;
+        self.layout_key = None;
+    }
+
+    fn append_places(&mut self, start: usize, width: f32, gap: f32) {
+        for index in start..self.gifs.len() {
+            let column = (0..COLUMNS)
+                .min_by(|a, b| self.bottoms[*a].total_cmp(&self.bottoms[*b]))
+                .unwrap_or(0);
+            let height = self.gifs[index].height_at(width);
+            let top = self.bottoms[column];
+            self.bottoms[column] = top + height + gap;
+            self.grid_height = self.grid_height.max(top + height);
+            self.columns[column].push(index);
+            self.places.push(Place {
+                column,
+                top,
+                height,
+            });
+        }
+    }
+
+    fn ensure_layout(&mut self, width: Pixels, gap: Pixels) {
+        let key = (f32::from(width).to_bits(), f32::from(gap).to_bits());
+        if self.layout_key == Some(key) {
+            if self.places.len() < self.gifs.len() {
+                self.append_places(self.places.len(), f32::from(width), f32::from(gap));
+            }
+            return;
+        }
+        self.invalidate_layout();
+        self.layout_key = Some(key);
+        self.append_places(0, f32::from(width), f32::from(gap));
+    }
+
     /// Replaces the grid with the answer to a search, scrolled to the top;
     /// `more` says whether scrolling may load more.
     pub fn set_gifs(
@@ -182,6 +233,7 @@ impl GifPickerState {
         cx: &mut Context<Self>,
     ) {
         self.gifs = gifs.into_iter().collect();
+        self.invalidate_layout();
         self.more = more;
         self.loading = false;
         self.asked = false;
@@ -198,10 +250,16 @@ impl GifPickerState {
         more: bool,
         cx: &mut Context<Self>,
     ) {
+        let start = self.gifs.len();
         let known: std::collections::HashSet<SharedString> =
             self.gifs.iter().map(|gif| gif.id.clone()).collect();
         self.gifs
             .extend(gifs.into_iter().filter(|gif| !known.contains(&gif.id)));
+        if let Some((width_bits, gap_bits)) = self.layout_key
+            && self.places.len() == start
+        {
+            self.append_places(start, f32::from_bits(width_bits), f32::from_bits(gap_bits));
+        }
         self.more = more;
         self.loading = false;
         self.asked = false;
@@ -314,12 +372,13 @@ impl GifPickerState {
         }
         let direction = UiTheme::read(cx).direction;
         let column_width = column_width(UiTheme::read(cx));
-        let places = masonry(&self.gifs, column_width, gap(UiTheme::read(cx)));
+        let gap = gap(UiTheme::read(cx));
+        self.ensure_layout(column_width, gap);
         let target = match direction.logical_key(keystroke.key.as_str()) {
-            "up" => step(&places, self.highlighted, Step::Up),
-            "down" => step(&places, self.highlighted, Step::Down),
-            "left" => step(&places, self.highlighted, Step::Across(0)),
-            "right" => step(&places, self.highlighted, Step::Across(1)),
+            "up" => step(&self.places, self.highlighted, Step::Up),
+            "down" => step(&self.places, self.highlighted, Step::Down),
+            "left" => step(&self.places, self.highlighted, Step::Across(0)),
+            "right" => step(&self.places, self.highlighted, Step::Across(1)),
             "enter" => {
                 if let Some(id) = self.highlighted().map(|gif| gif.id.clone()) {
                     cx.emit(GifPickerEvent::Pick(id));
@@ -338,6 +397,7 @@ impl GifPickerState {
             _ => return false,
         };
         if let Some(target) = target {
+            let places = self.places.clone();
             self.highlight(target, &places, cx);
         }
         true
@@ -434,6 +494,7 @@ fn step(places: &[Place], from: Option<usize>, step: Step) -> Option<usize> {
 
 /// Lays `gifs` out in `COLUMNS` columns `width` wide, each GIF going to the
 /// shortest column so far, as a masonry grid does.
+#[cfg(test)]
 fn masonry(gifs: &[Gif], width: Pixels, gap: Pixels) -> Vec<Place> {
     let width = f32::from(width);
     let gap = f32::from(gap);
@@ -485,18 +546,31 @@ impl Render for GifPickerState {
         let dir = theme.direction;
         let gap = gap(&theme);
         let column_width = column_width(&theme);
-        let places = masonry(&self.gifs, column_width, gap);
-        let grid_height = places
-            .iter()
-            .map(|place| place.top + place.height)
-            .fold(0f32, f32::max);
+        self.ensure_layout(column_width, gap);
+        let grid_height = self.grid_height;
+        let scroll_y = (-f32::from(self.scroll.offset().y)).max(0.);
+        let viewport_h = f32::from(self.scroll.bounds().size.height);
+        let viewport_h = if viewport_h > 0. {
+            viewport_h
+        } else {
+            f32::from(body_height(&theme))
+        };
+        const OVERSCAN: f32 = 200.;
+        let min_y = (scroll_y - OVERSCAN).max(0.);
+        let max_y = scroll_y + viewport_h + OVERSCAN;
         let highlighted = self.highlighted;
-        let cells = self
-            .gifs
-            .iter()
-            .zip(&places)
-            .enumerate()
-            .map(|(index, (gif, place))| {
+        let mut cells = Vec::new();
+        for column in &self.columns {
+            let start = column.partition_point(|&ix| {
+                let place = self.places[ix];
+                place.top + place.height < min_y
+            });
+            for &index in &column[start..] {
+                let place = self.places[index];
+                if place.top > max_y {
+                    break;
+                }
+                let gif = &self.gifs[index];
                 let selected = highlighted == Some(index);
                 let pick = gif.id.clone();
                 let left = (column_width + gap) * place.column as f32;
@@ -508,45 +582,47 @@ impl Render for GifPickerState {
                     }
                     None => div().rounded(theme.radius.md).bg(colors.muted),
                 };
-                div()
-                    .id((id.clone(), SharedString::from(format!("gif-{index}"))))
-                    .test_support()
-                    .role(Role::ListBoxOption)
-                    .aria_label(gif.title.clone())
-                    .aria_selected(selected)
-                    .when(selected, |cell| cell.aria_active_descendant())
-                    .absolute()
-                    .top(px(place.top))
-                    .map(|cell| {
-                        if dir.is_rtl() {
-                            cell.right(left)
+                cells.push(
+                    div()
+                        .id((id.clone(), SharedString::from(format!("gif-{index}"))))
+                        .test_support()
+                        .role(Role::ListBoxOption)
+                        .aria_label(gif.title.clone())
+                        .aria_selected(selected)
+                        .when(selected, |cell| cell.aria_active_descendant())
+                        .absolute()
+                        .top(px(place.top))
+                        .map(|cell| {
+                            if dir.is_rtl() {
+                                cell.right(left)
+                            } else {
+                                cell.left(left)
+                            }
+                        })
+                        .w(column_width)
+                        .h(px(place.height))
+                        .p(px(2.))
+                        .rounded(theme.radius.md + px(2.))
+                        .border_2()
+                        .border_color(if selected {
+                            gpui_kit::Hsla::from(colors.ring)
                         } else {
-                            cell.left(left)
-                        }
-                    })
-                    .w(column_width)
-                    .h(px(place.height))
-                    .p(px(2.))
-                    .rounded(theme.radius.md + px(2.))
-                    .border_2()
-                    .border_color(if selected {
-                        gpui_kit::Hsla::from(colors.ring)
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .child(picture.size_full())
-                    .cursor_pointer()
-                    .on_hover(cx.listener(move |this, hovered, _, cx| {
-                        if *hovered && this.highlighted != Some(index) {
-                            this.highlighted = Some(index);
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(GifPickerEvent::Pick(pick.clone()));
-                    }))
-            })
-            .collect::<Vec<_>>();
+                            gpui_kit::transparent_black()
+                        })
+                        .child(picture.size_full())
+                        .cursor_pointer()
+                        .on_hover(cx.listener(move |this, hovered, _, cx| {
+                            if *hovered && this.highlighted != Some(index) {
+                                this.highlighted = Some(index);
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(GifPickerEvent::Pick(pick.clone()));
+                        })),
+                );
+            }
+        }
         let centered = |child: gpui_kit::AnyElement| {
             div()
                 .size_full()
@@ -757,5 +833,58 @@ mod tests {
         assert_eq!(step(&places, Some(2), Step::Across(0)), Some(0));
         assert_eq!(step(&places, Some(0), Step::Across(1)), Some(1));
         assert_eq!(step(&places, Some(0), Step::Across(0)), None);
+    }
+
+    #[gpui_kit::test]
+    fn large_picker_culls_offscreen_tiles(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{
+            AppContext as _, Entity, IntoElement, ParentElement as _, Render, Window, div,
+        };
+        cx.update(super::super::theme::init);
+        struct Host(Entity<super::GifPickerState>);
+        impl Render for Host {
+            fn render(
+                &mut self,
+                _: &mut Window,
+                _: &mut gpui_kit::Context<Self>,
+            ) -> impl IntoElement {
+                div().child(super::GifPicker::new(&self.0))
+            }
+        }
+        let (state, cx) = cx.add_window_view(|window, cx| {
+            let state = cx.new(|cx| super::GifPickerState::new(window, cx));
+            state.update(cx, |s, cx| {
+                s.set_gifs(
+                    (0..500).map(|i| gif(&format!("g-{i}"), 100., 100.)),
+                    false,
+                    cx,
+                );
+            });
+            Host(state)
+        });
+        cx.run_until_parked();
+        let top_count = cx.update(|window, _| {
+            use gpui_kit::test::TestQueryExt as _;
+            window.find_all_by_label("g-0").len()
+        });
+        assert_eq!(top_count, 1);
+        let offscreen = cx.update(|window, _| {
+            use gpui_kit::test::TestQueryExt as _;
+            window.find_all_by_label("g-499").len()
+        });
+        assert_eq!(offscreen, 0);
+        // Scroll to bottom and confirm the last tile renders.
+        let picker = state.read_with(cx, |host, _| host.0.clone());
+        picker.update(cx, |p, cx| {
+            p.scroll
+                .set_offset(gpui_kit::point(gpui_kit::px(0.), -p.scroll.max_offset().y));
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bottom_count = cx.update(|window, _| {
+            use gpui_kit::test::TestQueryExt as _;
+            window.find_all_by_label("g-499").len()
+        });
+        assert_eq!(bottom_count, 1);
     }
 }

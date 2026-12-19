@@ -20,10 +20,10 @@ use gpui_kit::component::text::{
     MarkdownPlugin, TextView, TextViewStyle, markdown_ast,
 };
 use gpui_kit::{
-    App, ClipboardItem, ElementId, HighlightStyle, ImageSource, InteractiveElement as _,
+    App, ClipboardItem, ElementId, FontStyle, HighlightStyle, ImageSource, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, StyledImage as _, Window, div, prelude::FluentBuilder as _, px,
-    relative, rems,
+    StrikethroughStyle, StyleRefinement, Styled, StyledImage as _, StyledText, Window, div,
+    prelude::FluentBuilder as _, px, relative, rems,
 };
 
 pub use gpui_kit::component::text::TextView as MarkdownView;
@@ -848,6 +848,44 @@ struct HeadingBlock {
 struct InlineSource {
     source: SharedString,
     runs: Vec<(String, Run)>,
+    simple: Option<SimpleInline>,
+}
+
+const SIMPLE_BOLD: u8 = 1;
+const SIMPLE_ITALIC: u8 = 2;
+const SIMPLE_STRIKE: u8 = 4;
+
+#[derive(Clone, Debug)]
+struct SimpleInline {
+    text: SharedString,
+    highlights: Vec<(std::ops::Range<usize>, u8)>,
+}
+
+impl SimpleInline {
+    fn render(&self) -> gpui_kit::AnyElement {
+        if self.highlights.is_empty() {
+            return self.text.clone().into_any_element();
+        }
+        let highlights = self.highlights.iter().map(|(range, flags)| {
+            let mut style = HighlightStyle::default();
+            if flags & SIMPLE_BOLD != 0 {
+                style.font_weight = Some(gpui_kit::FontWeight::BOLD);
+            }
+            if flags & SIMPLE_ITALIC != 0 {
+                style.font_style = Some(FontStyle::Italic);
+            }
+            if flags & SIMPLE_STRIKE != 0 {
+                style.strikethrough = Some(StrikethroughStyle {
+                    thickness: px(1.),
+                    ..Default::default()
+                });
+            }
+            (range.clone(), style)
+        });
+        StyledText::new(self.text.clone())
+            .with_highlights(highlights)
+            .into_any_element()
+    }
 }
 
 /// How a run of text is drawn, for measuring.
@@ -991,18 +1029,29 @@ impl MarkdownBlocks {
                             Some(markdown_ast::AlignKind::Right) => cell.text_right(),
                             _ => cell,
                         });
-                    match row.get(ix).filter(|content| !content.source.is_empty()) {
-                        Some(content) => cell.child(
-                            self.inline_view(
-                                ElementId::Name(format!("md-cell-{start}-{row_ix}-{ix}").into()),
-                                &content.source,
-                                window,
-                                cx,
-                            )
-                            .when(header, |view| {
-                                view.font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            }),
-                        ),
+                    match row.get(ix).filter(|content| {
+                        !content.source.is_empty()
+                            && content
+                                .simple
+                                .as_ref()
+                                .is_none_or(|simple| !simple.text.is_empty())
+                    }) {
+                        Some(content) => match &content.simple {
+                            Some(simple) => cell.child(simple.render()),
+                            None => cell.child(
+                                self.inline_view(
+                                    ElementId::Name(
+                                        format!("md-cell-{start}-{row_ix}-{ix}").into(),
+                                    ),
+                                    &content.source,
+                                    window,
+                                    cx,
+                                )
+                                .when(header, |view| {
+                                    view.font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                }),
+                            ),
+                        },
                         None => cell,
                     }
                 }))
@@ -1018,7 +1067,10 @@ impl MarkdownBlocks {
             .border_1()
             .border_color(colors.border)
             .bg(colors.background)
+            .font_family(theme.fonts.body.clone())
             .text_size(font_size)
+            .line_height(relative(1.45))
+            .text_color(colors.foreground)
             .children(rows)
             .into_any_element()
     }
@@ -1043,20 +1095,30 @@ impl MarkdownBlocks {
         let start = node.source_range().map_or(0, |range| range.start);
         div()
             .pt(size * 0.35)
-            .child(
-                self.inline_view(
-                    ElementId::Name(format!("md-heading-{start}").into()),
-                    &heading.content.source,
-                    window,
-                    cx,
-                )
-                .text_size(size)
-                .line_height(relative(line_height))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .when(heading.level >= 6, |view| {
-                    view.text_color(theme.colors.muted_foreground)
-                }),
-            )
+            .font_family(theme.fonts.body.clone())
+            .text_size(size)
+            .line_height(relative(line_height))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .when(heading.level >= 6, |el| {
+                el.text_color(theme.colors.muted_foreground)
+            })
+            .child(match &heading.content.simple {
+                Some(simple) => simple.render(),
+                None => self
+                    .inline_view(
+                        ElementId::Name(format!("md-heading-{start}").into()),
+                        &heading.content.source,
+                        window,
+                        cx,
+                    )
+                    .text_size(size)
+                    .line_height(relative(line_height))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .when(heading.level >= 6, |view| {
+                        view.text_color(theme.colors.muted_foreground)
+                    })
+                    .into_any_element(),
+            })
             .into_any_element()
     }
 }
@@ -1152,6 +1214,50 @@ enum Block {
     Heading(HeadingBlock),
 }
 
+fn collect_simple_inline(
+    children: &[markdown_ast::Node],
+    flags: u8,
+    text: &mut String,
+    highlights: &mut Vec<(std::ops::Range<usize>, u8)>,
+) -> bool {
+    use markdown_ast::Node;
+    for child in children {
+        match child {
+            Node::Text(node) => {
+                let start = text.len();
+                text.push_str(&node.value);
+                if flags != 0 && text.len() > start {
+                    highlights.push((start..text.len(), flags));
+                }
+            }
+            Node::Break(_) => {
+                let start = text.len();
+                text.push('\n');
+                if flags != 0 {
+                    highlights.push((start..text.len(), flags));
+                }
+            }
+            Node::Strong(node) => {
+                if !collect_simple_inline(&node.children, flags | SIMPLE_BOLD, text, highlights) {
+                    return false;
+                }
+            }
+            Node::Emphasis(node) => {
+                if !collect_simple_inline(&node.children, flags | SIMPLE_ITALIC, text, highlights) {
+                    return false;
+                }
+            }
+            Node::Delete(node) => {
+                if !collect_simple_inline(&node.children, flags | SIMPLE_STRIKE, text, highlights) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// The inline Markdown of `children`, escaped to parse as one paragraph,
 /// and its runs for measuring.
 fn inline_source(children: &[markdown_ast::Node], cx: &MarkdownParseContext<'_>) -> InlineSource {
@@ -1167,9 +1273,23 @@ fn inline_source(children: &[markdown_ast::Node], cx: &MarkdownParseContext<'_>)
     };
     let mut runs = Vec::new();
     collect_runs(children, Run::Text, &mut runs);
+    let mut simple_text = String::new();
+    let mut highlights = Vec::new();
+    let simple = collect_simple_inline(children, 0, &mut simple_text, &mut highlights).then(|| {
+        SimpleInline {
+            text: simple_text.into(),
+            highlights,
+        }
+    });
+    let trimmed = source.trim();
     InlineSource {
-        source: escape_block_start(source.trim()).into(),
+        source: if simple.is_some() {
+            trimmed.into()
+        } else {
+            escape_block_start(trimmed).into()
+        },
         runs,
+        simple,
     }
 }
 
@@ -1253,13 +1373,14 @@ fn measure(
             width += f32::from(font_size) * 1.25;
             continue;
         }
-        let text: String = text
-            .chars()
-            .map(|c| if c == '\n' { ' ' } else { c })
-            .collect();
         if text.is_empty() {
             continue;
         }
+        let text: SharedString = if text.contains('\n') {
+            text.replace('\n', " ").into()
+        } else {
+            text.clone().into()
+        };
         let family = if *run == Run::Code {
             theme.fonts.mono.clone()
         } else {
@@ -1272,7 +1393,7 @@ fn measure(
         };
         let len = text.len();
         let line = window.text_system().shape_line(
-            text.into(),
+            text,
             font_size,
             &[gpui_kit::TextRun {
                 len,
@@ -1591,5 +1712,80 @@ mod image_tests {
             as_text.size,
             rendered.size
         );
+    }
+
+    #[gpui_kit::test]
+    fn simple_inline_fast_path_and_fallbacks_work(cx: &mut TestAppContext) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        cx.update(super::super::theme::init);
+        let simple_calls = Arc::new(AtomicUsize::new(0));
+        let rich_calls = Arc::new(AtomicUsize::new(0));
+        let calls_simple = simple_calls.clone();
+        let calls_rich = rich_calls.clone();
+
+        struct SimpleAndRich {
+            calls_simple: Arc<AtomicUsize>,
+            calls_rich: Arc<AtomicUsize>,
+        }
+        impl Render for SimpleAndRich {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let simple_calls = self.calls_simple.clone();
+                let rich_calls = self.calls_rich.clone();
+                div()
+                    .w(px(600.))
+                    .child(markdown_with(
+                        "simple-md",
+                        "# 1. Intro\n\n| Col | Val |\n| --- | --- |\n| plain | **bold** *it* ~~del~~ |\n",
+                        MarkdownBlocks::new().inline(move |id, src, _, cx| {
+                            simple_calls.fetch_add(1, Ordering::Relaxed);
+                            markdown(id, src, cx)
+                        }),
+                        cx,
+                    ))
+                    .child(markdown_with(
+                        "rich-md",
+                        "| Code | Link |\n| --- | --- |\n| `x` | [site](https://example.com) |\n",
+                        MarkdownBlocks::new().inline(move |id, src, _, cx| {
+                            rich_calls.fetch_add(1, Ordering::Relaxed);
+                            markdown(id, src, cx)
+                        }),
+                        cx,
+                    ))
+            }
+        }
+        let window = cx.add_window(move |_, _| SimpleAndRich {
+            calls_simple,
+            calls_rich,
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            simple_calls.load(Ordering::Relaxed),
+            0,
+            "simple cells and heading must bypass inline_view"
+        );
+        assert!(
+            rich_calls.load(Ordering::Relaxed) >= 2,
+            "code and link cells must still call inline_view, got {}",
+            rich_calls.load(Ordering::Relaxed)
+        );
+    }
+
+    #[test]
+    fn simple_inline_skips_backslash_escaping_for_block_start_text() {
+        let mut text = String::new();
+        let mut highlights = Vec::new();
+        let node = markdown_ast::Node::Text(markdown_ast::Text {
+            value: "1. Intro".into(),
+            position: None,
+        });
+        assert!(collect_simple_inline(
+            &[node],
+            0,
+            &mut text,
+            &mut highlights
+        ));
+        assert_eq!(text, "1. Intro");
+        assert!(highlights.is_empty());
     }
 }

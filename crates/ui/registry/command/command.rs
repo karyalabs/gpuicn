@@ -248,28 +248,51 @@ impl CommandState {
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        let query = self.input.read(cx).value().to_lowercase();
-        let mut groups: Vec<(Option<SharedString>, Vec<usize>)> = Vec::new();
+        let raw_query = self.filter.then(|| self.input.read(cx).value());
+        let query: std::borrow::Cow<'_, str> = match raw_query.as_ref() {
+            Some(raw) if !raw.is_empty() && !raw.is_ascii() => {
+                std::borrow::Cow::Owned(raw.to_lowercase())
+            }
+            Some(raw) => std::borrow::Cow::Borrowed(raw.as_ref()),
+            None => std::borrow::Cow::Borrowed(""),
+        };
+        let query_ascii = query.is_ascii();
+        let mut ungrouped: Vec<usize> = Vec::new();
+        let mut grouped: Vec<Vec<usize>> = Vec::new();
+        let mut group_ix: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        let mut last_group: Option<(&str, usize)> = None;
         for (index, item) in self.items.iter().enumerate() {
-            if self.filter && !matches_query(item, &query) {
+            if self.filter && !matches_query_prepared(item, &query, query_ascii) {
                 continue;
             }
-            match groups.iter_mut().find(|(group, _)| *group == item.group) {
-                Some((_, members)) => members.push(index),
-                None => groups.push((item.group.clone(), vec![index])),
+            match item.group.as_deref() {
+                None => ungrouped.push(index),
+                Some(group) => {
+                    let slot = if let Some((last, ix)) = last_group
+                        && last == group
+                    {
+                        ix
+                    } else if let Some(&ix) = group_ix.get(group) {
+                        last_group = Some((group, ix));
+                        ix
+                    } else {
+                        let ix = grouped.len();
+                        grouped.push(Vec::new());
+                        group_ix.insert(group, ix);
+                        last_group = Some((group, ix));
+                        ix
+                    };
+                    grouped[slot].push(index);
+                }
             }
         }
         // Ungrouped items come first, as in cmdk.
-        groups.sort_by_key(|(group, _)| group.is_some());
-        self.rows = groups
-            .into_iter()
-            .flat_map(|(group, members)| {
-                let heading = group.is_some().then(|| Row::Heading(members[0]));
-                heading
-                    .into_iter()
-                    .chain(members.into_iter().map(Row::Item))
-            })
-            .collect();
+        self.rows.clear();
+        self.rows.extend(ungrouped.into_iter().map(Row::Item));
+        for members in grouped {
+            self.rows.push(Row::Heading(members[0]));
+            self.rows.extend(members.into_iter().map(Row::Item));
+        }
         let first = self.enabled_items().next();
         self.highlighted = first;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -336,13 +359,10 @@ fn contains_ignore_ascii_case(text: &str, query: &str) -> bool {
         .any(|window| window.eq_ignore_ascii_case(query.as_bytes()))
 }
 
-/// Case-insensitive match against the label or keywords: a substring, or the
-/// query's characters in order, so `"gnrl"` finds "general".
-fn matches_query(item: &CommandItem, query: &str) -> bool {
+fn matches_query_prepared(item: &CommandItem, query: &str, query_ascii: bool) -> bool {
     if query.is_empty() {
         return true;
     }
-    let query_ascii = query.is_ascii();
     let subsequence = |text: &str| {
         let mut text = text.chars();
         query.chars().all(|wanted| text.any(|c| c == wanted))
@@ -358,11 +378,26 @@ fn matches_query(item: &CommandItem, query: &str) -> bool {
         .any(|text| {
             if query_ascii && text.is_ascii() {
                 contains_ignore_ascii_case(text, query) || ascii_subsequence(text)
+            } else if !query_ascii && text.is_ascii() {
+                false
             } else {
                 let lower = text.to_lowercase();
                 lower.contains(query) || subsequence(&lower)
             }
         })
+}
+
+/// Case-insensitive match against the label or keywords: a substring, or the
+/// query's characters in order, so `"gnrl"` finds "general".
+#[cfg(test)]
+fn matches_query(item: &CommandItem, query: &str) -> bool {
+    let query: std::borrow::Cow<'_, str> = if query.is_ascii() {
+        std::borrow::Cow::Borrowed(query)
+    } else {
+        std::borrow::Cow::Owned(query.to_lowercase())
+    };
+    let query_ascii = query.is_ascii();
+    matches_query_prepared(item, &query, query_ascii)
 }
 
 impl EventEmitter<CommandEvent> for CommandState {}
