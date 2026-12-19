@@ -337,7 +337,8 @@ fn contains_ignore_ascii_case(text: &str, query: &str) -> bool {
 }
 
 /// Case-insensitive match against the label or keywords: a substring, or the
-/// query's characters in order, so `"gnrl"` finds "general".
+/// query's characters in order, so `"gnrl"` finds "general". `query` must
+/// already be lowercase, as `refilter` makes it; only the text is folded.
 fn matches_query(item: &CommandItem, query: &str) -> bool {
     if query.is_empty() {
         return true;
@@ -394,7 +395,9 @@ impl Render for CommandState {
             (id.clone(), "rows"),
             total,
             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                // Rows can change between render and layout; skip any gone.
                 range
+                    .filter(|&row| row < this.rows.len())
                     .map(|row| match this.rows[row] {
                         Row::Heading(index) => div()
                             .id((list_id.clone(), SharedString::from(row.to_string())))
@@ -680,5 +683,15 @@ mod tests {
         assert!(matches_query(&item, "gnrl"));
         assert!(matches_query(&item, "square"));
         assert!(!matches_query(&item, "random"));
+    }
+
+    #[test]
+    fn non_ascii_text_still_matches_a_lowercased_query() {
+        let item = CommandItem::new("cafe", "Café Chat").keywords(["Ärger"]);
+        assert!(matches_query(&item, "café"));
+        assert!(matches_query(&item, "caf"));
+        assert!(matches_query(&item, "cfc"));
+        assert!(matches_query(&item, "ärg"));
+        assert!(!matches_query(&item, "cafe chat"));
     }
 }
