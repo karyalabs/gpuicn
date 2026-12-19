@@ -719,7 +719,9 @@ impl Render for EmojiPickerState {
             (id.clone(), "grid"),
             total,
             cx.processor(move |this, range: Range<usize>, _, cx| {
+                // Rows can change between render and layout; skip any gone.
                 range
+                    .filter(|&row| row < this.rows.len())
                     .map(|row| match &this.rows[row] {
                         Row::Heading(section) => div()
                             .id((list_id.clone(), SharedString::from(format!("h{row}"))))
@@ -1025,7 +1027,10 @@ impl RenderOnce for EmojiPicker {
 
 #[cfg(test)]
 mod tests {
-    use super::{COLUMNS, Emoji, Row, grid_rows, matches_query, step_row};
+    use super::{
+        COLUMNS, Emoji, EmojiCategory, Row, grid_rows, index_categories, matches_query, step_row,
+    };
+    use gpui_icons::LucideIcon;
 
     #[test]
     fn sections_wrap_into_rows_after_their_headings() {
@@ -1071,5 +1076,25 @@ mod tests {
         assert_eq!(matches_query(&tada, "ad"), Some(false));
         assert_eq!(matches_query(&tada, "par"), Some(false));
         assert_eq!(matches_query(&tada, "zz"), None);
+    }
+
+    #[test]
+    fn the_name_index_keeps_the_first_match_and_finds_skin_tones() {
+        let wave = Emoji::new("wave", "👋").skin_tones([Emoji::new("wave_tone1", "👋🏻")]);
+        let categories = [
+            EmojiCategory::new(
+                "People",
+                LucideIcon::Sparkles,
+                [Emoji::new("smile", "😄"), wave],
+            ),
+            // A later duplicate, such as a custom emoji named like a standard
+            // one, does not take the name over.
+            EmojiCategory::new("Custom", LucideIcon::Sparkles, [Emoji::new("smile", "x")]),
+        ];
+        let index = index_categories(&categories);
+        assert_eq!(index.get("smile"), Some(&(0, 0)));
+        assert_eq!(index.get("wave"), Some(&(0, 1)));
+        assert_eq!(index.get("wave_tone1"), Some(&(0, 1)));
+        assert_eq!(index.get("nope"), None);
     }
 }

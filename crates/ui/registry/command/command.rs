@@ -436,7 +436,9 @@ impl Render for CommandState {
             (id.clone(), "rows"),
             total,
             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                // Rows can change between render and layout; skip any gone.
                 range
+                    .filter(|&row| row < this.rows.len())
                     .map(|row| match this.rows[row] {
                         Row::Heading(index) => div()
                             .id((list_id.clone(), SharedString::from(row.to_string())))
@@ -745,5 +747,15 @@ mod tests {
         // A non-ASCII uppercase that lowercases to ASCII (Kelvin sign).
         let kitchen = CommandItem::new("kitchen", "Kitchen");
         assert!(matches_query(&kitchen, "\u{212A}IT"));
+    }
+
+    #[test]
+    fn non_ascii_text_still_matches_a_lowercased_query() {
+        let item = CommandItem::new("cafe", "Café Chat").keywords(["Ärger"]);
+        assert!(matches_query(&item, "café"));
+        assert!(matches_query(&item, "caf"));
+        assert!(matches_query(&item, "cfc"));
+        assert!(matches_query(&item, "ärg"));
+        assert!(!matches_query(&item, "cafe chat"));
     }
 }

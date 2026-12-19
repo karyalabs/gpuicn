@@ -1,13 +1,14 @@
-//! Nova file and image attachment cards with upload progress, retry and remove.
+//! Nova file and image attachment cards with upload progress, retry and remove,
+//! and an optional action of the application's own, such as Download.
 
 use std::rc::Rc;
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ElementId, FontWeight, ImageSource, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement, Pixels, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
-    relative,
+    AnyElement, App, ClickEvent, ElementId, Entity, FontWeight, ImageSource,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement, Pixels, RenderOnce,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, canvas, div,
+    prelude::FluentBuilder as _, px, relative,
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
@@ -16,6 +17,7 @@ use super::theme::{
     locale::{self, DirectionalStyled as _},
     primitives::{clipped_image, disabled},
 };
+use super::tooltip::{AnchoredTooltip as _, text_tooltip};
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type SecondaryHandler = Rc<dyn Fn(&gpui_kit::MouseUpEvent, &mut Window, &mut App) + 'static>;
@@ -49,6 +51,15 @@ pub struct Attachment {
     on_remove: Option<Handler>,
     on_retry: Option<Handler>,
     on_secondary: Option<SecondaryHandler>,
+    action: Option<Action>,
+}
+
+/// A button of the application's own on the card: its icon, its label
+/// (the tooltip and the accessible name) and what it does.
+struct Action {
+    icon: LucideIcon,
+    label: SharedString,
+    handler: Handler,
 }
 
 impl Attachment {
@@ -69,6 +80,7 @@ impl Attachment {
             on_remove: None,
             on_retry: None,
             on_secondary: None,
+            action: None,
         }
     }
     /// Sets the secondary line, such as "PDF · 2.4 MB".
@@ -138,6 +150,25 @@ impl Attachment {
         self.on_secondary = Some(Rc::new(handler));
         self
     }
+    /// Adds a small button of the application's own inside the card, at its
+    /// end: vertically centred on a file card, in the top corner of an
+    /// image. `label` is its tooltip and accessible name. Use it for what a
+    /// click on the card doesn't do, such as Download on a card whose click
+    /// opens a preview. Its click is its own: the card's `on_click` doesn't
+    /// run.
+    pub fn action(
+        mut self,
+        icon: LucideIcon,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action = Some(Action {
+            icon,
+            label: label.into(),
+            handler: Rc::new(handler),
+        });
+        self
+    }
     /// Adds a Retry button while the upload has failed.
     pub fn on_retry(
         mut self,
@@ -183,7 +214,7 @@ fn icon_button(
 }
 
 impl RenderOnce for Attachment {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
         let dir = theme.direction;
@@ -213,6 +244,24 @@ impl RenderOnce for Attachment {
                 handler,
                 &theme,
             )
+        });
+        let action = self.action.as_ref().map(|action| {
+            let (handler, label) = (action.handler.clone(), action.label.clone());
+            div()
+                .flex_shrink_0()
+                .rounded_md()
+                .child(icon_button(
+                    (self.id.clone(), "action").into(),
+                    action.icon,
+                    label.clone(),
+                    Rc::new(move |event, window, cx| {
+                        // The card's own click doesn't follow.
+                        cx.stop_propagation();
+                        handler(event, window, cx)
+                    }),
+                    &theme,
+                ))
+                .anchored_tooltip(move |_, cx| text_tooltip(label.clone(), cx))
         });
         let retry = self.on_retry.clone().filter(|_| failed).map(|handler| {
             icon_button(
@@ -251,6 +300,14 @@ impl RenderOnce for Attachment {
                         .bg(colors.primary),
                 )
         });
+
+        // Whether the card's last paint cut the name off. Only then does the
+        // card name the file in full on hover: a name that fits needs no
+        // tooltip, and an image card shows no name.
+        let cut = window.use_keyed_state((self.id.clone(), "name-cut"), cx, |_, _| false);
+        let shows_name = self.image.is_none();
+        let cut_off = shows_name && *cut.read(cx);
+        let full_name = self.name.clone();
 
         let root = div()
             .id(self.id.clone())
@@ -344,15 +401,25 @@ impl RenderOnce for Attachment {
                             }),
                     )
                 })
-                .children(remove.map(|remove| {
-                    div()
-                        .absolute()
-                        .top(theme.space(1.))
-                        .inset_end(dir, theme.space(1.))
-                        .rounded_md()
-                        .bg(colors.background.opacity(0.9))
-                        .child(remove)
-                }))
+                .when(remove.is_some() || action.is_some(), |root| {
+                    root.child(
+                        div()
+                            .absolute()
+                            .top(theme.space(1.))
+                            .inset_end(dir, theme.space(1.))
+                            .flex_row_in(dir)
+                            .gap(theme.space(1.))
+                            .children(
+                                action.map(|action| action.bg(colors.background.opacity(0.9))),
+                            )
+                            .children(remove.map(|remove| {
+                                div()
+                                    .rounded_md()
+                                    .bg(colors.background.opacity(0.9))
+                                    .child(remove)
+                            })),
+                    )
+                })
                 .children(progress_bar)
                 .into_any_element(),
             None => root
@@ -404,7 +471,8 @@ impl RenderOnce for Attachment {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .whitespace_nowrap()
-                                .child(self.name.clone()),
+                                .child(self.name.clone())
+                                .child(name_measure(self.name.clone(), cut)),
                         )
                         .children(description.map(|description| {
                             div()
@@ -420,13 +488,45 @@ impl RenderOnce for Attachment {
                                 .child(description)
                         })),
                 )
+                .children(action)
                 .children(retry)
                 .children(remove)
                 .children(progress_bar)
                 .into_any_element(),
         };
-        apply_style(div().flex_shrink_0().child(root), &self.style)
+        // Outside the card's clip, so the tooltip draws whole above it.
+        let wrapper = div().flex_shrink_0().child(root).when(cut_off, |wrapper| {
+            wrapper.anchored_tooltip(move |_, cx| text_tooltip(full_name.clone(), cx))
+        });
+        apply_style(wrapper, &self.style)
     }
+}
+
+/// Measures the name against the box it got: its whole line, shaped in the
+/// box's own text style, is wider than the box when the ellipsis cut it off.
+/// A change draws the card again, with or without its tooltip.
+fn name_measure(name: SharedString, cut: Entity<bool>) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            let run = window.text_style().to_run(name.len());
+            let font_size = window.text_style().font_size.to_pixels(window.rem_size());
+            let width = window
+                .text_system()
+                .shape_line(name.clone(), font_size, &[run], None)
+                .width;
+            let cut_off = width > bounds.size.width + px(0.5);
+            if *cut.read(cx) != cut_off {
+                cut.update(cx, |cut, _| *cut = cut_off);
+                // A notify is dropped while drawing; this one lands once
+                // the frame is done.
+                let view = window.current_view();
+                cx.defer(move |cx| cx.notify(view));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// A horizontally scrolling row of attachments, such as a composer's upload tray.
@@ -513,6 +613,60 @@ mod tests {
         );
     }
 
+    struct Names;
+
+    impl gpui_kit::Render for Names {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
+            gpui_kit::div()
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .child(
+                    gpui_kit::div()
+                        .debug_selector(|| "short".into())
+                        .child(super::Attachment::new("short", "notes.pdf").meta("PDF 2MB")),
+                )
+                .child(
+                    gpui_kit::div().debug_selector(|| "long".into()).child(
+                        super::Attachment::new(
+                            "long",
+                            "Quarterly planning notes for the design review, final draft.pdf",
+                        )
+                        .meta("PDF 180KB"),
+                    ),
+                )
+        }
+    }
+
+    /// A card that cuts its file name off names the file in full on hover,
+    /// after the usual tooltip delay; one whose name fits shows nothing.
+    #[gpui_kit::test]
+    fn a_cut_off_name_shows_in_full_on_hover(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Names);
+        // The first paint measures the names; the next one has the tooltip.
+        for _ in 0..2 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        let mut hover = |card: &'static str| {
+            let at = cx.debug_bounds(card).unwrap().center();
+            cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::default());
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(550));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.debug_bounds("tooltip-label").is_some()
+        };
+        assert!(!hover("short"), "a name that fits needs no tooltip");
+        assert!(hover("long"), "a cut-off name shows in full");
+    }
+
     #[gpui_kit::test]
     fn a_thumbnail_keeps_the_file_card(cx: &mut gpui_kit::TestAppContext) {
         cx.update(super::super::theme::init);
@@ -524,5 +678,99 @@ mod tests {
             (f32::from(bounds.size.width), f32::from(bounds.size.height)),
             (240., 56.)
         );
+    }
+
+    /// A PDF card whose click opens a preview, with a Download action.
+    struct Actions {
+        log: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+    }
+
+    impl gpui_kit::Render for Actions {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
+            let (opened, saved) = (self.log.clone(), self.log.clone());
+            let card = gpui_kit::div().debug_selector(|| "pdf".into()).child(
+                super::Attachment::new("pdf", "notes.pdf")
+                    .meta("PDF 2MB")
+                    .on_click(move |_, _, _| opened.borrow_mut().push("open"))
+                    .action(
+                        gpui_icons::LucideIcon::Download,
+                        "Download",
+                        move |_, _, _| saved.borrow_mut().push("download"),
+                    ),
+            );
+            gpui_kit::div().flex().items_start().child(card)
+        }
+    }
+
+    /// The card's own action is a button inside it, at its end: a click on
+    /// it runs the action alone, a click on the rest of the card opens it,
+    /// the keyboard reaches the button, and hovering it names it.
+    #[gpui_kit::test]
+    fn an_action_on_the_card_runs_alone(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{Modifiers, test::TestQueryExt as _};
+        cx.update(super::super::theme::init);
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (_, cx) = cx.add_window_view({
+            let log = log.clone();
+            move |_, _| Actions { log }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let card = cx.debug_bounds("pdf").unwrap();
+        let button = cx.update(|window, _| window.find_by_label("Download").bounds());
+        // Inside the card, at its end, vertically centred.
+        assert!(card.contains(&button.origin) && card.contains(&button.bottom_right()));
+        assert!(
+            card.right() - button.right() < px(12.),
+            "{card:?} {button:?}"
+        );
+        assert!((card.center().y - button.center().y).abs() < px(1.));
+
+        cx.simulate_click(button.center(), Modifiers::none());
+        assert_eq!(
+            *log.borrow(),
+            ["download"],
+            "the action runs, the card doesn't open"
+        );
+        cx.simulate_click(
+            card.origin + gpui_kit::point(px(30.), px(20.)),
+            Modifiers::none(),
+        );
+        assert_eq!(
+            *log.borrow(),
+            ["download", "open"],
+            "the card's body opens it"
+        );
+
+        // Hovering the button names it.
+        cx.simulate_mouse_move(button.center(), None, Modifiers::none());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(550));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds("tooltip-label").is_some(),
+            "its tooltip shows"
+        );
+
+        // Tab reaches it, and Enter runs it.
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("tab");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let enter = gpui_kit::Keystroke::parse("enter").unwrap();
+        cx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: enter.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui_kit::KeyUpEvent { keystroke: enter });
+        assert_eq!(*log.borrow(), ["download", "open", "download"]);
     }
 }

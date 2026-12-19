@@ -27,6 +27,12 @@ use gpui_kit::{
 type PasteHandler = Rc<dyn Fn(&ClipboardItem, &mut Window, &mut App) -> bool>;
 
 /// The caller owns the editing state, focus and event subscriptions.
+///
+/// The element's props (disabled, read-only, label, theme colors, text
+/// alignment and the right-click menu) are pushed into the state only when
+/// they change, not on every frame. A change made directly on the state,
+/// such as `set_disabled` or `set_editor_style`, sticks until the element's
+/// props change.
 #[derive(IntoElement)]
 pub struct Input {
     state: Entity<InputState>,
@@ -40,6 +46,13 @@ pub struct Input {
 }
 
 /// Nova presentation for GPUI Kit's ordinary multi-line editing state.
+///
+/// The element's props (disabled, read-only, label, theme colors, text
+/// alignment and the right-click menu, spelling
+/// items included) are pushed into the state only when
+/// they change, not on every frame. A change made directly on the state,
+/// such as `set_disabled` or `set_editor_style`, sticks until the element's
+/// props change.
 #[derive(IntoElement)]
 pub struct Textarea {
     state: Entity<TextareaState>,
@@ -845,6 +858,9 @@ impl InputCore {
             editable,
             has_custom_menu,
         };
+        // Push the props into the state only when they change, not on every
+        // frame. `Input` and `Textarea` document that a direct change on the
+        // state sticks until then.
         let needs_sync = window.with_global_id(
             ElementId::from(("input-sync", state.entity_id())),
             |gid, window| {

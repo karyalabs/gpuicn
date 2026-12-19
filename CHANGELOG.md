@@ -8,11 +8,35 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Changed
 
+- Faster hot paths, with no change to what is drawn: a tooltip that never showed no longer redraws its view on a hover exit, press or scroll; Message List's scrollbar content height is O(1); Markdown tables cache their column widths; Emoji Picker, Command and Select filter without allocating per item, and Emoji Picker finds a name in O(1).
+- Message List: the scrollbar forgets the measured heights of rows past the end when the list shrinks, so its thumb follows the rows the list has now. A list that empties and refills measures its rows again.
+- Fewer entities and listeners: Message rows, Hover Popover and Show More no longer create an entity each, the sidebar keeps its rows' focus handles from frame to frame, and anchored tooltips share one set of window listeners per view instead of four per trigger. A message row's hover and press, and a hover popover's open state, still live only while the row is drawn: a row or popover that leaves the screen, such as in a channel switched away from by keyboard, comes back unhovered and closed. A popover closed this way doesn't call `on_open_change`, as before.
+- Tooltip: a press or scroll on an anchored tooltip's trigger hides the tooltip in the capture phase, so it hides even when a control inside the trigger stops the event. Where triggers cover the very same bounds, the one painted last shows its tooltip.
+- Input and Textarea: the element's props (disabled, read-only, label, theme colors, text alignment and the right-click menu) are pushed into the input state only when they change, not on every frame. A change made directly on the state, such as `set_disabled` or `set_editor_style`, now sticks until the element's props change.
+- Theme: `primitives::image_id` gives a different id to each kind of `ImageSource` (`gpuicn-image-resource`, `-render`, `-data` and `-custom`) instead of one hashed `gpuicn-image` id. Code that matched on the old id must use the new ones.
 - Select: the list of options is virtualized, so a Select, Combobox or Autocomplete with thousands of options opens and filters without building a row for each. Opening it, or moving with the arrow keys, Home or End, scrolls the highlighted option into view. Filtering caches its result until the query or the options change.
 - GIF Picker: only the GIFs on or near the screen are drawn, and the grid's layout is kept between frames and extended as more GIFs load. A GIF scrolled off the screen and back starts its animation again.
 - Markdown: a table cell or heading holding only plain, bold, italic or struck-through text is drawn as styled text without a nested Markdown view, when the app sets no `MarkdownBlocks::inline` renderer. With one, the renderer still draws every cell and heading.
 - Message List: the scrollbar keeps the measured row heights in a balanced tree, so its position and the row under a drag are found in logarithmic time in long transcripts.
 - Command: filtering groups the matching items in one pass, and compares ASCII labels without allocating.
+
+### Removed
+
+- Popover: the hidden `HoverPopoverState` type, which only `HoverPopover` used internally. Nothing replaces it; a hover popover's state is private.
+
+## 0.15.4
+
+### Added
+
+- Attachment: `Attachment::action(icon, label, on_click)` adds a small button of the application's own inside the card, at its end, such as Download on a card whose click opens a preview. It is vertically centred on a file card and sits in the top corner of an image beside Remove. `label` is its tooltip and accessible name, Tab reaches it, and its click is its own: the card's `on_click` doesn't run.
+
+### Changed
+
+- Attachment: a file card that cuts its name off with an ellipsis names the file in full in a tooltip on hover, with the usual delay. The card measures the name against the room it got, so a name that fits shows no tooltip, and an image card, which shows no name, never does.
+
+### Fixed
+
+- Drawer: a click while a drawer fades out after closing, such as the first click after Escape, reaches what is under it instead of being swallowed by the fading backdrop. While it closes, the backdrop and panel no longer occlude or take presses; the fade looks the same, and focus still returns once the exit ends.
 
 ## 0.15.3
 
