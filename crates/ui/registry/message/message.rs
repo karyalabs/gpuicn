@@ -5,14 +5,14 @@
 //! one sender collapse into continuation rows.
 
 use super::tooltip::AnchoredTooltip as _;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
-    AnyElement, AnyView, App, Axis, Bounds, ClickEvent, ElementId, FontWeight, ImageSource,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, Role,
-    SharedString, StatefulInteractiveElement as _, Styled, Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    AnyElement, AnyView, App, Axis, Bounds, ClickEvent, ElementId, EntityId, FontWeight, Global,
+    ImageSource, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Window,
+    WindowId, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use gpui_kit::base::{ElementExt as _, GlobalState, TextSelection};
@@ -129,6 +129,150 @@ enum Actions {
 struct HoverState {
     row: bool,
     bar: bool,
+}
+
+type HoverKey = (WindowId, EntityId, ElementId);
+
+#[derive(Default)]
+struct HoveredMessages(RefCell<Vec<(HoverKey, HoverState)>>);
+
+impl Global for HoveredMessages {}
+
+impl HoveredMessages {
+    fn is_hovered(key: &HoverKey, cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|map| {
+            map.0
+                .borrow()
+                .iter()
+                .any(|(k, state)| k == key && (state.row || state.bar))
+        })
+    }
+
+    fn set_row(key: HoverKey, hovered: bool, cx: &mut App) -> bool {
+        if cx.try_global::<Self>().is_none() {
+            if !hovered {
+                return false;
+            }
+            cx.set_global(Self::default());
+        }
+        let mut entries = cx.global::<Self>().0.borrow_mut();
+        if let Some(pos) = entries.iter().position(|(k, _)| k == &key) {
+            let changed = entries[pos].1.row != hovered;
+            entries[pos].1.row = hovered;
+            if !entries[pos].1.row && !entries[pos].1.bar {
+                entries.swap_remove(pos);
+            }
+            changed
+        } else if hovered {
+            entries.push((
+                key,
+                HoverState {
+                    row: true,
+                    bar: false,
+                },
+            ));
+            true
+        } else {
+            false
+        }
+    }
+
+    fn set_bar(key: HoverKey, hovered: bool, cx: &mut App) -> bool {
+        if cx.try_global::<Self>().is_none() {
+            if !hovered {
+                return false;
+            }
+            cx.set_global(Self::default());
+        }
+        let mut entries = cx.global::<Self>().0.borrow_mut();
+        if let Some(pos) = entries.iter().position(|(k, _)| k == &key) {
+            let changed = entries[pos].1.bar != hovered;
+            entries[pos].1.bar = hovered;
+            if !entries[pos].1.row && !entries[pos].1.bar {
+                entries.swap_remove(pos);
+            }
+            changed
+        } else if hovered {
+            entries.push((
+                key,
+                HoverState {
+                    row: false,
+                    bar: true,
+                },
+            ));
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Default)]
+struct RowPressState {
+    active: RefCell<Option<(WindowId, ElementId, MouseDownEvent)>>,
+    blank: RefCell<Option<(WindowId, ElementId)>>,
+}
+
+impl Global for RowPressState {}
+
+impl RowPressState {
+    fn clear_blank(window: WindowId, cx: &mut App) {
+        if let Some(state) = cx.try_global::<Self>() {
+            let mut blank = state.blank.borrow_mut();
+            if blank.as_ref().is_some_and(|(w, _)| *w == window) {
+                *blank = None;
+            }
+        }
+    }
+
+    fn set_blank(window: WindowId, id: ElementId, cx: &mut App) {
+        if cx.try_global::<Self>().is_none() {
+            cx.set_global(Self::default());
+        }
+        *cx.global::<Self>().blank.borrow_mut() = Some((window, id));
+    }
+
+    fn is_blank(window: WindowId, id: &ElementId, cx: &App) -> bool {
+        cx.try_global::<Self>().is_some_and(|state| {
+            state
+                .blank
+                .borrow()
+                .as_ref()
+                .is_some_and(|(w, cur)| *w == window && cur == id)
+        })
+    }
+
+    fn set_active(window: WindowId, id: ElementId, event: MouseDownEvent, cx: &mut App) {
+        if cx.try_global::<Self>().is_none() {
+            cx.set_global(Self::default());
+        }
+        *cx.global::<Self>().active.borrow_mut() = Some((window, id, event));
+    }
+
+    fn clear_active(window: WindowId, id: &ElementId, cx: &mut App) {
+        if let Some(state) = cx.try_global::<Self>() {
+            let mut active = state.active.borrow_mut();
+            if active
+                .as_ref()
+                .is_some_and(|(w, cur, _)| *w == window && cur == id)
+            {
+                *active = None;
+            }
+        }
+    }
+
+    fn take_active(window: WindowId, id: &ElementId, cx: &mut App) -> Option<MouseDownEvent> {
+        let state = cx.try_global::<Self>()?;
+        let mut active = state.active.borrow_mut();
+        if active
+            .as_ref()
+            .is_some_and(|(w, cur, _)| *w == window && cur == id)
+        {
+            active.take().map(|(_, _, event)| event)
+        } else {
+            None
+        }
+    }
 }
 
 /// A transcript row with avatar, header, body, reactions and a hover action bar.
@@ -411,21 +555,27 @@ impl RenderOnce for Message {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
         let dir = theme.direction;
-        let group: SharedString = format!("message-{}", self.id).into();
+        let window_id = window.window_handle().window_id();
+        let view_id = window.current_view();
         let selected = self.highlight == MessageHighlight::Selected;
-        // Only the hovered or selected row lays out its action bar; a hidden
-        // bar in every row cost each frame its layout, hitboxes and paint.
-        let hover = (self.actions.is_some() || self.author_hover.is_some()).then(|| {
-            window.use_keyed_state((self.id.clone(), "hover"), cx, |_, _| HoverState::default())
-        });
         // While the list scrolls, the row under the pointer shows none of
         // its hover: highlight, action bar, author extras or gutter time.
         let paused = super::theme::primitives::row_hover_paused(window, cx);
+        let compact = self.density == MessageDensity::Compact;
+        let group = (!paused
+            && !compact
+            && self.continuation
+            && (self.gutter_time.is_some() || self.timestamp.is_some()))
+        .then(|| SharedString::from(format!("message-{}", self.id)));
+        // Only the hovered or selected row lays out its action bar; a hidden
+        // bar in every row cost each frame its layout, hitboxes and paint.
+        let track_hover = self.actions.is_some() || self.author_hover.is_some();
+        let hover_key = track_hover.then(|| (window_id, view_id, self.id.clone()));
         let show_actions = selected
             || !paused
-                && hover
+                && hover_key
                     .as_ref()
-                    .is_some_and(|hover| hover.read(cx).row || hover.read(cx).bar);
+                    .is_some_and(|key| HoveredMessages::is_hovered(key, cx));
         let author_hover = self
             .author_hover
             .filter(|_| show_actions && !self.continuation)
@@ -435,7 +585,6 @@ impl RenderOnce for Message {
             Some(Actions::Lazy(build)) if show_actions => Some(build(window, cx)),
             _ => None,
         };
-        let compact = self.density == MessageDensity::Compact;
         let gutter = if compact {
             theme.space(11.)
         } else {
@@ -463,28 +612,32 @@ impl RenderOnce for Message {
         } else if self.continuation {
             // The hover time floats in the gutter so showing it never changes
             // the row's height.
-            div().w(gutter).flex_shrink_0().relative().children(
-                self.gutter_time
-                    .clone()
-                    .or(self.timestamp.clone())
-                    .map(|time| {
-                        hover_reveal_in_group(
-                            time_tooltip(
-                                text::xs(div(), &theme).id((self.id.clone(), "gutter-time")),
-                                self.timestamp_tooltip.clone(),
+            div()
+                .w(gutter)
+                .flex_shrink_0()
+                .relative()
+                .children(group.clone().and_then(|group| {
+                    self.gutter_time
+                        .clone()
+                        .or(self.timestamp.clone())
+                        .map(|time| {
+                            hover_reveal_in_group(
+                                time_tooltip(
+                                    text::xs(div(), &theme).id((self.id.clone(), "gutter-time")),
+                                    self.timestamp_tooltip.clone(),
+                                )
+                                .absolute()
+                                .top(px(2.))
+                                .inset_end(dir, px(0.))
+                                .line_height(theme.text(20.))
+                                .text_color(colors.muted_foreground)
+                                .whitespace_nowrap()
+                                .child(time),
+                                group,
+                                false,
                             )
-                            .absolute()
-                            .top(px(2.))
-                            .inset_end(dir, px(0.))
-                            .line_height(theme.text(20.))
-                            .text_color(colors.muted_foreground)
-                            .whitespace_nowrap()
-                            .child(time),
-                            group.clone(),
-                            false,
-                        )
-                    }),
-            )
+                        })
+                }))
         } else {
             div()
                 .w(gutter)
@@ -607,7 +760,7 @@ impl RenderOnce for Message {
                 .when_some(
                     self.on_add_reaction
                         .clone()
-                        .filter(|_| show_actions || hover.is_none()),
+                        .filter(|_| show_actions || !track_hover),
                     |row, handler| {
                         row.child(
                             div().debug_selector(|| "add-reaction".into()).child(
@@ -679,18 +832,12 @@ impl RenderOnce for Message {
             .children(self.footer);
 
         let permalink = colors.warning;
-        // Set while the current press started on the row's blank space.
-        let blank_press = window
-            .use_keyed_state((self.id.clone(), "blank-press"), cx, |_, _| {
-                Rc::new(std::cell::Cell::new(false))
-            })
-            .read(cx)
-            .clone();
         let copy_prefix = self.copy_prefix.clone();
         let marker_id = self.id.clone();
+        let blank_row_id = self.id.clone();
         let root = div()
             .id(self.id.clone())
-            .when(!paused, |row| row.group(group.clone()))
+            .when_some(group, |row, group| row.group(group))
             .role(Role::ListItem)
             .relative()
             .w_full()
@@ -731,22 +878,16 @@ impl RenderOnce for Message {
             // chat client; a press on text still starts one, and Shift
             // still extends the current selection.
             // The claim is the row's own, so its click still opens it.
-            .capture_any_mouse_down({
-                let blank = blank_press.clone();
-                move |_, _, _| blank.set(false)
-            })
-            .on_mouse_down(MouseButton::Left, {
-                let blank = blank_press.clone();
-                move |event, window, cx| {
-                    if event.click_count == 1
-                        && !event.modifiers.shift
-                        && !press::claimed(cx)
-                        && !TextSelection::is_selectable_at(event.position, window, cx)
-                    {
-                        GlobalState::init(cx);
-                        GlobalState::suppress_text_selection(cx);
-                        blank.set(true);
-                    }
+            .capture_any_mouse_down(move |_, _, cx| RowPressState::clear_blank(window_id, cx))
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                if event.click_count == 1
+                    && !event.modifiers.shift
+                    && !press::claimed(cx)
+                    && !TextSelection::is_selectable_at(event.position, window, cx)
+                {
+                    GlobalState::init(cx);
+                    GlobalState::suppress_text_selection(cx);
+                    RowPressState::set_blank(window_id, blank_row_id.clone(), cx);
                 }
             })
             .when_some(self.on_click, |row, handler| {
@@ -758,30 +899,25 @@ impl RenderOnce for Message {
                 // GPUI reports an element with a click under way unhovered
                 // once the pointer moves, so a press on the action bar's
                 // `...` that moved a pixel hid the bar it was on.
-                let pressed = window
-                    .use_keyed_state((self.id.clone(), "press"), cx, |_, _| {
-                        Rc::new(std::cell::RefCell::new(None::<gpui_kit::MouseDownEvent>))
-                    })
-                    .read(cx)
-                    .clone();
+                let down_id = self.id.clone();
+                let up_out_id = self.id.clone();
+                let down_out_id = self.id.clone();
+                let up_id = self.id.clone();
                 row.capture_any_mouse_down(|_, _, cx| press::reset(cx))
-                    .on_mouse_down(MouseButton::Left, {
-                        let pressed = pressed.clone();
-                        move |event, _, _| *pressed.borrow_mut() = Some(event.clone())
+                    .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                        RowPressState::set_active(window_id, down_id.clone(), event.clone(), cx);
                     })
                     // A press that ends outside the row, or a later press
                     // outside it, is not the start of the row's click: a
                     // release inside near where it began must not open it.
-                    .on_mouse_up_out(MouseButton::Left, {
-                        let pressed = pressed.clone();
-                        move |_, _, _| *pressed.borrow_mut() = None
+                    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                        RowPressState::clear_active(window_id, &up_out_id, cx);
                     })
-                    .on_mouse_down_out({
-                        let pressed = pressed.clone();
-                        move |_, _, _| *pressed.borrow_mut() = None
+                    .on_mouse_down_out(move |_, _, cx| {
+                        RowPressState::clear_active(window_id, &down_out_id, cx);
                     })
                     .on_mouse_up(MouseButton::Left, move |event, window, cx| {
-                        let Some(down) = pressed.borrow_mut().take() else {
+                        let Some(down) = RowPressState::take_active(window_id, &up_id, cx) else {
                             return;
                         };
                         let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
@@ -789,30 +925,24 @@ impl RenderOnce for Message {
                             up: event.clone(),
                         });
                         if is_plain_click(&click)
-                            && (!press::claimed(cx) || blank_press.get())
+                            && (!press::claimed(cx)
+                                || RowPressState::is_blank(window_id, &up_id, cx))
                             && !TextSelection::has_selection(window, cx)
                         {
                             handler(&click, window, cx)
                         }
                     })
             })
-            .when_some(hover.clone(), |row, hover| {
+            .when_some(hover_key.clone(), |row, key| {
                 row.on_hover(move |hovered, window, cx| {
                     let paused = super::theme::primitives::row_hover_paused(window, cx);
-                    hover.update(cx, |hover, cx| {
-                        if hover.row != *hovered {
-                            hover.row = *hovered;
-                            // A paused row shows no hover; the list draws
-                            // again when the pause ends.
-                            if !paused {
-                                cx.notify();
-                            }
-                        }
-                    })
+                    if HoveredMessages::set_row(key.clone(), *hovered, cx) && !paused {
+                        cx.notify(key.1);
+                    }
                 })
             })
             .when_some(actions, |row, actions| {
-                let bar_hover = hover.clone();
+                let bar_hover = hover_key.clone();
                 row.child(
                     div()
                         .id((self.id.clone(), "actions"))
@@ -822,14 +952,11 @@ impl RenderOnce for Message {
                         // A click between the bar's buttons is not a click
                         // on the row.
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .when_some(bar_hover, |bar, hover| {
+                        .when_some(bar_hover, |bar, key| {
                             bar.on_hover(move |hovered, _, cx| {
-                                hover.update(cx, |hover, cx| {
-                                    if hover.bar != *hovered {
-                                        hover.bar = *hovered;
-                                        cx.notify();
-                                    }
-                                })
+                                if HoveredMessages::set_bar(key.clone(), *hovered, cx) {
+                                    cx.notify(key.1);
+                                }
                             })
                         })
                         .child(actions),

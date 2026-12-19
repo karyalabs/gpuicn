@@ -13,12 +13,17 @@ use gpui_kit::base::{
 };
 pub use gpui_kit::base::{Popover, PopoverState};
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, FontWeight,
+    AnyElement, App, Bounds, Div, ElementId, EntityId, FocusHandle, FontWeight, Global,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, RenderOnce, Role,
     SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled, Task, Window,
-    div, prelude::FluentBuilder as _,
+    WindowId, div, prelude::FluentBuilder as _,
 };
-use std::{rc::Rc, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    time::Duration,
+};
 
 /// Create a popover and supply its trigger and content builder directly.
 pub fn popover(id: impl Into<ElementId>) -> Popover {
@@ -216,18 +221,23 @@ impl Styled for HoverPopover {
     }
 }
 
-/// Open state, pointer tracking and focus for one [`HoverPopover`].
-#[doc(hidden)]
-pub struct HoverPopoverState {
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct PopoverKey {
+    window_id: WindowId,
+    view_id: EntityId,
+    id: ElementId,
+}
+
+struct ActivePopover {
     open: bool,
     /// Opened by click or keyboard, so leaving with the pointer keeps it.
     pinned: bool,
     over_trigger: bool,
     over_content: bool,
-    trigger_focus: FocusHandle,
-    content_focus: FocusHandle,
-    trigger_bounds: Bounds<Pixels>,
-    content_bounds: Bounds<Pixels>,
+    trigger_focus: Option<FocusHandle>,
+    content_focus: Option<FocusHandle>,
+    trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
+    content_bounds: Rc<Cell<Bounds<Pixels>>>,
     timer: Option<Task<()>>,
     on_open_change: Option<OpenChange>,
     /// What held focus before a keyboard open of a passive popover.
@@ -235,149 +245,398 @@ pub struct HoverPopoverState {
     suppress: Option<Suppress>,
 }
 
-impl HoverPopoverState {
-    fn new(cx: &mut Context<Self>) -> Self {
+impl ActivePopover {
+    fn new(
+        trigger_focus: Option<FocusHandle>,
+        trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
+        content_bounds: Rc<Cell<Bounds<Pixels>>>,
+        on_open_change: Option<OpenChange>,
+        suppress: Option<Suppress>,
+    ) -> Self {
         Self {
             open: false,
             pinned: false,
             over_trigger: false,
             over_content: false,
-            trigger_focus: cx.focus_handle().tab_stop(true),
-            content_focus: cx.focus_handle(),
-            trigger_bounds: Bounds::default(),
-            content_bounds: Bounds::default(),
+            trigger_focus,
+            content_focus: None,
+            trigger_bounds,
+            content_bounds,
             timer: None,
-            on_open_change: None,
+            on_open_change,
             return_focus: None,
-            suppress: None,
+            suppress,
         }
     }
-    /// Returns whether the popup is showing.
-    pub fn is_open(&self) -> bool {
-        self.open
+
+    fn is_idle(&self) -> bool {
+        !self.open && !self.over_trigger && !self.over_content && self.timer.is_none()
     }
-    fn set_open(&mut self, open: bool, pinned: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.timer = None;
-        self.pinned = open && pinned;
-        if open && pinned {
-            self.content_focus.focus(window, cx);
-        }
-        if self.open == open {
-            cx.notify();
-            return;
-        }
-        self.open = open;
-        if !open && self.content_focus.contains_focused(window, cx) {
-            match self.return_focus.take() {
-                Some(focus) => focus.focus(window, cx),
-                None => self.trigger_focus.focus(window, cx),
-            }
-        }
-        if let Some(handler) = self.on_open_change.clone() {
-            handler(&open, window, cx);
-        }
-        cx.notify();
-    }
-    fn after(
-        &mut self,
-        delay: Duration,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) {
-        self.timer = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(delay).await;
-            _ = this.update_in(cx, |this, window, cx| then(this, window, cx));
-        }));
-    }
+
     fn suppressed(&self, window: &Window, cx: &App) -> bool {
         self.suppress
             .as_ref()
             .is_some_and(|suppressed| suppressed(window, cx))
     }
+}
+
+#[derive(Default)]
+struct ActiveHoverPopovers(RefCell<HashMap<PopoverKey, ActivePopover>>);
+
+impl Global for ActiveHoverPopovers {}
+
+impl ActiveHoverPopovers {
+    fn ensure(cx: &mut App) -> &Self {
+        if cx.try_global::<Self>().is_none() {
+            cx.set_global(Self::default());
+        }
+        cx.global::<Self>()
+    }
+
+    fn set_open(
+        key: &PopoverKey,
+        open: bool,
+        pinned: bool,
+        passive: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (focus_target, callback, should_remove) = {
+            let Some(global) = cx.try_global::<Self>() else {
+                return;
+            };
+            let mut map = global.0.borrow_mut();
+            let Some(entry) = map.get_mut(key) else {
+                return;
+            };
+            entry.timer = None;
+            entry.pinned = open && pinned;
+            let mut focus_target = None;
+            if open && pinned {
+                let content_focus = entry
+                    .content_focus
+                    .get_or_insert_with(|| cx.focus_handle())
+                    .clone();
+                focus_target = Some(content_focus);
+            }
+            let callback = if entry.open != open {
+                entry.open = open;
+                if !open
+                    && entry
+                        .content_focus
+                        .as_ref()
+                        .is_some_and(|cf| cf.contains_focused(window, cx))
+                {
+                    focus_target = entry.return_focus.take().or_else(|| {
+                        if passive {
+                            None
+                        } else {
+                            entry.trigger_focus.clone()
+                        }
+                    });
+                }
+                entry.on_open_change.clone()
+            } else {
+                None
+            };
+            let should_remove = entry.is_idle();
+            (focus_target, callback, should_remove)
+        };
+        if let Some(target) = focus_target {
+            target.focus(window, cx);
+        }
+        if let Some(handler) = callback {
+            handler(&open, window, cx);
+        }
+        if should_remove && let Some(global) = cx.try_global::<Self>() {
+            let mut map = global.0.borrow_mut();
+            if map.get(key).is_some_and(ActivePopover::is_idle) {
+                map.remove(key);
+            }
+        }
+        cx.notify(key.view_id);
+    }
+
+    fn schedule(
+        key: PopoverKey,
+        delay: Duration,
+        passive: bool,
+        window: &mut Window,
+        cx: &mut App,
+        then: impl FnOnce(&PopoverKey, bool, &mut Window, &mut App) + 'static,
+    ) {
+        let task_key = key.clone();
+        let task = window.spawn(cx, async move |cx| {
+            cx.background_executor().timer(delay).await;
+            cx.update(|window, cx| then(&task_key, passive, window, cx))
+                .ok();
+        });
+        if let Some(global) = cx.try_global::<Self>()
+            && let Some(entry) = global.0.borrow_mut().get_mut(&key)
+        {
+            entry.timer = Some(task);
+        }
+    }
+
     fn pointer_moved(
-        &mut self,
+        key: &PopoverKey,
         open_delay: Duration,
         close_delay: Duration,
+        passive: bool,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut App,
     ) {
-        if self.pinned {
-            return;
+        enum Action {
+            None,
+            CancelTimer,
+            Open,
+            Close,
+            Remove,
         }
-        if self.over_trigger || self.over_content {
-            if self.open || self.suppressed(window, cx) {
-                self.timer = None;
-            } else {
-                self.after(open_delay, window, cx, |this, window, cx| {
-                    if this.over_trigger && !this.suppressed(window, cx) {
-                        this.set_open(true, false, window, cx);
-                    }
-                });
-            }
-        } else if self.open {
-            self.after(close_delay, window, cx, |this, window, cx| {
-                if !this.over_trigger && !this.over_content && !this.pinned {
-                    this.set_open(false, false, window, cx);
+        let action = {
+            let Some(global) = cx.try_global::<Self>() else {
+                return;
+            };
+            let mut map = global.0.borrow_mut();
+            let Some(entry) = map.get_mut(key) else {
+                return;
+            };
+            if entry.pinned {
+                Action::None
+            } else if entry.over_trigger || entry.over_content {
+                if entry.open || entry.suppressed(window, cx) {
+                    Action::CancelTimer
+                } else {
+                    Action::Open
                 }
-            });
-        } else {
-            self.timer = None;
+            } else if entry.open {
+                Action::Close
+            } else {
+                entry.timer = None;
+                if entry.is_idle() {
+                    Action::Remove
+                } else {
+                    Action::None
+                }
+            }
+        };
+        match action {
+            Action::None => {}
+            Action::CancelTimer => {
+                if let Some(global) = cx.try_global::<Self>()
+                    && let Some(entry) = global.0.borrow_mut().get_mut(key)
+                {
+                    entry.timer = None;
+                }
+            }
+            Action::Remove => {
+                if let Some(global) = cx.try_global::<Self>() {
+                    let mut map = global.0.borrow_mut();
+                    if map.get(key).is_some_and(ActivePopover::is_idle) {
+                        map.remove(key);
+                    }
+                }
+            }
+            Action::Open => {
+                Self::schedule(
+                    key.clone(),
+                    open_delay,
+                    passive,
+                    window,
+                    cx,
+                    |key, passive, window, cx| {
+                        let should_open = cx.try_global::<Self>().is_some_and(|global| {
+                            let map = global.0.borrow();
+                            map.get(key).is_some_and(|entry| {
+                                entry.over_trigger && !entry.suppressed(window, cx)
+                            })
+                        });
+                        if should_open {
+                            Self::set_open(key, true, false, passive, window, cx);
+                        }
+                    },
+                );
+            }
+            Action::Close => {
+                Self::schedule(
+                    key.clone(),
+                    close_delay,
+                    passive,
+                    window,
+                    cx,
+                    |key, passive, window, cx| {
+                        let should_close = cx.try_global::<Self>().is_some_and(|global| {
+                            let map = global.0.borrow();
+                            map.get(key).is_some_and(|entry| {
+                                !entry.over_trigger && !entry.over_content && !entry.pinned
+                            })
+                        });
+                        if should_close {
+                            Self::set_open(key, false, false, passive, window, cx);
+                        }
+                    },
+                );
+            }
         }
+    }
+}
+
+/// Open state, pointer tracking and focus for one [`HoverPopover`].
+#[doc(hidden)]
+pub struct HoverPopoverState {
+    open: bool,
+}
+
+impl HoverPopoverState {
+    /// Returns whether the popup is showing.
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 }
 
 impl RenderOnce for HoverPopover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = UiTheme::read(cx).clone();
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| HoverPopoverState::new(cx));
-        state.update(cx, |state, _| {
-            state.on_open_change = self.on_open_change;
-            state.suppress = self.suppress;
-        });
-        if self.open_requested && !state.read(cx).open {
-            let focused = window.focused(cx);
-            state.update(cx, |state, cx| {
-                state.return_focus = focused;
-                state.set_open(true, true, window, cx);
-            });
-        }
-        let (open, focus, content_focus) = {
-            let state = state.read(cx);
-            (
-                state.open,
-                state.trigger_focus.clone(),
-                state.content_focus.clone(),
-            )
+        let key = PopoverKey {
+            window_id: window.window_handle().window_id(),
+            view_id: window.current_view(),
+            id: self.id.clone(),
         };
+        let passive = self.passive;
+        let trigger_focus = (!passive).then(|| {
+            window.with_global_id((self.id.clone(), "trigger-focus").into(), |gid, window| {
+                window.with_element_state::<FocusHandle, _>(gid, |prev, _| {
+                    let handle = prev.unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+                    (handle.clone(), handle)
+                })
+            })
+        });
+        let trigger_bounds =
+            window.with_global_id((self.id.clone(), "trigger-bounds").into(), |gid, window| {
+                window.with_element_state::<Rc<Cell<Bounds<Pixels>>>, _>(gid, |prev, _| {
+                    let bounds = prev.unwrap_or_default();
+                    (bounds.clone(), bounds)
+                })
+            });
+        let content_bounds =
+            window.with_global_id((self.id.clone(), "content-bounds").into(), |gid, window| {
+                window.with_element_state::<Rc<Cell<Bounds<Pixels>>>, _>(gid, |prev, _| {
+                    let bounds = prev.unwrap_or_default();
+                    (bounds.clone(), bounds)
+                })
+            });
+
+        let on_open_change = self.on_open_change;
+        let suppress = self.suppress;
+        if let Some(global) = cx.try_global::<ActiveHoverPopovers>()
+            && let Some(entry) = global.0.borrow_mut().get_mut(&key)
+        {
+            entry.on_open_change = on_open_change.clone();
+            entry.suppress = suppress.clone();
+            entry.trigger_focus = trigger_focus.clone();
+            entry.trigger_bounds = trigger_bounds.clone();
+            entry.content_bounds = content_bounds.clone();
+        }
+
+        let already_open = cx
+            .try_global::<ActiveHoverPopovers>()
+            .is_some_and(|g| g.0.borrow().get(&key).is_some_and(|e| e.open));
+        if self.open_requested && !already_open {
+            let focused = window.focused(cx);
+            {
+                let global = ActiveHoverPopovers::ensure(cx);
+                let mut map = global.0.borrow_mut();
+                let entry = map.entry(key.clone()).or_insert_with(|| {
+                    ActivePopover::new(
+                        trigger_focus.clone(),
+                        trigger_bounds.clone(),
+                        content_bounds.clone(),
+                        on_open_change.clone(),
+                        suppress.clone(),
+                    )
+                });
+                entry.return_focus = focused;
+            }
+            ActiveHoverPopovers::set_open(&key, true, true, passive, window, cx);
+        }
+
+        let (open, content_focus) = cx
+            .try_global::<ActiveHoverPopovers>()
+            .and_then(|g| {
+                let mut map = g.0.borrow_mut();
+                let entry = map.get_mut(&key)?;
+                let cf = entry.open.then(|| {
+                    entry
+                        .content_focus
+                        .get_or_insert_with(|| cx.focus_handle())
+                        .clone()
+                });
+                Some((entry.open, cf))
+            })
+            .unwrap_or((false, None));
         let (open_delay, close_delay) = (self.open_delay, self.close_delay);
 
-        let measured = state.clone();
-        let hover = state.clone();
-        let click = state.clone();
-        let escape = state.clone();
         let focus_theme = t.clone();
-        let trigger: AnyElement = if self.passive {
+        let hover_key = key.clone();
+        let hover_tf = trigger_focus.clone();
+        let hover_tb = trigger_bounds.clone();
+        let hover_cb = content_bounds.clone();
+        let hover_oc = on_open_change.clone();
+        let hover_sup = suppress.clone();
+        let escape_key = key.clone();
+        let trigger: AnyElement = if passive {
             let trigger = div()
                 .id((self.id.clone(), "trigger"))
                 .flex_1()
                 .min_w_0()
                 .on_hover(move |over, window, cx| {
-                    hover.update(cx, |state, cx| {
-                        state.over_trigger = *over;
-                        state.pointer_moved(open_delay, close_delay, window, cx);
-                    })
+                    {
+                        let global = ActiveHoverPopovers::ensure(cx);
+                        let mut map = global.0.borrow_mut();
+                        if *over {
+                            let entry = map.entry(hover_key.clone()).or_insert_with(|| {
+                                ActivePopover::new(
+                                    hover_tf.clone(),
+                                    hover_tb.clone(),
+                                    hover_cb.clone(),
+                                    hover_oc.clone(),
+                                    hover_sup.clone(),
+                                )
+                            });
+                            entry.over_trigger = true;
+                        } else if let Some(entry) = map.get_mut(&hover_key) {
+                            entry.over_trigger = false;
+                        }
+                    }
+                    ActiveHoverPopovers::pointer_moved(
+                        &hover_key,
+                        open_delay,
+                        close_delay,
+                        true,
+                        window,
+                        cx,
+                    );
                 })
                 .children(self.trigger);
             dismiss::on_escape(trigger, move |window, cx| {
-                if !escape.read(cx).open {
+                let is_open = cx
+                    .try_global::<ActiveHoverPopovers>()
+                    .is_some_and(|g| g.0.borrow().get(&escape_key).is_some_and(|e| e.open));
+                if !is_open {
                     return false;
                 }
-                escape.update(cx, |state, cx| state.set_open(false, false, window, cx));
+                ActiveHoverPopovers::set_open(&escape_key, false, false, true, window, cx);
                 true
             })
             .into_any_element()
         } else {
+            let focus = trigger_focus.clone().unwrap_or_else(|| cx.focus_handle());
+            let click_key = key.clone();
+            let click_tf = trigger_focus.clone();
+            let click_tb = trigger_bounds.clone();
+            let click_cb = content_bounds.clone();
+            let click_oc = on_open_change.clone();
+            let click_sup = suppress.clone();
             let trigger = Button::new((self.id.clone(), "trigger"))
                 .track_focus(&focus)
                 .tab_stop(true)
@@ -393,50 +652,85 @@ impl RenderOnce for HoverPopover {
                         .focus_visible(move |style| focus::ring(style, &focus_theme)),
                 })
                 .on_hover(move |over, window, cx| {
-                    hover.update(cx, |state, cx| {
-                        state.over_trigger = *over;
-                        state.pointer_moved(open_delay, close_delay, window, cx);
-                    })
+                    {
+                        let global = ActiveHoverPopovers::ensure(cx);
+                        let mut map = global.0.borrow_mut();
+                        if *over {
+                            let entry = map.entry(hover_key.clone()).or_insert_with(|| {
+                                ActivePopover::new(
+                                    hover_tf.clone(),
+                                    hover_tb.clone(),
+                                    hover_cb.clone(),
+                                    hover_oc.clone(),
+                                    hover_sup.clone(),
+                                )
+                            });
+                            entry.over_trigger = true;
+                        } else if let Some(entry) = map.get_mut(&hover_key) {
+                            entry.over_trigger = false;
+                        }
+                    }
+                    ActiveHoverPopovers::pointer_moved(
+                        &hover_key,
+                        open_delay,
+                        close_delay,
+                        false,
+                        window,
+                        cx,
+                    );
                 })
                 .on_click(move |_, window, cx| {
-                    click.update(cx, |state, cx| {
-                        let close = state.open && state.pinned;
-                        state.set_open(!close, true, window, cx);
-                    })
+                    let close = {
+                        let global = ActiveHoverPopovers::ensure(cx);
+                        let mut map = global.0.borrow_mut();
+                        let entry = map.entry(click_key.clone()).or_insert_with(|| {
+                            ActivePopover::new(
+                                click_tf.clone(),
+                                click_tb.clone(),
+                                click_cb.clone(),
+                                click_oc.clone(),
+                                click_sup.clone(),
+                            )
+                        });
+                        entry.open && entry.pinned
+                    };
+                    ActiveHoverPopovers::set_open(&click_key, !close, true, false, window, cx);
                 })
                 .children(self.trigger);
             let trigger = dismiss::on_escape(trigger, move |window, cx| {
-                if !escape.read(cx).open {
+                let is_open = cx
+                    .try_global::<ActiveHoverPopovers>()
+                    .is_some_and(|g| g.0.borrow().get(&escape_key).is_some_and(|e| e.open));
+                if !is_open {
                     return false;
                 }
-                escape.update(cx, |state, cx| state.set_open(false, false, window, cx));
+                ActiveHoverPopovers::set_open(&escape_key, false, false, false, window, cx);
                 true
             });
             trigger.into_any_element()
         };
 
+        let prepaint_trigger_bounds = trigger_bounds.clone();
         let mut root = div()
             .id(self.id.clone())
             .relative()
             .flex()
-            .on_prepaint(move |bounds, _, cx| {
-                measured.update(cx, |state, _| state.trigger_bounds = bounds)
-            })
+            .on_prepaint(move |bounds, _, _| prepaint_trigger_bounds.set(bounds))
             .child(trigger);
-        if open && let Some(content) = self.content {
-            let anchor = state.read(cx).trigger_bounds;
-            let hover = state.clone();
-            let outside = state.clone();
-            let escape = state.clone();
-            let measured = state.clone();
-            let passive = self.passive;
+        if open && let (Some(content), Some(content_focus)) = (self.content, content_focus) {
+            let anchor = trigger_bounds.get();
+            let hover_key = key.clone();
+            let outside_key = key.clone();
+            let escape_key = key.clone();
+            let outside_tb = trigger_bounds;
+            let outside_cb = content_bounds.clone();
+            let prepaint_cb = content_bounds;
+            let esc_tf = trigger_focus;
             let popup = dismiss::on_escape(div(), move |window, cx| {
-                escape.update(cx, |state, cx| {
-                    state.set_open(false, false, window, cx);
-                    if !passive {
-                        state.trigger_focus.focus(window, cx);
-                    }
-                });
+                ActiveHoverPopovers::set_open(&escape_key, false, false, passive, window, cx);
+                if !passive && let Some(focus) = &esc_tf {
+                    focus.focus(window, cx);
+                }
                 true
             })
             .id((self.id.clone(), "content"))
@@ -446,23 +740,27 @@ impl RenderOnce for HoverPopover {
             .tab_group()
             .track_focus(&content_focus)
             .font_family(t.fonts.body.clone())
-            .on_prepaint(move |bounds, _, cx| {
-                measured.update(cx, |state, _| state.content_bounds = bounds)
-            })
+            .on_prepaint(move |bounds, _, _| prepaint_cb.set(bounds))
             .on_hover(move |over, window, cx| {
-                hover.update(cx, |state, cx| {
-                    state.over_content = *over;
-                    state.pointer_moved(open_delay, close_delay, window, cx);
-                })
+                if let Some(global) = cx.try_global::<ActiveHoverPopovers>()
+                    && let Some(entry) = global.0.borrow_mut().get_mut(&hover_key)
+                {
+                    entry.over_content = *over;
+                }
+                ActiveHoverPopovers::pointer_moved(
+                    &hover_key,
+                    open_delay,
+                    close_delay,
+                    passive,
+                    window,
+                    cx,
+                );
             })
             .on_mouse_down_out(move |event, window, cx| {
-                let inside = {
-                    let state = outside.read(cx);
-                    state.trigger_bounds.contains(&event.position)
-                        || state.content_bounds.contains(&event.position)
-                };
+                let inside = outside_tb.get().contains(&event.position)
+                    || outside_cb.get().contains(&event.position);
                 if !inside {
-                    outside.update(cx, |state, cx| state.set_open(false, false, window, cx));
+                    ActiveHoverPopovers::set_open(&outside_key, false, false, passive, window, cx);
                 }
             })
             .child(content(window, cx));
@@ -486,7 +784,8 @@ impl RenderOnce for HoverPopover {
 mod tests {
     use super::*;
     use gpui_kit::{
-        Modifiers, Render, TestAppContext, VisualTestContext, point, px, test::TestQueryExt as _,
+        Context, Modifiers, Render, TestAppContext, VisualTestContext, point, px,
+        test::TestQueryExt as _,
     };
 
     struct Profile;

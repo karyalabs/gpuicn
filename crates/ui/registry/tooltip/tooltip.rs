@@ -6,12 +6,16 @@ use gpui_kit::base::{
 };
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, AvailableSpace, Background, Bounds, Context,
-    DispatchPhase, ElementId, Entity, FocusHandle, Global, HitboxBehavior, InteractiveElement as _,
-    IntoElement, MouseDownEvent, MouseExitEvent, MouseMoveEvent, ParentElement, PathBuilder,
-    Pixels, ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Task, WeakEntity, Window, div, point, px,
+    DispatchPhase, ElementId, Entity, EntityId, FocusHandle, Global, Hitbox, HitboxBehavior,
+    InteractiveElement as _, IntoElement, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    ParentElement, PathBuilder, Pixels, ScrollEvent, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, point, px,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 /// Adds a tooltip to one existing button, preserving a single focus target.
 /// The button must retain its own accessible name.
@@ -211,17 +215,32 @@ impl<T: ParentElement> AnchoredTooltip for T {}
 
 type TipBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 
+struct TriggerSpec {
+    hitbox: Hitbox,
+    trigger: Bounds<Pixels>,
+    build: TipBuilder,
+    view_id: EntityId,
+}
+
+enum BatchPhase {
+    Prepainting,
+    Painting(Rc<RefCell<Vec<TriggerSpec>>>),
+}
+
 /// The one hovered trigger in the application: a pointer hovers one place at a
 /// time, so one slot serves every window.
 #[derive(Default)]
 struct AnchoredTips {
     active: Option<ActiveTip>,
+    staging: RefCell<HashMap<(AnyWindowHandle, EntityId), BatchPhase>>,
 }
 impl Global for AnchoredTips {}
 
 struct ActiveTip {
     window: AnyWindowHandle,
+    view_id: EntityId,
     trigger: Bounds<Pixels>,
+    hitbox: Hitbox,
     /// Built once the delay passes, then kept so the tip does not rebuild on
     /// every frame.
     view: Option<AnyView>,
@@ -245,19 +264,29 @@ fn contains(outer: Bounds<Pixels>, inner: Bounds<Pixels>) -> bool {
 /// An invisible layer over the trigger that watches the pointer without
 /// taking it, and draws the tooltip on top of everything while it is due.
 ///
-/// Hover is read in the mouse listeners, against the frame the pointer moved
-/// over: a hitbox inserted during prepaint is not in that frame's hit test
-/// yet, so asking it there always says "not hovered".
+/// Triggers painted in the same view batch share four window listeners instead
+/// of registering four per trigger. Hover is read in the mouse listeners,
+/// against the frame the pointer moved over: a hitbox inserted during prepaint
+/// is not in that frame's hit test yet, so asking it there always says "not
+/// hovered".
 fn anchor(build: TipBuilder) -> impl IntoElement {
     gpui_kit::canvas(
         move |trigger, window, cx| {
             let hitbox = window.insert_hitbox(trigger, HitboxBehavior::Normal);
             let handle = window.window_handle();
-            let view = cx
-                .try_global::<AnchoredTips>()
-                .and_then(|tips| tips.active.as_ref())
-                .filter(|active| active.is(handle, trigger) && !active.dismissed)
-                .and_then(|active| active.view.clone());
+            let view_id = window.current_view();
+            let tips = cx.default_global::<AnchoredTips>();
+            let view = if let Some(active) = tips.active.as_mut()
+                && active.is(handle, trigger)
+            {
+                active.hitbox = hitbox.clone();
+                (!active.dismissed).then(|| active.view.clone()).flatten()
+            } else {
+                None
+            };
+            tips.staging
+                .borrow_mut()
+                .insert((handle, view_id), BatchPhase::Prepainting);
             let overlay = view.map(|view| {
                 let mut overlay = bubble(view, trigger, cx).into_any_element();
                 overlay.prepaint_as_root(trigger.origin, AvailableSpace::min_size(), window, cx);
@@ -270,43 +299,49 @@ fn anchor(build: TipBuilder) -> impl IntoElement {
                 overlay.paint(window, cx);
             }
             let view_id = window.current_view();
-            let moved = hitbox.clone();
-            let build_exit = build.clone();
-            let build = build.clone();
+            let handle = window.window_handle();
+            let spec = TriggerSpec {
+                hitbox,
+                trigger,
+                build,
+                view_id,
+            };
+            let batch = {
+                let tips = cx.default_global::<AnchoredTips>();
+                let mut staging = tips.staging.borrow_mut();
+                match staging.get(&(handle, view_id)) {
+                    Some(BatchPhase::Painting(batch)) => {
+                        batch.borrow_mut().push(spec);
+                        return;
+                    }
+                    _ => {
+                        let batch = Rc::new(RefCell::new(vec![spec]));
+                        staging.insert((handle, view_id), BatchPhase::Painting(batch.clone()));
+                        batch
+                    }
+                }
+            };
+            let move_batch = batch.clone();
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble {
-                    hover(
-                        moved.is_hovered(window),
-                        trigger,
-                        &build,
-                        view_id,
-                        window,
-                        cx,
-                    );
+                    hover_batch(&move_batch.borrow(), window, cx);
                 }
             });
             // The pointer can leave the window from over the trigger, with no
             // move outside it to say so.
             window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble {
-                    hover(false, trigger, &build_exit, view_id, window, cx);
+                    exit_window(window, cx);
                 }
             });
-            let pressed = hitbox.clone();
             window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
-                if phase == DispatchPhase::Bubble
-                    && pressed.is_hovered(window)
-                    && dismiss(window.window_handle(), trigger, cx)
-                {
-                    cx.notify(view_id);
+                if phase == DispatchPhase::Capture {
+                    dismiss_active_if_hovered(window, cx);
                 }
             });
             window.on_mouse_event(move |_: &ScrollEvent, phase, window, cx| {
-                if phase == DispatchPhase::Bubble
-                    && hitbox.is_hovered(window)
-                    && dismiss(window.window_handle(), trigger, cx)
-                {
-                    cx.notify(view_id);
+                if phase == DispatchPhase::Capture {
+                    dismiss_active_if_hovered(window, cx);
                 }
             });
         },
@@ -317,48 +352,68 @@ fn anchor(build: TipBuilder) -> impl IntoElement {
     .size_full()
 }
 
-/// Starts the delay when the pointer enters a trigger and forgets the tip
-/// when it leaves. Listeners run innermost first, so a trigger inside another
-/// (a status emoji in a row with its own tooltip) claims the slot and the
-/// outer one leaves it be while the pointer is over the inner one.
-fn hover(
-    hovered: bool,
-    trigger: Bounds<Pixels>,
-    build: &TipBuilder,
-    view_id: gpui_kit::EntityId,
-    window: &mut Window,
-    cx: &mut App,
-) {
+/// Starts the delay when the pointer enters a trigger in `batch` and forgets
+/// the tip when it leaves. Among overlapping triggers in the batch, the
+/// innermost hovered one wins; across batches, `Bubble` runs innermost first
+/// and an outer batch yields while an inner active hitbox remains hovered.
+fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
-    let mouse = window.mouse_position();
-    let tips = cx.default_global::<AnchoredTips>();
-    let mine = tips
-        .active
-        .as_ref()
-        .is_some_and(|active| active.is(handle, trigger));
-    if !hovered {
-        if mine {
-            let had_view = tips
+    let mut winner: Option<&TriggerSpec> = None;
+    for spec in batch.iter().rev() {
+        if !spec.hitbox.is_hovered(window) {
+            continue;
+        }
+        if winner
+            .is_none_or(|best| contains(best.trigger, spec.trigger) && best.trigger != spec.trigger)
+        {
+            winner = Some(spec);
+        }
+    }
+    let Some(hit) = winner else {
+        let notify = {
+            let tips = cx.default_global::<AnchoredTips>();
+            let clear = tips
                 .active
-                .take()
-                .is_some_and(|active| active.view.is_some());
-            if had_view {
-                cx.notify(view_id);
+                .as_ref()
+                .is_some_and(|active| active.window == handle && !active.hitbox.is_hovered(window));
+            if clear {
+                tips.active
+                    .take()
+                    .and_then(|active| active.view.is_some().then_some(active.view_id))
+            } else {
+                None
             }
+        };
+        if let Some(view_id) = notify {
+            cx.notify(view_id);
         }
         return;
-    }
-    let inner = tips.active.as_ref().is_some_and(|active| {
-        !mine
-            && active.window == handle
-            && active.trigger.contains(&mouse)
-            && contains(trigger, active.trigger)
-    });
-    if mine || inner {
-        return;
+    };
+    let prev_notify = {
+        let tips = cx.default_global::<AnchoredTips>();
+        if let Some(active) = tips.active.as_ref() {
+            if active.is(handle, hit.trigger) {
+                return;
+            }
+            if active.window == handle
+                && active.hitbox.is_hovered(window)
+                && contains(hit.trigger, active.trigger)
+            {
+                return;
+            }
+        }
+        tips.active
+            .take()
+            .and_then(|active| active.view.is_some().then_some(active.view_id))
+    };
+    if let Some(prev_view) = prev_notify {
+        cx.notify(prev_view);
     }
     let delay = TooltipDefaults::global(cx).show_delay();
-    let build = build.clone();
+    let build = hit.build.clone();
+    let trigger = hit.trigger;
+    let view_id = hit.view_id;
+    let hitbox = hit.hitbox.clone();
     let task = window.spawn(cx, async move |cx| {
         cx.background_executor().timer(delay).await;
         cx.update(|window, cx| {
@@ -379,11 +434,48 @@ fn hover(
     });
     cx.global_mut::<AnchoredTips>().active = Some(ActiveTip {
         window: handle,
+        view_id,
         trigger,
+        hitbox,
         view: None,
         dismissed: false,
         _delay: Some(task),
     });
+}
+
+fn exit_window(window: &mut Window, cx: &mut App) {
+    let handle = window.window_handle();
+    let notify = {
+        let tips = cx.default_global::<AnchoredTips>();
+        if tips
+            .active
+            .as_ref()
+            .is_some_and(|active| active.window == handle)
+        {
+            tips.active
+                .take()
+                .and_then(|active| active.view.is_some().then_some(active.view_id))
+        } else {
+            None
+        }
+    };
+    if let Some(view_id) = notify {
+        cx.notify(view_id);
+    }
+}
+
+fn dismiss_active_if_hovered(window: &mut Window, cx: &mut App) {
+    let handle = window.window_handle();
+    let target = cx
+        .try_global::<AnchoredTips>()
+        .and_then(|tips| tips.active.as_ref())
+        .filter(|active| active.window == handle && active.hitbox.is_hovered(window))
+        .map(|active| (active.trigger, active.view_id));
+    if let Some((trigger, view_id)) = target
+        && dismiss(handle, trigger, cx)
+    {
+        cx.notify(view_id);
+    }
 }
 
 fn dismiss(window: AnyWindowHandle, trigger: Bounds<Pixels>, cx: &mut App) -> bool {
