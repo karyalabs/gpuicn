@@ -324,20 +324,45 @@ impl CommandState {
     }
 }
 
+fn contains_ignore_ascii_case(text: &str, query: &str) -> bool {
+    if query.is_empty() {
+        return true;
+    }
+    if text.len() < query.len() {
+        return false;
+    }
+    text.as_bytes()
+        .windows(query.len())
+        .any(|window| window.eq_ignore_ascii_case(query.as_bytes()))
+}
+
 /// Case-insensitive match against the label or keywords: a substring, or the
 /// query's characters in order, so `"gnrl"` finds "general".
 fn matches_query(item: &CommandItem, query: &str) -> bool {
     if query.is_empty() {
         return true;
     }
+    let query_ascii = query.is_ascii();
     let subsequence = |text: &str| {
         let mut text = text.chars();
         query.chars().all(|wanted| text.any(|c| c == wanted))
     };
+    let ascii_subsequence = |text: &str| {
+        let mut bytes = text.bytes();
+        query
+            .bytes()
+            .all(|wanted| bytes.any(|b| b.eq_ignore_ascii_case(&wanted)))
+    };
     std::iter::once(&item.label)
         .chain(&item.keywords)
-        .map(|text| text.to_lowercase())
-        .any(|text| text.contains(query) || subsequence(&text))
+        .any(|text| {
+            if query_ascii && text.is_ascii() {
+                contains_ignore_ascii_case(text, query) || ascii_subsequence(text)
+            } else {
+                let lower = text.to_lowercase();
+                lower.contains(query) || subsequence(&lower)
+            }
+        })
 }
 
 impl EventEmitter<CommandEvent> for CommandState {}
@@ -357,8 +382,7 @@ impl Render for CommandState {
         let colors = theme.colors;
         let id = ElementId::from(("command", cx.entity_id()));
         let os = cx.platform_info().os;
-        let rows = self.rows.clone();
-        let total = rows.len();
+        let total = self.rows.len();
         let highlighted = self.highlighted;
         let row_theme = theme.clone();
         let list_id = id.clone();
@@ -371,7 +395,7 @@ impl Render for CommandState {
             total,
             cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
                 range
-                    .map(|row| match rows[row] {
+                    .map(|row| match this.rows[row] {
                         Row::Heading(index) => div()
                             .id((list_id.clone(), SharedString::from(row.to_string())))
                             .role(Role::Heading)
