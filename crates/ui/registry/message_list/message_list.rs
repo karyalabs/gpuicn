@@ -162,8 +162,11 @@ struct ScrollbarModel {
     viewport: Bounds<Pixels>,
     /// Row heights measured so far, by index. Prepends shift the indices, so
     /// after one a measured height may stand for a neighbouring row until the
-    /// rows are measured again; the map is not rekeyed.
+    /// rows are measured again; the map is not rekeyed. Heights at or past
+    /// the item count are dropped when the list shrinks, so a list that
+    /// empties and refills measures its rows again.
     heights: BTreeMap<usize, Pixels>,
+    /// The sum of `heights`, kept with it so the content height is O(1).
     height_sum: Pixels,
     /// The list's padding above the first row and below the last.
     inset: Pixels,
