@@ -6,6 +6,17 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+## 0.15.7
+
+### Added
+
+- Message: `actions_inset(true)` keeps the hover action bar inside the row's top edge instead of over the row above, for a row under a divider's label or the bottom of a code block.
+- Message: `new_messages_day_divider(id, day, label, cx)` draws one line for a day whose first message is also the first unread: the new-messages rule with the date pill in its middle, in place of a day divider right above the new-messages rule.
+
+### Changed
+
+- Markdown: a `---` rule is a hairline with about a line of room around it, as in a chat message, instead of two blank lines' worth.
+
 ## 0.15.6
 
 ### Added
