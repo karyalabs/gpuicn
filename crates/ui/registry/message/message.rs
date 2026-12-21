@@ -16,8 +16,7 @@ use gpui_kit::{
     FontWeight, GlobalElementId, Hitbox, HitboxBehavior, ImageSource, InspectorElementId,
     InteractiveElement as _, IntoElement, LayoutId, MouseButton, MouseDownEvent, ParentElement,
     Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use gpui_kit::base::{
