@@ -19,7 +19,7 @@ if (!shown) throw new Error(`Explorer: no component called ${first}`)
 const height = 520
 ---
 
-<div class="explorer" data-explorer>
+<div class="explorer" data-explorer data-stage-clear>
   <div class="kinds" role="group" aria-label="Kind of component" data-explorer-kinds hidden>
     {
       categories.map((category) => (

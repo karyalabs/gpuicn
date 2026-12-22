@@ -127,7 +127,7 @@ const version = release.slice(1)
         <h2 class="block__title" id="recent" data-stage-clear>Recently added</h2>
         <a class="block__more" href={u("/changelog/")}>Read the changelog</a>
       </header>
-      <div class="fresh">
+      <div class="fresh" data-stage-clear>
         {recentComponents(8).map((component) => <ComponentCard component={component} />)}
       </div>
     </section>
