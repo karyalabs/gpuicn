@@ -75,7 +75,7 @@ const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stro
   .staged [data-stage="flat"] {
     --shown: 1;
     background: none !important;
-    border-color: color-mix(in srgb, currentColor calc(22% * (1 - var(--shown))), transparent) !important;
+    border-color: rgb(140 140 150 / calc(0.45 * (1 - var(--shown)))) !important;
     box-shadow: 0 40px 90px -30px rgb(0 0 0 / calc(0.55 * var(--shown))) !important;
   }
   .staged [data-stage="flat"] > * {
