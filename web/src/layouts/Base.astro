@@ -85,6 +85,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
     <a class="skip" href="#main">Skip to content</a>
     <header class="head">
       <div class="head__row">
+        <a class="head__maker" href="https://karyalabs.dev/" aria-label="Karya Labs home">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path fill="currentColor" d="M8.5 41V2.66h5.72v23.81l12.91-14.2h7.24L23.13 24.37 34.8 41h-6.59l-8.91-13.07-5.08 5.4V41Z"></path>
+            <rect fill="currentColor" x="37.7" y="34.54" width="6.46" height="6.46"></rect>
+          </svg>
+        </a>
         <a class="head__brand" href={u("/")} aria-label="gpuicn home">
           <Logo size={20} />
           <span>gpuicn</span>
@@ -169,7 +175,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
           <a href="https://github.com/karyalabs/gpuicn">GitHub</a>
           <a href="https://github.com/karyalabs/gpuicn/releases">Releases</a>
           <a href="https://crates.io/crates/gpuicn">crates.io</a>
-          <a href="https://github.com/karyalabs/gpui-icons">gpui-icons</a>
+          <a href="https://karyalabs.dev/">Karya Labs</a>
         </nav>
       </div>
     </footer>}
@@ -213,6 +219,24 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
     display: flex;
     align-items: center;
     gap: 1rem;
+  }
+  .head__maker {
+    padding: 0.35rem 0.9rem 0.35rem 0;
+    margin-right: -0.1rem;
+    border-right: 1px solid var(--rule-2);
+  }
+  .head__maker svg {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+  @media (max-width: 23.99rem) {
+    .head__row {
+      padding-inline: 1rem;
+      gap: 0.6rem;
+    }
+    .head__maker {
+      padding-right: 0.6rem;
+    }
   }
   .head__brand {
     display: inline-flex;
@@ -387,7 +411,8 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
   }
   .colophon__links {
     display: flex;
-    gap: 1.25rem;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.25rem;
     align-self: flex-start;
   }
   .colophon__links a:hover {
