@@ -6,6 +6,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+## 0.16.2
+
 ### Added
 
 - Menu: the keys an item shows run it while the menu is open, also with modifiers (`shift-r`) and also from inside a closed submenu at any depth. The open level comes first, and a letter that type-ahead uses there still moves the highlight. A shortcut the app's keymap handles runs once, from the keymap.
