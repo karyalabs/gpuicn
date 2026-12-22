@@ -61,7 +61,7 @@ const version = release.slice(1)
           All {components.length} run right here. When one fits, its command adds it to your app.
         </p>
       </header>
-      <Explorer first="command" />
+      <Explorer first="commit-graph" />
     </section>
 
     <section class="wrap block" aria-labelledby="own">
@@ -227,6 +227,7 @@ const version = release.slice(1)
     font-size: clamp(2.8rem, 6.9vw, 6rem);
     line-height: 0.95;
     letter-spacing: -0.05em;
+    text-wrap: balance;
   }
   .hero__lede {
     max-width: 31rem;
@@ -266,7 +267,11 @@ const version = release.slice(1)
     width: min(100%, 21rem);
     margin-top: 0.9rem;
   }
+  .hero__install :global(.code__copy) {
+    top: 0.75rem;
+  }
   .hero__install :global(.code) {
+    --code: var(--paper);
     background: var(--paper);
     border-color: transparent;
     border-radius: 0.6rem;
@@ -449,6 +454,7 @@ const version = release.slice(1)
     line-height: 1.5;
   }
   .start :global(.code) {
+    --code: var(--paper);
     background: var(--paper);
     border-color: transparent;
     color: var(--ink);
