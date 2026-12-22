@@ -51,7 +51,16 @@ if (
       return true
     }
   }
+  // Blocks on their way from the hub or Matty, which don't wait.
+  const coming = () => {
+    try {
+      return !!sessionStorage.getItem("karya-blocks")
+    } catch {
+      return false
+    }
+  }
   if (!wanted()) show(false)
+  else if (coming()) start()
   else if (!saver) {
     const soon = () =>
       "requestIdleCallback" in window ? requestIdleCallback(() => start(), { timeout: 1200 }) : setTimeout(start, 200)

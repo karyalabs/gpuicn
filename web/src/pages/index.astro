@@ -74,7 +74,7 @@ const version = release.slice(1)
           All {components.length} run right here. When one fits, its command adds it to your app.
         </p>
       </header>
-      <Explorer first="commit-graph" />
+      <div data-stage-clear><Explorer first="commit-graph" /></div>
       </div>
     </section>
 
@@ -203,7 +203,7 @@ const version = release.slice(1)
   .home {
     --field: #e07a45;
     --field-ink: #111114;
-    --turn: clamp(1.5rem, 3.4vw, 3rem);
+    --melt: clamp(8.75rem, 24vw, 25rem);
     overflow-x: clip;
   }
   /* The blocks fly on one fixed canvas between the coloured grounds and
@@ -224,7 +224,7 @@ const version = release.slice(1)
 
   .hero {
     padding-top: 6.5rem;
-    padding-bottom: calc(clamp(4rem, 8vw, 8rem) + var(--turn));
+    padding-bottom: clamp(3.5rem, 7vw, 7rem);
     background: var(--field);
     color: var(--field-ink);
   }
@@ -422,21 +422,36 @@ const version = release.slice(1)
     background: #22c55e;
   }
 
-  /* Chapters: each ground slides over the one before it. */
+  /* Chapters: one continuous ground that turns from each colour into the next
+     (--from), in the space above the words and never behind them. */
   .ch {
-    margin-top: calc(var(--turn) * -1);
-    padding-block: clamp(5rem, 10vw, 10rem) calc(clamp(5rem, 10vw, 10rem) + var(--turn));
-    border-radius: var(--turn) var(--turn) 0 0;
+    padding-block: calc(var(--melt) + 1.5rem) clamp(3.5rem, 7vw, 7rem);
+    background: var(--to);
+    background: linear-gradient(in oklab to bottom, var(--from), var(--to) var(--melt));
+  }
+  .hero + .ch,
+  .start + .ch {
+    --from: var(--field);
+  }
+  .night,
+  .start {
+    --from: var(--paper);
+  }
+  .blue {
+    --from: #111114;
+  }
+  .blue + .ch {
+    --from: #3d5afe;
   }
   .paper {
-    background: var(--paper);
+    --to: var(--paper);
   }
   .night {
-    background: #111114;
+    --to: #111114;
     color: #fafaf9;
   }
   .blue {
-    background: #3d5afe;
+    --to: #3d5afe;
     color: #fff;
   }
   .ch:last-child {
@@ -592,7 +607,7 @@ const version = release.slice(1)
   }
 
   .start {
-    background: var(--field);
+    --to: var(--field);
     color: var(--field-ink);
   }
   .start :global(.start__solid) {

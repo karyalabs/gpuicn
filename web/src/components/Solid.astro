@@ -69,23 +69,17 @@ const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stro
   .staged .solid.built > * {
     opacity: 0;
   }
-  /* Until its blocks are in place a window has no frame, whatever its own rules say. */
-  .staged [data-stage="flat"]:not(.landed) {
+  /* There is one set of blocks. A window is whole while they are there, and a
+     faint plan of itself while they are elsewhere; the stage sets --shown from
+     the scroll position, so it plays the same both ways. */
+  .staged [data-stage="flat"] {
+    --shown: 1;
     background: none !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
+    border-color: color-mix(in srgb, currentColor calc(22% * (1 - var(--shown))), transparent) !important;
+    box-shadow: 0 40px 90px -30px rgb(0 0 0 / calc(0.55 * var(--shown))) !important;
   }
-  .staged [data-stage="flat"]:not(.landed) > * {
-    opacity: 0;
-  }
-  .staged [data-stage="flat"].landed {
-    transition:
-      border-color 0.2s,
-      box-shadow 0.3s,
-      background-color 0.2s;
-  }
-  .staged [data-stage="flat"].landed > * {
-    transition: opacity 0.18s;
+  .staged [data-stage="flat"] > * {
+    opacity: calc(0.1 + 0.9 * var(--shown));
   }
   @media print {
     .stage-canvas {
