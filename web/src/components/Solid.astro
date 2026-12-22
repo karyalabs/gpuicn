@@ -1,0 +1,98 @@
+---
+/**
+ * A drawing the 3D blocks build (scripts/stage.ts). Without them it is the
+ * drawing itself. `code` and `window` are Lucide's code and app-window.
+ */
+interface Props {
+  art: "gpuicn" | "code" | "window"
+  tilt: string
+  flight: string
+  /** Sprinkles the site's colours through a drawing in one ink. */
+  accents?: boolean
+  class?: string
+}
+const { art, tilt, flight, accents = false, class: cls } = Astro.props
+const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round", "stroke-linejoin": "round" } as const
+---
+
+<div
+  class:list={["solid", cls]}
+  data-stage="solid"
+  data-stage-tilt={tilt}
+  data-stage-flight={flight}
+  data-stage-accents={accents ? "#e07a45,#3d5afe,#a6db4a,#ff4f7b" : undefined}
+>
+  {
+    art === "gpuicn" && (
+      <svg viewBox="-5 -5 74 74" aria-hidden="true">
+        <path fill="#F4EFE6" d="M27 2h28a7 7 0 0 1 7 7v28a7 7 0 0 1-7 7H27a7 7 0 0 1-7-7V9a7 7 0 0 1 7-7Z" />
+        <path fill="currentColor" fill-rule="evenodd" d="M9 20h28a7 7 0 0 1 7 7v28a7 7 0 0 1-7 7H9a7 7 0 0 1-7-7V27a7 7 0 0 1 7-7Zm4 10v22h21V30Z" />
+      </svg>
+    )
+  }
+  {
+    art === "code" && (
+      <svg {...line} aria-hidden="true">
+        <path d="m16 18 6-6-6-6" />
+        <path d="m8 6-6 6 6 6" />
+      </svg>
+    )
+  }
+  {
+    art === "window" && (
+      <svg {...line} aria-hidden="true">
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+        <path d="M10 4v4M2 8h20M6 4v4" />
+      </svg>
+    )
+  }
+</div>
+
+<style is:global>
+  .stage-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+  .solid {
+    display: grid;
+    place-items: center;
+  }
+  .solid > svg {
+    width: 82%;
+    height: 82%;
+  }
+  .staged .solid {
+    cursor: pointer;
+  }
+  .staged .solid.built > * {
+    opacity: 0;
+  }
+  /* Until its blocks are in place a window has no frame, whatever its own rules say. */
+  .staged [data-stage="flat"]:not(.landed) {
+    background: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+  .staged [data-stage="flat"]:not(.landed) > * {
+    opacity: 0;
+  }
+  .staged [data-stage="flat"].landed {
+    transition:
+      border-color 0.2s,
+      box-shadow 0.3s,
+      background-color 0.2s;
+  }
+  .staged [data-stage="flat"].landed > * {
+    transition: opacity 0.18s;
+  }
+  @media print {
+    .stage-canvas {
+      display: none;
+    }
+    .staged [data-stage] > * {
+      opacity: 1 !important;
+    }
+  }
+</style>

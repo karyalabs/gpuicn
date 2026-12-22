@@ -11,37 +11,45 @@ import MattyShowcase from "../components/MattyShowcase.astro"
 import { components, recentComponents } from "../lib/catalog"
 import { componentDocs, icons } from "../lib/docs"
 import { release } from "../lib/release"
+import Solid from "../components/Solid.astro"
 
 const button = componentDocs("button")
 const buttonLines = button.source.split("\n").length
 const version = release.slice(1)
 ---
 
-<Base>
+<Base home>
   <div class="home">
     <section class="hero">
-      <!-- gpuicn's logo, enlarged until it crops. -->
-      <svg class="hero__panels" viewBox="49 -14 69 72" aria-hidden="true">
-        <rect x="66" y="-14" width="52" height="52" rx="7" fill="#c95f2b"></rect>
-        <path fill="#f4efe6" fill-rule="evenodd" d="M56 2h42a7 7 0 0 1 7 7v42a7 7 0 0 1-7 7H56a7 7 0 0 1-7-7V9a7 7 0 0 1 7-7Zm3 9v38h36V11Z"></path>
-      </svg>
       <div class="wrap hero__copy">
-        <p class="hero__eyebrow">{version} is out · <a href={u("/changelog/")}>What’s new</a></p>
-        <h1 class="hero__title">Native components you own.</h1>
-        <p class="hero__lede">
+        <p class="hero__eyebrow" data-stage-clear>{version} is out · <a href={u("/changelog/")}>What’s new</a></p>
+        <h1 class="hero__title" data-stage-clear>Native components you own.</h1>
+        <p class="hero__lede" data-stage-clear>
           {components.length} components for GPUI, the Rust framework behind Zed, in the shadcn/ui design.
           The CLI copies the source into your app, and you edit it there.
         </p>
-        <div class="hero__cta">
+        <div class="hero__cta" data-stage-clear>
           <a class="hero__btn hero__btn--primary" href={u("/installation/")}>Build your first window</a>
           <a class="hero__btn" href={u("/app/")}>Open the gallery app</a>
         </div>
-        <div class="hero__install">
+        <div class="hero__install" data-stage-clear>
           <Code code="cargo install gpuicn-cli" lang="bash" />
         </div>
+        <!-- The switch and its reading belong to the 3D blocks; scripts/stage.ts shows them when those run. -->
+        <div class="motion" data-stage-clear>
+          <button type="button" data-motion aria-pressed="true" hidden><i aria-hidden="true"></i><span>Motion on</span></button>
+          <p data-meter aria-hidden="true" hidden></p>
+        </div>
       </div>
+      <Solid art="gpuicn" class="hero__solid" tilt="-12 -26 3" flight="#f4efe6,#111114,#c95f2b,#f4efe6" />
       <div class="wrap">
-        <div class="stage" role="group" aria-label="Live components">
+        <div
+          class="stage"
+          role="group"
+          aria-label="Live components"
+          data-stage="flat"
+          data-stage-flight="#f4efe6,#111114,#c95f2b,#f4efe6"
+        >
           <div class="stage__bar">
             <p class="stage__live">
               <span class="stage__dot" aria-hidden="true"></span>
@@ -49,30 +57,38 @@ const version = release.slice(1)
             </p>
             <ThemeControls inline />
           </div>
-          <Preview slug="board" name="component board" height={600} />
+          <div class="stage__board" data-stage-box>
+            <!-- What the blocks assemble while the live board starts. -->
+            <img class="stage__still" alt="" aria-hidden="true" data-still />
+            <Preview slug="board" name="component board" height={600} />
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="wrap block" aria-labelledby="pick">
+    <section class="ch paper" aria-labelledby="pick">
+      <div class="wrap">
       <header class="block__head">
-        <h2 class="block__title" id="pick">Pick one and try it</h2>
-        <p class="block__lede">
+        <h2 class="block__title" id="pick" data-stage-clear>Pick one and try it</h2>
+        <p class="block__lede" data-stage-clear>
           All {components.length} run right here. When one fits, its command adds it to your app.
         </p>
       </header>
       <Explorer first="commit-graph" />
+      </div>
     </section>
 
-    <section class="wrap block" aria-labelledby="own">
+    <section class="ch night" aria-labelledby="own">
+      <div class="wrap">
+      <Solid art="code" class="ch__solid" tilt="-14 28 0" accents flight="#e07a45,#3d5afe,#a6db4a,#ff4f7b" />
       <header class="block__head">
-        <h2 class="block__title" id="own">Then make it yours</h2>
-        <p class="block__lede">
+        <h2 class="block__title" id="own" data-stage-clear>Then make it yours</h2>
+        <p class="block__lede" data-stage-clear>
           What you add is ordinary Rust in your repository, so changing it takes a commit, not a
           feature request.
         </p>
       </header>
-      <ol class="steps">
+      <ol class="steps" data-stage-clear>
         <li class="step">
           <h3 class="h3">Add a component</h3>
           <p class="small">
@@ -98,15 +114,17 @@ const version = release.slice(1)
           <Code code="gpuicn theme set --base-color zinc" lang="bash" />
         </li>
       </ol>
+      </div>
     </section>
 
-    <div class="wrap block">
-      <MattyShowcase />
+    <div class="ch blue">
+      <div class="wrap"><MattyShowcase front /></div>
     </div>
 
-    <section class="wrap block" aria-labelledby="recent">
+    <div class="ch paper">
+    <section class="wrap" aria-labelledby="recent">
       <header class="block__head block__head--row">
-        <h2 class="block__title" id="recent">Recently added</h2>
+        <h2 class="block__title" id="recent" data-stage-clear>Recently added</h2>
         <a class="block__more" href={u("/changelog/")}>Read the changelog</a>
       </header>
       <div class="fresh">
@@ -114,9 +132,9 @@ const version = release.slice(1)
       </div>
     </section>
 
-    <section class="wrap block" aria-labelledby="questions">
-      <h2 class="block__title" id="questions">Before you start</h2>
-      <div class="faq">
+    <section class="wrap block questions" aria-labelledby="questions">
+      <h2 class="block__title" id="questions" data-stage-clear>Before you start</h2>
+      <div class="faq" data-stage-clear>
         <details>
           <summary>How do updates work if I own the source?</summary>
           <p>
@@ -151,19 +169,22 @@ const version = release.slice(1)
       </div>
     </section>
 
-    <section class="start" aria-labelledby="start">
+    </div>
+
+    <section class="ch start" aria-labelledby="start">
       <div class="wrap start__row">
         <div>
-          <h2 class="block__title" id="start">Three commands to a running window</h2>
-          <p class="start__text">
+          <h2 class="block__title" id="start" data-stage-clear>Three commands to a running window</h2>
+          <p class="start__text" data-stage-clear>
             You need Rust 1.100 or newer. The window has a button that counts clicks, and
             <a href={u("/installation/")}>Installation</a> covers each step.
           </p>
-          <p class="start__text">
+          <p class="start__text" data-stage-clear>
             You also get {icons.length.toLocaleString("en")} Lucide <a href={u("/icons/")}>icons</a> as
             Rust names.
           </p>
         </div>
+        <Solid art="window" class="start__solid" tilt="-12 -26 3" flight="#f4efe6,#111114,#c95f2b,#f4efe6" />
         <Code
           code={`cargo install gpuicn-cli --version ${version} --locked\ngpuicn new my-app\ncd my-app && cargo run`}
           lang="bash"
@@ -171,44 +192,66 @@ const version = release.slice(1)
       </div>
     </section>
 
-    <div class="wrap block">
-      <Family />
+    <div class="ch paper">
+      <div class="wrap"><Family /></div>
     </div>
   </div>
+  <script src="../scripts/stage.ts"></script>
 </Base>
 
 <style>
   .home {
     --field: #e07a45;
     --field-ink: #111114;
-    padding-bottom: 6rem;
+    --turn: clamp(1.5rem, 3.4vw, 3rem);
+    overflow-x: clip;
   }
+  /* The blocks fly on one fixed canvas between the coloured grounds and
+     everything on them, so grounds stay unpositioned and .wrap sits above. */
   .wrap {
+    position: relative;
+    z-index: 2;
     width: 100%;
-    max-width: 78rem;
+    max-width: 90rem;
     margin-inline: auto;
-    padding-inline: 1.5rem;
+    padding-inline: 1rem;
+  }
+  @media (min-width: 45rem) {
+    .wrap {
+      padding-inline: 2rem;
+    }
   }
 
   .hero {
-    position: relative;
-    isolation: isolate;
-    overflow-x: clip;
-    padding-top: clamp(3rem, 6vw, 5rem);
-    background: linear-gradient(var(--field), var(--field)) top / 100% calc(100% - 12rem) no-repeat;
+    padding-top: 6.5rem;
+    padding-bottom: calc(clamp(4rem, 8vw, 8rem) + var(--turn));
+    background: var(--field);
     color: var(--field-ink);
-  }
-  .hero__panels {
-    position: absolute;
-    z-index: -1;
-    top: 0;
-    right: max(-8rem, -9vw);
-    width: min(42rem, 43vw);
-    max-width: none;
   }
   .hero__copy {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: start;
+  }
+  .hero :global(.hero__solid) {
+    width: min(74vw, 24rem);
+    aspect-ratio: 1;
+    margin: 2rem auto 0;
+  }
+  @media (min-width: 60rem) {
+    .hero__copy {
+      min-height: min(calc(100svh - 9.5rem), 54rem);
+      align-content: center;
+    }
+    .hero :global(.hero__solid) {
+      position: absolute;
+      right: max(3%, calc(50vw - 43rem));
+      top: 5rem;
+      width: min(42vw, 40rem);
+      height: min(calc(100svh - 7rem), 56rem);
+      aspect-ratio: auto;
+      margin: 0;
+    }
   }
   .hero__copy :focus-visible {
     outline-color: var(--field-ink);
@@ -222,11 +265,11 @@ const version = release.slice(1)
     text-underline-offset: 0.2em;
   }
   .hero__title {
-    max-width: 8.5em;
+    max-width: 6em;
     font-weight: 600;
-    font-size: clamp(2.8rem, 6.9vw, 6rem);
-    line-height: 0.95;
-    letter-spacing: -0.05em;
+    font-size: clamp(3rem, 8.8vw, 9.5rem);
+    line-height: 0.88;
+    letter-spacing: -0.062em;
     text-wrap: balance;
   }
   .hero__lede {
@@ -267,6 +310,62 @@ const version = release.slice(1)
     width: min(100%, 21rem);
     margin-top: 0.9rem;
   }
+  .motion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    min-height: 2.25rem;
+    margin-top: 1.5rem;
+    font-size: 0.88rem;
+  }
+  .motion button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-height: 2.25rem;
+    padding: 0 0.9rem 0 0.5rem;
+    border-radius: 99px;
+    background: rgb(17 17 20 / 0.12);
+    font-weight: 500;
+  }
+  .motion button:hover {
+    background: rgb(17 17 20 / 0.2);
+  }
+  .motion [hidden] {
+    display: none;
+  }
+  .motion i {
+    display: grid;
+    align-items: center;
+    width: 30px;
+    height: 20px;
+    padding: 3px;
+    border-radius: 99px;
+    background: rgb(17 17 20 / 0.45);
+  }
+  .motion i::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--field);
+    transition: translate 0.2s;
+  }
+  .motion [aria-pressed="true"] i {
+    background: var(--field-ink);
+  }
+  .motion [aria-pressed="true"] i::before {
+    translate: 10px 0;
+  }
+  .motion p {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 45rem) {
+    .motion p {
+      display: none;
+    }
+  }
   .hero__install :global(.code__copy) {
     top: 0.75rem;
   }
@@ -281,11 +380,23 @@ const version = release.slice(1)
   .stage {
     margin-top: clamp(2.5rem, 5vw, 4rem);
     border: 1px solid var(--rule-2);
-    border-radius: calc(var(--radius) * 1.4);
+    border-radius: 1.1rem;
     background: var(--paper);
     color: var(--ink);
     overflow: hidden;
-    box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.45);
+    box-shadow: 0 40px 90px -30px rgb(0 0 0 / 0.55);
+  }
+  .stage__board {
+    position: relative;
+  }
+  .stage__still {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 0 0;
+    visibility: hidden;
   }
   .stage__bar {
     display: flex;
@@ -311,11 +422,54 @@ const version = release.slice(1)
     background: #22c55e;
   }
 
+  /* Chapters: each ground slides over the one before it. */
+  .ch {
+    margin-top: calc(var(--turn) * -1);
+    padding-block: clamp(5rem, 10vw, 10rem) calc(clamp(5rem, 10vw, 10rem) + var(--turn));
+    border-radius: var(--turn) var(--turn) 0 0;
+  }
+  .paper {
+    background: var(--paper);
+  }
+  .night {
+    background: #111114;
+    color: #fafaf9;
+  }
+  .blue {
+    background: #3d5afe;
+    color: #fff;
+  }
+  .ch:last-child {
+    padding-bottom: clamp(4rem, 8vw, 7rem);
+  }
+  .night :global(.ch__solid) {
+    width: min(64vw, 20rem);
+    aspect-ratio: 1;
+    margin: 0 auto 2rem;
+  }
+  @media (min-width: 60rem) {
+    .night :global(.ch__solid) {
+      position: absolute;
+      z-index: -1;
+      right: 5%;
+      top: -3rem;
+      width: min(34vw, 32rem);
+      margin: 0;
+    }
+  }
+  .night .step {
+    border-color: currentColor;
+  }
+  .night .block__lede,
+  .night .small {
+    color: #b9b9bf;
+  }
+
   .block {
     margin-top: clamp(4.5rem, 9vw, 7.5rem);
   }
   .block__head {
-    margin-bottom: 1.75rem;
+    margin-bottom: clamp(2rem, 4vw, 4rem);
   }
   .block__head--row {
     display: flex;
@@ -326,17 +480,18 @@ const version = release.slice(1)
   }
   .block__title {
     font-weight: 600;
-    font-size: clamp(2rem, 4.6vw, 3.3rem);
-    line-height: 1.02;
-    letter-spacing: -0.04em;
+    max-width: 7em;
+    font-size: clamp(2.75rem, 7.6vw, 8rem);
+    line-height: 0.9;
+    letter-spacing: -0.06em;
     text-wrap: balance;
     scroll-margin-top: calc(var(--head) + 1.5rem);
   }
   .block__lede {
     max-width: 38rem;
-    margin-top: 0.9rem;
-    font-size: 1.1rem;
-    line-height: 1.5;
+    margin-top: 1.5rem;
+    font-size: clamp(1.1rem, 1.5vw, 1.3rem);
+    line-height: 1.45;
     color: var(--ink-2);
     text-wrap: pretty;
   }
@@ -382,6 +537,16 @@ const version = release.slice(1)
     gap: 1rem;
   }
 
+  @media (min-width: 60rem) {
+    .questions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+      gap: 4rem;
+    }
+    .questions .faq {
+      margin-top: 0;
+    }
+  }
   .faq {
     margin-top: 1.75rem;
     border-top: 1px solid var(--rule-2);
@@ -427,10 +592,23 @@ const version = release.slice(1)
   }
 
   .start {
-    margin-top: clamp(4.5rem, 9vw, 7.5rem);
-    padding-block: clamp(3rem, 7vw, 5.5rem);
     background: var(--field);
     color: var(--field-ink);
+  }
+  .start :global(.start__solid) {
+    width: min(64vw, 20rem);
+    aspect-ratio: 1;
+    margin-inline: auto;
+  }
+  @media (min-width: 60rem) {
+    .start__row > :global(.code) {
+      grid-column: 1;
+    }
+    .start :global(.start__solid) {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      width: min(100%, 34rem);
+    }
   }
   .start :focus-visible {
     outline-color: var(--field-ink);
@@ -458,19 +636,5 @@ const version = release.slice(1)
     background: var(--paper);
     border-color: transparent;
     color: var(--ink);
-  }
-
-  @media (min-width: 48rem) {
-    .hero__lede {
-      max-width: min(31rem, 52vw);
-    }
-  }
-  @media (max-width: 47.99rem) {
-    .hero__panels {
-      top: auto;
-      bottom: 26rem;
-      right: -7rem;
-      width: 24rem;
-    }
   }
 </style>
