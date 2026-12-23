@@ -50,8 +50,6 @@ const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stro
 
 <style is:global>
   .stage-canvas {
-    position: fixed;
-    inset: 0;
     z-index: 1;
     pointer-events: none;
   }
@@ -69,17 +67,22 @@ const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stro
   .staged .solid.built > * {
     opacity: 0;
   }
-  /* There is one set of blocks. A window is whole while they are there, and a
-     faint plan of itself while they are elsewhere; the stage sets --shown from
-     the scroll position, so it plays the same both ways. */
+  /* There is one set of blocks. They knit a window from the top and unravel it
+     from the bottom, and the real one shows down to that edge. The stage sets
+     --shown from the scroll position, so it plays the same both ways. An empty
+     frame marks the place meanwhile. */
   .staged [data-stage="flat"] {
     --shown: 1;
-    background: none !important;
+    background: rgb(140 140 150 / calc(0.1 * (1 - var(--shown)))) !important;
     border-color: rgb(140 140 150 / calc(0.45 * (1 - var(--shown)))) !important;
     box-shadow: 0 40px 90px -30px rgb(0 0 0 / calc(0.55 * var(--shown))) !important;
   }
   .staged [data-stage="flat"] > * {
-    opacity: calc(0.1 + 0.9 * var(--shown));
+    opacity: calc(0.15 + var(--shown) * 3);
+  }
+  .staged [data-stage="flat"] > [data-stage-box] {
+    opacity: 1;
+    clip-path: inset(0 0 calc(100% * (1 - var(--shown))) 0);
   }
   @media print {
     .stage-canvas {
@@ -87,6 +90,7 @@ const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stro
     }
     .staged [data-stage] > * {
       opacity: 1 !important;
+      clip-path: none !important;
     }
   }
 </style>
