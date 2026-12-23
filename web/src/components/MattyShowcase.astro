@@ -22,10 +22,12 @@ const { front = false } = Astro.props as { front?: boolean }
     </div>
   </div>
   <figure>
-    <a class="matty__screen" data-stage={front ? "flat" : undefined} data-stage-flight={front ? "#ff4f7b,#3d1c7a,#2238c9,#ff4f7b" : undefined} href="https://demo.karyalabs.dev/matty/" aria-label="Try the Matty demo in your browser">
+    <div class:list={{ held: front }}>
+    <a class="matty__screen" data-stage={front ? "flat" : undefined} data-stage-sticky={front ? "" : undefined} data-stage-flight={front ? "#ff4f7b,#3d1c7a,#2238c9,#ff4f7b" : undefined} href="https://demo.karyalabs.dev/matty/" aria-label="Try the Matty demo in your browser">
       <img class="matty__light" src={u("/showcase/matty-thread-light.png")} alt="Matty with channel navigation, a conversation and its thread open beside it" width="2400" height="1600" decoding="async" />
       <img class="matty__dark" src={u("/showcase/matty-thread-dark.png")} alt="Matty with channel navigation, a conversation and its thread open beside it" width="2400" height="1600" decoding="async" loading="lazy" />
     </a>
+    </div>
     <figcaption class="small">A real app, from sidebar to reply. Open the demo to try it in your browser.</figcaption>
   </figure>
 </section>
@@ -49,6 +51,7 @@ const { front = false } = Astro.props as { front?: boolean }
   .front .matty__intro { display: grid; justify-items: start; }
   .front .small, .front .matty__description { color: inherit; }
   .front .matty__description { font-size: clamp(1.1rem, 1.5vw, 1.3rem); line-height: 1.45; max-width: 34rem; }
+  .front .matty__screen img { max-height: calc(100svh - 7.75rem); object-fit: cover; object-position: left top; }
   .front .matty__screen { border-radius: 1.1rem; border-color: rgb(17 17 20 / 0.3); box-shadow: 0 40px 90px -30px rgb(0 0 0 / 0.55); }
   .front .btn { color: inherit; background: transparent; border-color: rgb(255 255 255 / 0.6); min-height: 3rem; padding-inline: 1.2rem; }
   .front .btn--primary { background: #fff; border-color: #fff; color: #2b45d9; }

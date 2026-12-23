@@ -80,11 +80,25 @@ const line = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stro
   .staged [data-stage="flat"] > * {
     opacity: calc(0.15 + var(--shown) * 3);
   }
-  .staged [data-stage="flat"] > [data-stage-box] {
+  .staged [data-stage="flat"] > :is([data-stage-box], img) {
     opacity: 1;
     clip-path: inset(0 0 calc(100% * (1 - var(--shown))) 0);
   }
+  /* It is held in the middle of the screen while they work: its frame is longer
+     than it is by --stage-hold, which the stage sets with --stage-top. */
+  .held::after {
+    content: "";
+    display: block;
+    height: var(--stage-hold, 0);
+  }
+  .staged .held > [data-stage-sticky] {
+    position: sticky;
+    top: var(--stage-top);
+  }
   @media print {
+    .held::after {
+      display: none;
+    }
     .stage-canvas {
       display: none;
     }
