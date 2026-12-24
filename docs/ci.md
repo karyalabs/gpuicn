@@ -52,7 +52,7 @@ What runs where once both are set:
 | CI | `linux`, `wasm` | self-hosted Linux |
 | Verify release | `registry-install` | self-hosted macOS |
 | Verify release | `new-apps` | self-hosted Linux |
-| Verify release | `wasm-size` | GitHub's Ubuntu 24.04 (Playwright needs that image) |
+| Verify release | `wasm-size`, `previews` | GitHub's Ubuntu 24.04 (Playwright needs that image) |
 | Build release downloads | all | GitHub's runners (signing, and an arm64 Linux build) |
 
 On a self-hosted runner the checkout keeps `target/` so builds stay warm, and

@@ -1,7 +1,7 @@
 // Shoots every catalog preview in light and dark mode from the built WASM
 // site, and writes a Markdown sheet that pull requests and release notes link.
 //
-//   bun scripts/screenshots.mjs --dist web/public/demo --out docs/screenshots/v0.9.0 [--only button,dialog] [--compare docs/screenshots/v0.8.0] [--scale 1]
+//   bun scripts/screenshots.mjs --dist web/public/demo --out docs/screenshots/v0.9.0 [--only button,dialog] [--compare docs/screenshots/v0.8.0] [--scale 1] [--jobs 4]
 //
 // Needs `bun add playwright` somewhere on NODE_PATH, the site built first (`trunk build --release --public-url /gpuicn/demo/ --dist
 // ../web/public/demo` in `site/`), Chromium through Playwright, and no network.
@@ -62,32 +62,35 @@ const browser = await chromium.launch({
 });
 const rows = [];
 const changed = [];
-try {
-  for (const demo of demos) {
+const shots = demos.flatMap((demo) => ["light", "dark"].map((theme) => ({ demo, theme })));
+async function worker() {
+  for (let shot = shots.shift(); shot; shot = shots.shift()) {
+    const { demo, theme } = shot;
     const [width, height] = wide.has(demo) ? [960, 600] : [640, 288];
-    for (const theme of ["light", "dark"]) {
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
-      const errors = [];
-      page.on("pageerror", (error) => errors.push(String(error)));
-      await page.goto(`${origin}/gpuicn/demo/index.html?demo=${demo}&theme=${theme}&backend=webgl`);
-      try {
-        await page.waitForSelector("html[data-gpuicn-ready]", { timeout: 60_000 });
-      } catch {
-        errors.push("preview never reported ready");
-      }
-      await page.waitForTimeout(wait);
-      const file = `${demo}-${theme}.png`;
-      await page.screenshot({ path: join(out, file) });
-      await page.close();
-      let delta = null;
-      if (compare && existsSync(join(compare, file))) {
-        delta = await diffPercent(join(compare, file), join(out, file));
-        if (delta > threshold) changed.push({ demo, theme, delta });
-      }
-      rows.push({ demo, theme, file, errors, delta });
-      console.log(`${file}${delta === null ? "" : ` (${delta.toFixed(2)}% changed)`}${errors.length ? ` errors: ${errors.join("; ")}` : ""}`);
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(`${origin}/gpuicn/demo/index.html?demo=${demo}&theme=${theme}&backend=webgl`);
+    try {
+      await page.waitForSelector("html[data-gpuicn-ready]", { timeout: 60_000 });
+    } catch {
+      errors.push("preview never reported ready");
     }
+    await page.waitForTimeout(wait);
+    const file = `${demo}-${theme}.png`;
+    await page.screenshot({ path: join(out, file) });
+    await page.close();
+    let delta = null;
+    if (compare && existsSync(join(compare, file))) {
+      delta = await diffPercent(join(compare, file), join(out, file));
+      if (delta > threshold) changed.push({ demo, theme, delta });
+    }
+    rows.push({ demo, theme, file, errors, delta });
+    console.log(`${file}${delta === null ? "" : ` (${delta.toFixed(2)}% changed)`}${errors.length ? ` errors: ${errors.join("; ")}` : ""}`);
   }
+}
+try {
+  await Promise.all(Array.from({ length: Number(args.jobs ?? "4") }, worker));
 } finally {
   await browser.close();
   server.close();
