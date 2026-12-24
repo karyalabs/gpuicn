@@ -6,6 +6,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+## 0.17.0
+
 ### Added
 
 - Lightbox: the bar moves the window as a title bar does, since the viewer covers the window's own title area: drag it to move the window, double-click to zoom it, and on client-decorated Linux right-click for the window menu. Its buttons keep their clicks. It leaves room for macOS's traffic lights.
