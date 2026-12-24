@@ -2386,8 +2386,13 @@ mod tests {
     /// A decoded picture of `width` by `height`, given to the viewer with
     /// no size, as a linked image is.
     fn decoded(width: u32, height: u32) -> LightboxImage {
-        let frame = image::Frame::new(image::RgbaImage::new(width, height));
-        let render = std::sync::Arc::new(gpui_kit::RenderImage::new([frame]));
+        // A black PGM: this file is copied into apps that may not have the
+        // `image` crate to build one with.
+        let mut bytes = format!("P5 {width} {height} 255\n").into_bytes();
+        bytes.resize(bytes.len() + (width * height) as usize, 0);
+        let render = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Pnm, bytes)
+            .to_image_data(gpui_kit::SvgRenderer::new(std::sync::Arc::new(())))
+            .unwrap();
         LightboxImage::new(gpui_kit::ImageSource::Render(render), "linked.png")
     }
 
