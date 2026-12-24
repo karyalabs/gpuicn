@@ -13,8 +13,9 @@ use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, ImageSource,
     InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ObjectFit, ParentElement as _,
-    Pixels, Point, Render, Role, SharedString, Size, StatefulInteractiveElement as _, Styled,
-    StyledImage as _, Window, div, hsla, point, prelude::FluentBuilder as _, px, size,
+    Pixels, Point, Render, Resource, Role, SMOOTH_SVG_SCALE_FACTOR, SharedString, Size,
+    StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, hsla, point,
+    prelude::FluentBuilder as _, px, size,
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
@@ -1281,19 +1282,49 @@ impl Render for LightboxState {
 /// The size of an image's decoded picture, in image pixels, once it is
 /// loaded: what an image given no size is measured against.
 fn decoded_size(source: &ImageSource, window: &mut Window, cx: &mut App) -> Option<Size<Pixels>> {
-    let data = match source {
-        ImageSource::Render(data) => data.clone(),
-        ImageSource::Resource(resource) => window
-            .use_asset::<gpui_kit::ImgResourceLoader>(resource, cx)?
-            .ok()?,
-        ImageSource::Custom(load) => load(window, cx)?.ok()?,
+    let (data, scale) = match source {
+        ImageSource::Render(data) => (data.clone(), 1.),
+        ImageSource::Resource(resource) => {
+            let data = window
+                .use_asset::<gpui_kit::ImgResourceLoader>(resource, cx)?
+                .ok()?;
+            let scale = if is_svg(resource) {
+                SMOOTH_SVG_SCALE_FACTOR
+            } else {
+                1.
+            };
+            (data, scale)
+        }
+        ImageSource::Custom(load) => (load(window, cx)?.ok()?, 1.),
         // Decoded inside GPUI, out of reach: shown fitted, with no
         // percentage.
         ImageSource::Image(_) => return None,
     };
     let pixels = data.size(0);
-    (pixels.width.0 > 0 && pixels.height.0 > 0)
-        .then(|| size(px(pixels.width.0 as f32), px(pixels.height.0 as f32)))
+    (pixels.width.0 > 0 && pixels.height.0 > 0).then(|| {
+        size(
+            px(pixels.width.0 as f32 / scale),
+            px(pixels.height.0 as f32 / scale),
+        )
+    })
+}
+
+/// Whether a resource is an SVG, by its extension: the decoded picture
+/// doesn't say. GPUI decodes one larger than its own size, to draw it
+/// smooth.
+fn is_svg(resource: &Resource) -> bool {
+    let named = |name: &str| {
+        name.rsplit_once('.')
+            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("svg"))
+    };
+    match resource {
+        Resource::Path(path) => named(&path.to_string_lossy()),
+        Resource::Uri(uri) => {
+            let uri: &str = uri.as_ref();
+            named(uri.split(['?', '#']).next().unwrap_or(uri))
+        }
+        Resource::Embedded(path) => named(path),
+    }
 }
 
 /// What the zoom percentage in the bar switches to.
@@ -2561,6 +2592,44 @@ mod tests {
             None,
             "no percentage for an unknown size"
         );
+    }
+
+    /// GPUI decodes an SVG at twice its size, to draw it smooth. Its natural
+    /// size is still its own.
+    #[gpui_kit::test]
+    fn an_svg_of_unknown_size_is_its_own_size(cx: &mut TestAppContext) {
+        let path = std::env::temp_dir().join(format!("gpuicn-lightbox-{}.svg", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>"#,
+        )
+        .unwrap();
+        let logo = LightboxImage::new(path.clone(), "logo.svg");
+        let (state, cx) = open_single(cx, vec![logo], 1200., 800.);
+        redraw(cx);
+        cx.run_until_parked();
+        redraw(cx);
+        std::fs::remove_file(&path).unwrap();
+        state.read_with(cx, |state, _| {
+            let natural = Some(gpui_kit::size(px(200.), px(100.)));
+            assert_eq!(state.current().unwrap().size, natural);
+            assert_eq!(state.drawn_size(0), natural);
+            assert_eq!(state.known_zoom(), Some(1.));
+        });
+    }
+
+    #[test]
+    fn an_svg_is_known_by_its_extension() {
+        use gpui_kit::Resource;
+        let path = |path: &str| Resource::from(std::path::PathBuf::from(path));
+        let uri = |uri: &str| Resource::Uri(uri.to_owned().into());
+        assert!(super::is_svg(&path("/tmp/Logo.SVG")));
+        assert!(super::is_svg(&uri("https://example.com/logo.svg?v=2#top")));
+        assert!(super::is_svg(&Resource::Embedded("icons/logo.svg".into())));
+        assert!(!super::is_svg(&path("/tmp/logo.svg.png")));
+        assert!(!super::is_svg(&uri(
+            "https://example.com/a.png?from=logo.svg"
+        )));
     }
 
     /// Swapping the full-size picture in for its preview keeps what is on
