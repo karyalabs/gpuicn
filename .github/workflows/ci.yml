@@ -10,20 +10,32 @@ name: CI
 #   it carries exactly the commit the active plan approved. The required check.
 #
 # Pull requests from this repository run on Karya's machines (macOS on the
-# karya-ci-macos runners, which run as a separate ci user on the Mac mini);
-# pull requests from forks run the same jobs on GitHub's machines.
-# canary.yml builds Matty against this tree; verify.yml has the slow
-# end-to-end checks a release runs.
+# karya-ci-macos runners, which run as a separate ci user on the Mac mini),
+# except linux; pull requests from forks run every job on GitHub's machines.
+# canary.yml runs them there every night too (`hosted`), which fills the
+# build caches those jobs start from. canary.yml also builds Matty against
+# this tree; verify.yml has the slow end-to-end checks a release runs.
 on:
   pull_request:
   # Every merge is checked again on main; a failure there is fixed forward.
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      hosted:
+        description: Run on GitHub's machines, as a pull request from a fork does
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      hosted:
+        description: Run on GitHub's machines, as a pull request from a fork does
+        type: boolean
+        default: false
 
 # A new push to a pull request cancels its older run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}${{ inputs.hosted && '-hosted' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -31,7 +43,7 @@ env:
 
 jobs:
   rust:
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["karya-ci-macos"]' || '"macos-15"') }}
+    runs-on: ${{ fromJSON(!inputs.hosted && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["karya-ci-macos"]' || '"macos-15"') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,8 +71,10 @@ jobs:
       - run: cargo test --workspace --locked --features gpui_platform/runtime_shaders
 
   linux:
-    # Linux on the minimum supported Rust.
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
+    # Linux on the minimum supported Rust. A pull request runs it on GitHub's
+    # machines: it takes seconds, and would wait behind Matty's long jobs, and
+    # hold up wasm, on ours. Main also runs the MSRV tests, on ours.
+    runs-on: ${{ fromJSON(!inputs.hosted && github.event_name != 'pull_request' && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,7 +108,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: karyalabs/.github/actions/gpui-deps@v1
       - name: MSRV tests (pushes to main only)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !inputs.hosted
         run: cargo test -p gpuicn -p gpuicn-cli --locked
       - uses: ./.github/actions/setup-bun
       - name: Check the generated registry is up to date
@@ -107,7 +121,7 @@ jobs:
 
   wasm:
     # Named wasm so branch protection that requires the old check keeps working.
-    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(!inputs.hosted && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
