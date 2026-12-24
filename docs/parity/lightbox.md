@@ -19,7 +19,8 @@ is one image pixel to one logical pixel, as in a browser, and `zoom()`,
 `set_zoom()` and the percentage in the bar all mean that. Give each image its
 `dimensions`; one without is measured by its decoded picture once it is loaded
 (a `Render`, `Resource` or `Custom` source), and until then the bar shows no
-percentage. Each image starts fitted to the window inside a margin, never above
+percentage. GPUI decodes an SVG at twice its size; a `Resource` whose path ends
+in `.svg` is measured at its own, and any other SVG needs `dimensions`. Each image starts fitted to the window inside a margin, never above
 its natural size, so a 4000 px photo in a 1200 px window says 23% and a small
 icon 100%. Fitted, it stays fitted as the window resizes; zoomed, it keeps its
 percentage. It zooms from its fitted size up to 500% of its natural size, or 8×
