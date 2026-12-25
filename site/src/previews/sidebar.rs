@@ -69,12 +69,7 @@ impl Showcase {
                 }))
             })
             .collect::<Vec<_>>();
-        let state = window
-            .use_keyed_state("sidebar.team.state", cx, |_, cx| {
-                cx.new(|cx| MenuState::new(items, cx))
-            })
-            .read(cx)
-            .clone();
+        let state = window.use_keyed_state("sidebar.team.state", cx, |_, cx| MenuState::new(items, cx));
         let trigger = |tile: gpui_kit::Div, title: &'static str, subtitle: &'static str| {
             div()
                 .flex_row_in(t.direction)
@@ -245,12 +240,7 @@ impl Showcase {
             })),
             MenuItem::new("notifications", "Notifications").checked(true),
         ];
-        let state = window
-            .use_keyed_state("sidebar.account.state", cx, |_, cx| {
-                cx.new(|cx| MenuState::new(items, cx))
-            })
-            .read(cx)
-            .clone();
+        let state = window.use_keyed_state("sidebar.account.state", cx, |_, cx| MenuState::new(items, cx));
         let account = sidebar_dropdown(&state, "Account menu", collapsed, cx).trigger(trigger(
             div()
                 .bg(t.colors.sidebar_accent)

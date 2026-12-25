@@ -60,7 +60,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           git fetch --quiet --depth 1 origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          if git diff --quiet "$RELEASE_TAG" HEAD -- site crates registry.toml scripts/thumbnails.mjs \
+          if git diff --quiet "$RELEASE_TAG" HEAD -- site crates registry.toml scripts/thumbnails.mjs scripts/preview-server.mjs \
             Cargo.toml Cargo.lock .cargo rust-toolchain.toml release-pins.toml; then
             echo "same=true" >> "$GITHUB_OUTPUT"
           fi

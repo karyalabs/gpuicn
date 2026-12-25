@@ -336,43 +336,6 @@ pub fn main() {
     }
 }
 
-/// The `gpuicn init` command that repeats a `gpuicn new` set-up in its directory.
-fn init_command(
-    registry: Option<&str>,
-    output: &Path,
-    crate_mode: bool,
-    theme: &ThemeArgs,
-    all: bool,
-) -> String {
-    let mut command = String::from("gpuicn");
-    if let Some(registry) = registry {
-        command.push_str(&format!(" --registry {registry}"));
-    }
-    command.push_str(" init");
-    if output != Path::new("src/ui") {
-        command.push_str(&format!(" --output {}", output.display()));
-    }
-    if crate_mode {
-        command.push_str(" --crate");
-    }
-    if let Some(base_color) = &theme.choice.base_color {
-        command.push_str(&format!(" --base-color {base_color}"));
-    }
-    if let Some(radius) = &theme.choice.radius {
-        command.push_str(&format!(" --radius {radius}"));
-    }
-    if let Some(appearance) = theme.choice.appearance {
-        command.push_str(&format!(" --appearance {}", appearance.name()));
-    }
-    if let Some(css) = &theme.theme {
-        command.push_str(&format!(" --theme {css}"));
-    }
-    if all {
-        command.push_str(" --all");
-    }
-    command
-}
-
 /// Declares the Rust version gpuicn needs in a manifest `cargo new` just wrote.
 fn set_rust_version(manifest_path: &Path) -> Result<()> {
     let mut manifest: toml_edit::DocumentMut = fs::read_to_string(manifest_path)?
@@ -439,6 +402,13 @@ fn run(cli: Cli) -> Result<()> {
                 "{} already exists",
                 path.display()
             );
+            // A typo must fail before `cargo new` creates anything.
+            check_output(&setup.output)?;
+            let choice = &setup.theme.choice;
+            let css = theme::base_color_css(choice.base_color.as_deref().unwrap_or("neutral"))?;
+            if let Some(radius) = &choice.radius {
+                theme::with_radius(css, radius)?;
+            }
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
             let status = std::process::Command::new(cargo)
                 .arg("new")
@@ -447,14 +417,7 @@ fn run(cli: Cli) -> Result<()> {
                 .context("run `cargo new`; is Cargo installed?")?;
             ensure!(status.success(), "`cargo new` failed");
             set_rust_version(&path.join("Cargo.toml"))?;
-            let retry = init_command(
-                cli.registry.as_deref(),
-                &setup.output,
-                setup.crate_mode,
-                &setup.theme,
-                setup.all,
-            );
-            // Once gpuicn.toml exists it holds the registry, mode and theme.
+            // gpuicn.toml holds the registry, mode and theme by the time setup can fail.
             let resume = if setup.all {
                 "gpuicn init --all"
             } else {
@@ -462,13 +425,8 @@ fn run(cli: Cli) -> Result<()> {
             };
             init(&path.join("gpuicn.toml"), cli.registry, setup, false)
             .with_context(|| {
-                let command = if path.join("gpuicn.toml").exists() {
-                    resume
-                } else {
-                    &retry
-                };
                 format!(
-                    "{} was created but not set up; fix the cause, then finish with `cd {} && {command}`",
+                    "{} was created but not set up; fix the cause, then finish with `cd {} && {resume}`",
                     path.display(),
                     path.display()
                 )
@@ -1153,9 +1111,12 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
     };
     let output = root.join(&config.output);
     if config.mode == Mode::Source {
-        // The theme and `app::run`, which the generated app_theme.rs and starter use.
+        // The theme and `app::run`, which the generated app_theme.rs and starter
+        // use, and the starter's button.
         let source = Source::new(&config.registry, root)?;
-        let files = collect_files(&source, &["app".into()], false)?;
+        let mut components = vec!["app".to_owned()];
+        components.extend(starter.then(|| "button".to_owned()));
+        let files = collect_files(&source, &components, false)?;
         install(&output, files, false, false)?;
     }
     if config.mode == Mode::Crate {
@@ -1175,11 +1136,6 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
     }
     write_theme_files(root, config, false)?;
     if starter {
-        if config.mode == Mode::Source {
-            let source = Source::new(&config.registry, root)?;
-            let files = collect_files(&source, &["button".into()], false)?;
-            install(&output, files, false, false)?;
-        }
         fs::write(&main_path, STARTER)?;
         println!("Write {} (starter window)", main_path.display());
         println!("\nReady. Run `cargo run`, then {next}; `gpuicn list` shows them all.");
@@ -2056,7 +2012,7 @@ mod tests {
     }
 
     #[test]
-    fn new_sets_the_rust_version_and_names_the_init_that_finishes_it() -> Result<()> {
+    fn new_sets_the_rust_version_and_creates_nothing_on_a_typo() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let manifest = temp.path().join("Cargo.toml");
         fs::write(
@@ -2069,28 +2025,16 @@ mod tests {
             parsed["package"]["rust-version"].as_str(),
             Some(env!("CARGO_PKG_RUST_VERSION"))
         );
-        let theme = ThemeArgs {
-            choice: ThemeChoice {
-                base_color: Some("zinc".into()),
-                appearance: Some(AppearanceSetting::Dark),
-                radius: None,
-            },
-            theme: None,
-        };
-        assert_eq!(
-            init_command(None, Path::new("src/ui"), true, &theme, true),
-            "gpuicn init --crate --base-color zinc --appearance dark --all"
-        );
-        assert_eq!(
-            init_command(
-                Some("r"),
-                Path::new("src/widgets"),
-                false,
-                &ThemeArgs::default(),
-                false
-            ),
-            "gpuicn --registry r init --output src/widgets"
-        );
+        let app = temp.path().join("app");
+        for typo in [
+            ["--base-color", "zinq"],
+            ["--radius", "big"],
+            ["--output", "ui"],
+        ] {
+            let new = ["gpuicn", "new", app.to_str().context("path")?];
+            assert!(run(Cli::parse_from(new.into_iter().chain(typo))).is_err());
+            assert!(!app.exists(), "{typo:?}");
+        }
         Ok(())
     }
 

@@ -8,12 +8,7 @@ impl Showcase {
             .use_keyed_state("message-list.focus", cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        let state = window
-            .use_keyed_state("message-list.state", cx, |_, cx| {
-                cx.new(|cx| MessageListState::new(400, cx))
-            })
-            .read(cx)
-            .clone();
+        let state = window.use_keyed_state("message-list.state", cx, |_, cx| MessageListState::new(400, cx));
         if !state.read(cx).is_scrolled_up() && *unseen.read(cx) > 0 {
             unseen.update(cx, |unseen, _| *unseen = 0);
         }

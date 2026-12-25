@@ -67,43 +67,6 @@
   --accent-ink: #171717;
 }
 
-/* Accents of the theme menu; the same colors as site/src/site_theme.rs. */
-[data-accent="blue"] {
-  --accent: #2563eb;
-  --accent-ink: #ffffff;
-}
-[data-theme="dark"][data-accent="blue"] {
-  --accent: #3b82f6;
-}
-[data-accent="violet"] {
-  --accent: #7c3aed;
-  --accent-ink: #ffffff;
-}
-[data-theme="dark"][data-accent="violet"] {
-  --accent: #8b5cf6;
-}
-[data-accent="rose"] {
-  --accent: #e11d48;
-  --accent-ink: #ffffff;
-}
-[data-theme="dark"][data-accent="rose"] {
-  --accent: #f43f5e;
-}
-[data-accent="orange"] {
-  --accent: #ea580c;
-  --accent-ink: #ffffff;
-}
-[data-theme="dark"][data-accent="orange"] {
-  --accent: #f97316;
-}
-[data-accent="green"] {
-  --accent: #16a34a;
-  --accent-ink: #ffffff;
-}
-[data-theme="dark"][data-accent="green"] {
-  --accent: #22c55e;
-}
-
 *,
 *::before,
 *::after {
@@ -356,8 +319,7 @@ samp {
   justify-self: center;
   padding: 2.5rem 0 6rem;
 }
-.body > * + *,
-.section > * + * {
+.body > * + * {
   margin-top: 0.85rem;
 }
 @media (min-width: 64rem) {
@@ -389,6 +351,15 @@ samp {
   text-decoration: underline;
   text-underline-offset: 0.15em;
   text-decoration-color: var(--rule-2);
+}
+
+/* A titled part of a docs page; after .aside, whose margin it sets. */
+.section {
+  margin-top: 2.75rem;
+  scroll-margin-top: calc(var(--head) + 1rem);
+}
+.section > * + * {
+  margin-top: 0.85rem;
 }
 
 /* Figures -------------------------------------------------------------------- */
