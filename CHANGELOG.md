@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Tree: `set_children` and `set_expanded` change only their folder, and a run of changes rebuilds the visible rows once, when they are next read or drawn. Loading many folders one at a time no longer copies the whole tree for each one.
+
 ### Fixed
 
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
