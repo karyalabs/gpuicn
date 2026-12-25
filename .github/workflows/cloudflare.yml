@@ -85,9 +85,9 @@ jobs:
           toolchain: nightly-2026-11-28
           targets: wasm32-unknown-unknown
           components: rust-src
-      - id: cache
-        if: steps.reuse.outcome != 'success'
-        uses: ./.github/actions/wasm-cache
+      # From main, not from the checkout: tags up to v0.17.0 don't have it.
+      - if: steps.reuse.outcome != 'success'
+        uses: karyalabs/gpuicn/.github/actions/wasm-cache@main
       - uses: jetli/trunk-action@v0.5.0
         if: steps.reuse.outcome != 'success'
         with:
