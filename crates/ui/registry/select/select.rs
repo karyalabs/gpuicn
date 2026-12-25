@@ -61,7 +61,7 @@ pub enum Mode {
     Combobox,
     Autocomplete,
 }
-type VisibleCache = (Mode, SharedString, u64, Vec<usize>);
+type VisibleCache = (SharedString, Vec<usize>);
 
 /// Own the state and subscribe to `SelectEvent::Change` for committed values.
 pub struct SelectState {
@@ -73,7 +73,6 @@ pub struct SelectState {
     open: bool,
     highlighted: Option<usize>,
     scroll: UniformListScrollHandle,
-    items_version: u64,
     visible_cache: std::cell::RefCell<Option<VisibleCache>>,
     mode: Mode,
     presented: bool,
@@ -126,7 +125,6 @@ impl SelectState {
             open: false,
             highlighted: None,
             scroll: UniformListScrollHandle::new(),
-            items_version: 0,
             visible_cache: std::cell::RefCell::new(None),
             mode: Mode::Select,
             presented: false,
@@ -245,7 +243,6 @@ impl SelectState {
             .and_then(|index| self.items.get(index))
             .map(|item| item.value.clone());
         self.items = items.into_iter().collect();
-        self.items_version = self.items_version.wrapping_add(1);
         *self.visible_cache.borrow_mut() = None;
         let visible = self.visible(cx);
         self.highlighted = highlighted
@@ -329,10 +326,8 @@ impl SelectState {
         if raw_query.is_empty() {
             return (0..self.items.len()).collect();
         }
-        if let Some((mode, cached_query, version, indices)) = self.visible_cache.borrow().as_ref()
-            && *mode == self.mode
+        if let Some((cached_query, indices)) = self.visible_cache.borrow().as_ref()
             && *cached_query == raw_query
-            && *version == self.items_version
         {
             return indices.clone();
         }
@@ -360,8 +355,7 @@ impl SelectState {
                 found.then_some(i)
             })
             .collect();
-        *self.visible_cache.borrow_mut() =
-            Some((self.mode, raw_query, self.items_version, indices.clone()));
+        *self.visible_cache.borrow_mut() = Some((raw_query, indices.clone()));
         indices
     }
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -447,7 +441,6 @@ impl SelectState {
             if self.mode != Mode::Select && !self.input.read(cx).value().is_empty() {
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
-                self.open = true;
             }
             self.focus_handle(cx).focus(window, cx);
             cx.emit(SelectEvent::Change(Some(value)));
@@ -460,10 +453,6 @@ impl SelectState {
         cx.emit(SelectEvent::Change(self.value.clone()));
     }
     fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open {
-            self.set_open(true, window, cx);
-            return;
-        }
         if let Some(index) = self.highlighted {
             self.choose(index, window, cx);
         } else if self.mode == Mode::Autocomplete {
@@ -526,20 +515,20 @@ mod tests {
         }
     }
 
+    fn options<const N: usize>(
+        labels: [&'static str; N],
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<SelectState> {
+        let items = labels.map(|label| SelectItem::new(label.to_lowercase(), label));
+        cx.new(|cx| SelectState::new(items, window, cx))
+    }
+
     #[gpui_kit::test]
     fn pressing_the_trigger_again_closes_the_list(cx: &mut gpui_kit::TestAppContext) {
         cx.update(super::super::theme::init);
         let (view, cx) = cx.add_window_view(|window, cx| Field {
-            state: cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("pear", "Pear"),
-                        SelectItem::new("fig", "Fig"),
-                    ],
-                    window,
-                    cx,
-                )
-            }),
+            state: options(["Pear", "Fig"], window, cx),
         });
         let state = view.read_with(cx, |field, _| field.state.clone());
         cx.update(|window, cx| {
@@ -638,17 +627,7 @@ mod tests {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("apple", "Apple"),
-                        SelectItem::new("pear", "Pear"),
-                        SelectItem::new("plum", "Plum"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
+            let state = options(["Apple", "Pear", "Plum"], window, cx);
             state.update(cx, |state, cx| {
                 state.set_items([SelectItem::new("fig", "Fig")], cx);
                 state.choose(2, window, cx);
@@ -662,16 +641,7 @@ mod tests {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("ann", "Ann"),
-                        SelectItem::new("anna", "Anna"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
+            let state = options(["Ann", "Anna"], window, cx);
             state.update(cx, |state, cx| {
                 state.mode = Mode::Combobox;
                 state.editor_ready = true;
@@ -714,19 +684,9 @@ mod tests {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("apple", "Apple"),
-                        SelectItem::new("pear", "Pear"),
-                        SelectItem::new("plum", "Plum"),
-                    ],
-                    window,
-                    cx,
-                )
-                .multiple(true)
-            });
+            let state = options(["Apple", "Pear", "Plum"], window, cx);
             state.update(cx, |state, cx| {
+                state.multiple = true;
                 state.mode = Mode::Combobox;
                 state.editor_ready = true;
                 state.set_open(true, window, cx);
@@ -830,16 +790,7 @@ mod tests {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("apple", "Apple"),
-                        SelectItem::new("pear", "Pear"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
+            let state = options(["Apple", "Pear"], window, cx);
             state.update(cx, |state, cx| {
                 state.mode = Mode::Combobox;
                 state.editor_ready = true;
@@ -866,17 +817,7 @@ mod tests {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("cafe", "Café"),
-                        SelectItem::new("kelvin", "\u{212A}elvin"),
-                        SelectItem::new("general", "General"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
+            let state = options(["Café", "\u{212A}elvin", "General"], window, cx);
             state.update(cx, |state, cx| {
                 state.mode = Mode::Combobox;
                 state.editor_ready = true;
@@ -902,12 +843,6 @@ mod tests {
     fn large_select_virtualizes_and_navigates(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestQueryExt as _;
         cx.update(super::super::theme::init);
-        struct Host(Entity<SelectState>);
-        impl Render for Host {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div().w(gpui_kit::px(300.)).child(Select::new(&self.0))
-            }
-        }
         let (host, cx) = cx.add_window_view(|window, cx| {
             let state = cx.new(|cx| {
                 SelectState::new(
@@ -916,9 +851,9 @@ mod tests {
                     cx,
                 )
             });
-            Host(state)
+            Field { state }
         });
-        host.read_with(cx, |host, _| host.0.clone())
+        host.read_with(cx, |host, _| host.state.clone())
             .update(cx, |state, cx| {
                 state.highlighted = None;
                 state.open = true;
@@ -929,7 +864,7 @@ mod tests {
             assert_eq!(window.find_all_by_label("Option 0").len(), 1);
             assert_eq!(window.find_all_by_label("Option 4999").len(), 0);
         });
-        let state = host.read_with(cx, |host, _| host.0.clone());
+        let state = host.read_with(cx, |host, _| host.state.clone());
 
         // Opening with a value far down the list scrolls it into view.
         cx.update(|window, cx| {
@@ -1040,6 +975,13 @@ impl Render for SelectState {
         let state = cx.entity();
         let open_state = state.clone();
         let measured = state.clone();
+        let border = if self.invalid {
+            colors.destructive
+        } else if focused {
+            colors.ring
+        } else {
+            colors.input
+        };
         let trigger = if editing {
             let clear = Button::new((id.clone(), "clear"))
                 .focusable(false)
@@ -1072,18 +1014,7 @@ impl Render for SelectState {
                 .w_full()
                 .rounded(theme.radius.lg)
                 .border_1()
-                .border_color(if self.invalid {
-                    colors.destructive
-                } else {
-                    colors.input
-                })
-                .when(focused, |d| {
-                    d.border_color(if self.invalid {
-                        colors.destructive
-                    } else {
-                        colors.ring
-                    })
-                })
+                .border_color(border)
                 .bg(colors.background)
                 .pr(theme.space(1.))
                 .child(
@@ -1103,7 +1034,6 @@ impl Render for SelectState {
                             self.multiple
                                 .then(|| {
                                     self.chosen.iter().map(|item| {
-                                        let state = cx.entity();
                                         let value = item.value.clone();
                                         Tag::new(
                                             (
@@ -1113,9 +1043,9 @@ impl Render for SelectState {
                                             item.label.clone(),
                                         )
                                         .on_remove(
-                                            move |_, _, cx| {
-                                                state.update(cx, |this, cx| this.remove(&value, cx))
-                                            },
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.remove(&value, cx)
+                                            }),
                                         )
                                     })
                                 })
@@ -1147,18 +1077,7 @@ impl Render for SelectState {
                 .h(theme.space(8.))
                 .rounded(theme.radius.lg)
                 .border_1()
-                .border_color(if self.invalid {
-                    colors.destructive
-                } else {
-                    colors.input
-                })
-                .when(focused, |d| {
-                    d.border_color(if self.invalid {
-                        colors.destructive
-                    } else {
-                        colors.ring
-                    })
-                })
+                .border_color(border)
                 .px(theme.space(2.5))
                 .bg(colors.background)
                 .text_color(if has_value {
@@ -1230,57 +1149,52 @@ impl Render for SelectState {
             if visible_len > 0 {
                 let row_id = id.clone();
                 let row_theme = theme.clone();
-                let visible = std::rc::Rc::new(visible);
                 let rows = uniform_list(
                     (id.clone(), "rows"),
                     visible_len,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         range
-                            .filter_map(|row_ix| {
-                                let &i = visible.get(row_ix)?;
+                            .map(|row_ix| {
+                                let i = visible[row_ix];
                                 let item = &this.items[i];
                                 let chosen = this.is_chosen(&item.value);
-                                Some(
-                                    Button::new((row_id.clone(), item.value.clone()))
-                                        .role(Role::ListBoxOption)
-                                        .focusable(false)
-                                        .disabled(item.disabled)
-                                        .accessibility_label(item.label.clone())
-                                        .aria_selected(chosen)
-                                        .w_full()
-                                        .justify_start()
-                                        .h(row_h)
-                                        .px(row_theme.space(1.5))
-                                        .rounded(row_theme.radius.sm)
-                                        .when(Some(i) == this.highlighted, |b| {
-                                            b.bg(row_theme.colors.muted)
-                                        })
-                                        .when(item.disabled, |b| {
-                                            b.opacity(0.5).cursor_not_allowed()
-                                        })
-                                        .on_hover(cx.listener(move |this, hovered, _, cx| {
-                                            if *hovered
-                                                && !this.items[i].disabled
-                                                && this.highlighted != Some(i)
-                                            {
-                                                this.highlighted = Some(i);
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.choose(i, window, cx)
-                                        }))
-                                        .child(item.label.clone())
-                                        .when(this.multiple && chosen, |row| {
-                                            row.child(
-                                                div().flex_1().flex().justify_end().child(
-                                                    lucide(LucideIcon::Check)
-                                                        .size(row_theme.space(4.))
-                                                        .text_color(row_theme.colors.foreground),
-                                                ),
-                                            )
-                                        }),
-                                )
+                                Button::new((row_id.clone(), item.value.clone()))
+                                    .role(Role::ListBoxOption)
+                                    .focusable(false)
+                                    .disabled(item.disabled)
+                                    .accessibility_label(item.label.clone())
+                                    .aria_selected(chosen)
+                                    .w_full()
+                                    .justify_start()
+                                    .h(row_h)
+                                    .px(row_theme.space(1.5))
+                                    .rounded(row_theme.radius.sm)
+                                    .when(Some(i) == this.highlighted, |b| {
+                                        b.bg(row_theme.colors.muted)
+                                    })
+                                    .when(item.disabled, |b| b.opacity(0.5).cursor_not_allowed())
+                                    .on_hover(cx.listener(move |this, hovered, _, cx| {
+                                        if *hovered
+                                            && !this.items[i].disabled
+                                            && this.highlighted != Some(i)
+                                        {
+                                            this.highlighted = Some(i);
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.choose(i, window, cx)
+                                    }))
+                                    .child(item.label.clone())
+                                    .when(this.multiple && chosen, |row| {
+                                        row.child(
+                                            div().flex_1().flex().justify_end().child(
+                                                lucide(LucideIcon::Check)
+                                                    .size(row_theme.space(4.))
+                                                    .text_color(row_theme.colors.foreground),
+                                            ),
+                                        )
+                                    })
                             })
                             .collect::<Vec<_>>()
                     }),

@@ -1,4 +1,3 @@
 # rule file count. Counts may only go down; delete a line at zero.
 disabled-literal select/select.rs 2
 popover-surface select/select.rs 1
-manual-focus-style select/select.rs 2

@@ -1295,22 +1295,8 @@ mod tests {
         let general = cx.debug_bounds("row-general").expect("general is drawn");
         let design = cx.debug_bounds("row-design").expect("design is drawn");
         // Drag general below design, the lower half of the design row.
-        cx.simulate_mouse_down(
-            general.center(),
-            gpui_kit::MouseButton::Left,
-            Modifiers::none(),
-        );
-        cx.simulate_mouse_move(
-            general.center() + point(px(0.), px(10.)),
-            gpui_kit::MouseButton::Left,
-            Modifiers::none(),
-        );
         let below_design = point(design.center().x, design.bottom() - px(4.));
-        cx.simulate_mouse_move(below_design, gpui_kit::MouseButton::Left, Modifiers::none());
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.simulate_mouse_move(below_design, gpui_kit::MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_up(below_design, gpui_kit::MouseButton::Left, Modifiers::none());
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        drag(cx, general.center(), below_design);
         cx.update(|_, cx| {
             assert_eq!(
                 view.read(cx).groups,

@@ -612,52 +612,32 @@ impl ComposerState {
 
     /// Replaces the trigger and query with suggestion `index` and a space.
     pub fn accept(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(range) = self.custom.clone() {
-            let Some(suggestion) = self.suggestions.get(index).cloned() else {
-                return;
-            };
-            let text = format!("{} ", suggestion.value);
-            self.custom = None;
-            self.suggestions.clear();
-            self.input.update(cx, |input, cx| {
-                input.set_selected_range(range.clone(), cx);
-                input.replace(text, window, cx);
-            });
-            cx.emit(ComposerEvent::AcceptRange {
-                range,
-                value: suggestion.value,
-            });
-            cx.notify();
-            return;
-        }
-        let (Some(active), Some(suggestion)) =
-            (self.active.clone(), self.suggestions.get(index).cloned())
-        else {
+        let Some(suggestion) = self.suggestions.get(index).cloned() else {
             return;
         };
-        let end = active.start + active.trigger.len_utf8() + active.query.len();
-        let text = format!("{} ", suggestion.value);
-        self.input.update(cx, |input, cx| {
-            input.set_selected_range(active.start..end, cx);
-            input.replace(text, window, cx);
-        });
-        self.active = None;
+        let (range, trigger) = match (self.custom.take(), self.active.take()) {
+            (Some(range), _) => (range, None),
+            (None, Some(active)) => {
+                let end = active.start + active.trigger.len_utf8() + active.query.len();
+                (active.start..end, Some(active.trigger))
+            }
+            (None, None) => return,
+        };
+        let value = suggestion.value;
         self.suggestions.clear();
-        cx.emit(ComposerEvent::Accept {
-            trigger: active.trigger,
-            value: suggestion.value,
+        self.input.update(cx, |input, cx| {
+            input.set_selected_range(range.clone(), cx);
+            input.replace(format!("{value} "), window, cx);
+        });
+        cx.emit(match trigger {
+            Some(trigger) => ComposerEvent::Accept { trigger, value },
+            None => ComposerEvent::AcceptRange { range, value },
         });
         cx.notify();
     }
 
     fn close_autocomplete(&mut self, cx: &mut Context<Self>) {
-        if self.custom.take().is_some() {
-            self.suggestions.clear();
-            cx.emit(ComposerEvent::AutocompleteClosed);
-            cx.notify();
-            return;
-        }
-        if self.active.take().is_some() {
+        if self.custom.take().is_some() || self.active.take().is_some() {
             self.suggestions.clear();
             cx.emit(ComposerEvent::AutocompleteClosed);
             cx.notify();
@@ -898,9 +878,7 @@ impl Render for ComposerState {
                                 .children(suggestion.description.clone().map(|description| {
                                     div()
                                         .min_w_0()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
+                                        .truncate()
                                         .text_color(colors.muted_foreground)
                                         .child(description)
                                 }))
