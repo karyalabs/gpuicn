@@ -237,9 +237,13 @@ pub struct ComposerState {
     custom: Option<Range<usize>>,
     dismissed: Option<usize>,
     suggestions: Vec<ComposerSuggestion>,
+    /// The suggestions with a heading above them, in order.
+    headings: Vec<usize>,
     highlighted: usize,
     /// The suggestion list's scroll, so the highlighted entry stays in it.
     suggestion_scroll: ScrollHandle,
+    /// Whether the list still has to scroll to the highlighted entry.
+    reveal_highlighted: bool,
     submit_on_enter: bool,
     on_key: Option<KeyHandler>,
     on_paste: Option<PasteHandler>,
@@ -308,8 +312,10 @@ impl ComposerState {
             custom: None,
             dismissed: None,
             suggestions: Vec::new(),
+            headings: Vec::new(),
             highlighted: 0,
             suggestion_scroll: ScrollHandle::new(),
+            reveal_highlighted: false,
             submit_on_enter: true,
             on_key: None,
             on_paste: None,
@@ -539,17 +545,10 @@ impl ComposerState {
         cx: &mut Context<Self>,
     ) {
         self.suggestions = suggestions.into_iter().collect();
+        self.headings = headings(&self.suggestions);
         self.highlighted = 0;
-        self.reveal_highlighted();
+        self.reveal_highlighted = true;
         cx.notify();
-    }
-
-    /// Scrolls the suggestion list so the highlighted entry shows: the list
-    /// is shorter than a long one, and arrows walk past its edge.
-    fn reveal_highlighted(&self) {
-        if let Some(child) = list_child(&self.suggestions, self.highlighted) {
-            self.suggestion_scroll.scroll_to_item(child);
-        }
     }
 
     /// Opens the suggestion popup for a byte range the application chose,
@@ -574,12 +573,13 @@ impl ComposerState {
         self.active = None;
         self.custom = Some(range);
         self.suggestions = suggestions.into_iter().collect();
+        self.headings = headings(&self.suggestions);
         // Updating the list for the same range keeps the highlighted entry.
         self.highlighted = previous
             .filter(|_| same_range)
             .and_then(|value| self.suggestions.iter().position(|item| item.value == value))
             .unwrap_or(0);
-        self.reveal_highlighted();
+        self.reveal_highlighted = true;
         cx.notify();
     }
 
@@ -735,7 +735,7 @@ impl ComposerState {
                 }
                 _ => return false,
             }
-            self.reveal_highlighted();
+            self.reveal_highlighted = true;
             cx.notify();
             return true;
         }
@@ -796,10 +796,28 @@ impl Render for ComposerState {
                 })
                 .map(|(active, anchor)| {
                     let leading = self.leading.clone();
-                    let mut previous_section: Option<SharedString> = None;
+                    let layout = SuggestionLayout::new(&self.headings, &theme, window);
+                    let count = self.suggestions.len();
+                    if std::mem::take(&mut self.reveal_highlighted) {
+                        let mut offset = self.suggestion_scroll.offset();
+                        offset.y = -layout.reveal(-offset.y, self.highlighted, count);
+                        self.suggestion_scroll.set_offset(offset);
+                    }
+                    // Only the entries in view are built, with an empty box
+                    // above and below for the rest. A screen reader gets all.
+                    let built = if window.is_a11y_active() {
+                        0..count
+                    } else {
+                        layout.in_view(-self.suggestion_scroll.offset().y, count)
+                    };
+                    let spacer = |height| div().h(height).into_any_element();
                     let mut rows: Vec<AnyElement> = Vec::new();
-                    for (index, suggestion) in self.suggestions.clone().into_iter().enumerate() {
-                        if suggestion.section.is_some() && suggestion.section != previous_section {
+                    if built.start > 0 {
+                        rows.push(spacer(layout.top(built.start)));
+                    }
+                    for index in built.clone() {
+                        let suggestion = &self.suggestions[index];
+                        if self.headings.binary_search(&index).is_ok() {
                             rows.push(
                                 div()
                                     .flex_row_in(dir)
@@ -826,12 +844,11 @@ impl Render for ComposerState {
                                     .into_any_element(),
                             );
                         }
-                        previous_section = suggestion.section.clone();
                         rows.push({
                             let selected = index == self.highlighted;
                             let leading = leading
                                 .as_ref()
-                                .and_then(|slot| slot(&suggestion, window, cx));
+                                .and_then(|slot| slot(suggestion, window, cx));
                             div()
                                 .id((
                                     id.clone(),
@@ -890,6 +907,9 @@ impl Render for ComposerState {
                                 .into_any_element()
                         });
                     }
+                    if built.end < count {
+                        rows.push(spacer(layout.top(count) - layout.top(built.end)));
+                    }
                     let list_label = locale::text(
                         cx,
                         match active {
@@ -942,22 +962,95 @@ impl Render for ComposerState {
     }
 }
 
-/// The child of the suggestion list to scroll into view for entry
-/// `index`: the list holds the entries and a heading above each run of
-/// one section, and a run's first entry brings its heading with it.
-fn list_child(suggestions: &[ComposerSuggestion], index: usize) -> Option<usize> {
-    suggestions.get(index)?;
-    let mut headings = 0;
-    let mut previous: Option<&SharedString> = None;
-    let mut starts_run = false;
-    for suggestion in &suggestions[..=index] {
-        starts_run = suggestion.section.is_some() && suggestion.section.as_ref() != previous;
-        if starts_run {
-            headings += 1;
+/// The entries with a heading above them: the first of each run that shares
+/// a section.
+fn headings(suggestions: &[ComposerSuggestion]) -> Vec<usize> {
+    let mut headings = Vec::new();
+    let mut previous = None;
+    for (index, suggestion) in suggestions.iter().enumerate() {
+        let section = suggestion.section.as_ref();
+        if section.is_some() && section != previous {
+            headings.push(index);
         }
-        previous = suggestion.section.as_ref();
+        previous = section;
     }
-    Some(index + headings - usize::from(starts_run))
+    headings
+}
+
+/// Where each entry of the suggestion list lies, without laying it out: every
+/// entry and every heading has a fixed height.
+struct SuggestionLayout<'a> {
+    headings: &'a [usize],
+    row: Pixels,
+    heading: Pixels,
+    /// The space above every heading but one that starts the list.
+    gap: Pixels,
+    /// The list's border and padding.
+    inset: Pixels,
+    max_height: Pixels,
+}
+
+impl<'a> SuggestionLayout<'a> {
+    fn new(headings: &'a [usize], theme: &UiTheme, window: &Window) -> Self {
+        // GPUI rounds each length to device pixels before it lays out.
+        let space = |units| window.pixel_snap(theme.space(units));
+        Self {
+            headings,
+            row: space(8.),
+            heading: space(7.),
+            gap: space(1.),
+            inset: window.pixel_snap(px(1.)) + space(1.),
+            max_height: space(SUGGESTIONS_HEIGHT),
+        }
+    }
+
+    /// The top of entry `index`, or of its heading if it has one. The number
+    /// of entries gives the height of them all.
+    fn top(&self, index: usize) -> Pixels {
+        let headings = self.headings.partition_point(|&heading| heading < index);
+        let leading = usize::from(headings > 0 && self.headings[0] == 0);
+        self.row * index as f32
+            + self.heading * headings as f32
+            + self.gap * (headings - leading) as f32
+    }
+
+    /// The smallest scroll from `scroll` that shows entry `index` and its
+    /// heading.
+    fn reveal(&self, scroll: Pixels, index: usize, count: usize) -> Pixels {
+        let mut top = self.top(index);
+        if index > 0 && self.headings.binary_search(&index).is_ok() {
+            top += self.gap;
+        }
+        let end = self.top(count) + self.inset * 2. - self.max_height;
+        scroll
+            .min(self.inset + top)
+            .max(self.inset + self.top(index + 1) - self.max_height)
+            .min(end)
+            .max(px(0.))
+    }
+
+    /// The entries in view at `scroll`, and one more on each side.
+    fn in_view(&self, scroll: Pixels, count: usize) -> Range<usize> {
+        // The list may have become shorter since it was scrolled.
+        let scroll = scroll.min(self.top(count) - self.max_height).max(px(0.));
+        let first = self.first_below(scroll - self.row, count);
+        let last = self.first_below(scroll + self.max_height + self.row, count);
+        first..(last + 1).min(count)
+    }
+
+    /// The first of `count` entries that ends below `y`.
+    fn first_below(&self, y: Pixels, count: usize) -> usize {
+        let (mut low, mut high) = (0, count);
+        while low < high {
+            let middle = low.midpoint(high);
+            if self.top(middle + 1) <= y {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    }
 }
 
 /// The suggestion list's tallest, in spacing units: six 32px entries and
@@ -1068,32 +1161,27 @@ impl RenderOnce for Composer {
 
 #[cfg(test)]
 mod tests {
-    use super::{ComposerSuggestion, active_trigger, active_trigger_with, list_child, rows_within};
+    use super::{ComposerSuggestion, active_trigger, active_trigger_with, headings, rows_within};
     use gpui_kit::px;
 
     #[test]
-    fn the_list_scrolls_to_the_highlighted_entry_with_its_heading() {
-        let entry = |value: &str, section: Option<&str>| {
-            let entry = ComposerSuggestion::new(value.to_string(), value.to_string());
+    fn each_run_of_a_section_has_one_heading() {
+        let entry = |section: Option<&str>| {
+            let entry = ComposerSuggestion::new("@ada", "Ada");
             match section {
                 Some(section) => entry.section(section.to_string()),
                 None => entry,
             }
         };
-        // Heading, ada, bea, heading, @here, @all.
         let list = [
-            entry("@ada", Some("People")),
-            entry("@bea", Some("People")),
-            entry("@here", Some("Special")),
-            entry("@all", Some("Special")),
+            entry(Some("People")),
+            entry(Some("People")),
+            entry(Some("Special")),
+            entry(None),
+            entry(Some("Special")),
         ];
-        assert_eq!(list_child(&list, 0), Some(0), "the first heading shows too");
-        assert_eq!(list_child(&list, 1), Some(2));
-        assert_eq!(list_child(&list, 2), Some(3), "its run's heading first");
-        assert_eq!(list_child(&list, 3), Some(5));
-        assert_eq!(list_child(&list, 4), None);
-        let plain = [entry(":a:", None), entry(":b:", None)];
-        assert_eq!(list_child(&plain, 1), Some(1), "no headings, no offset");
+        assert_eq!(headings(&list), [0, 2, 4]);
+        assert!(headings(&[entry(None), entry(None)]).is_empty());
     }
 
     #[test]
