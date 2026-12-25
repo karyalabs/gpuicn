@@ -14,6 +14,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Spinner, Skeleton and indeterminate Progress ask for no redraws while they are scrolled out of view. A spinner in view turns without the view around it drawing again, where it asked for a redraw twelve times a second.
 - Composer: the suggestion list builds only the entries in view, so typing and the arrow keys stay quick with thousands of suggestions. With a screen reader on, every entry is still built.
 - Menu: opening a menu, and scrolling it with the wheel or a key, each draw it once, where they drew it two or three times. The highlight, the fades and an open submenu follow a scroll in the same frame.
+- Tree: `set_children` and `set_expanded` change only their folder, and a run of changes rebuilds the visible rows once, when they are next read or drawn. Loading many folders one at a time no longer copies the whole tree for each one.
 
 ### Fixed
 

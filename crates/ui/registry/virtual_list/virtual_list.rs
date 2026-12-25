@@ -441,6 +441,17 @@ impl VirtualListState {
     pub fn is_selected(&self, id: &ElementId) -> bool {
         self.data.borrow().selected.contains(id)
     }
+    /// Whether this row is selected, focused, the range anchor or the first in
+    /// view, so that replacing the items without it moves one of those.
+    #[doc(hidden)]
+    pub fn holds(&self, id: &ElementId) -> bool {
+        let top = self.scroll_top().item_ix;
+        let data = self.data.borrow();
+        data.selected.contains(id)
+            || data.focused.as_ref() == Some(id)
+            || data.anchor.as_ref() == Some(id)
+            || data.items.get(top).is_some_and(|item| item.id == *id)
+    }
     /// Current selection count without allocating a snapshot.
     pub fn selected_count(&self) -> usize {
         self.data.borrow().selected.len()

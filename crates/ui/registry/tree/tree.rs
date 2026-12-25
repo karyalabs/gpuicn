@@ -184,6 +184,8 @@ pub enum TreeEvent {
 struct NodeInfo {
     parent: Option<SharedString>,
     depth: usize,
+    /// Position among its siblings.
+    index: usize,
 }
 
 #[derive(Clone)]
@@ -204,8 +206,43 @@ struct Data {
     positions: HashMap<ElementId, usize>,
     /// The label of a loading row, in the app's language once drawn.
     loading: SharedString,
+    /// Whether `visible`, `positions` and the list are behind `nodes`.
+    stale: bool,
     typeahead: String,
     typed_at: Option<web_time::Instant>,
+}
+
+impl Data {
+    /// Brings the visible rows and the list up to date.
+    fn sync(&mut self, list: &VirtualListState) {
+        if std::mem::take(&mut self.stale) {
+            let items = flatten(self);
+            list.replace_items(items).expect("tree IDs are unique");
+        }
+    }
+
+    fn expand(&mut self, id: SharedString) {
+        if self.expanded.insert(id.clone()) {
+            self.collapse_unloaded(&id);
+            self.stale = true;
+        }
+    }
+
+    /// Collapses the unloaded folders with a visible row, from this node down.
+    /// Only expanding an unloaded folder asks for its children, so it is shown
+    /// collapsed.
+    fn collapse_unloaded(&mut self, id: &SharedString) {
+        let mut parent = self.info.get(id).and_then(|info| info.parent.as_ref());
+        while let Some(id) = parent {
+            if !self.expanded.contains(id) {
+                return;
+            }
+            parent = self.info.get(id).and_then(|info| info.parent.as_ref());
+        }
+        if let Some(node) = node_mut(&mut self.nodes, &self.info, id) {
+            collapse_unloaded(node, &mut self.expanded);
+        }
+    }
 }
 
 /// Caller-owned retained tree state. Clones refer to the same state.
@@ -256,9 +293,13 @@ impl TreeState {
             visible: Vec::new(),
             positions: HashMap::new(),
             loading: "Loading…".into(),
+            stale: false,
             typeahead: String::new(),
             typed_at: None,
         };
+        for node in &data.nodes {
+            collapse_unloaded(node, &mut data.expanded);
+        }
         let items = flatten(&mut data);
         let list = VirtualListState::new(items).expect("tree IDs are unique");
         Ok(Self {
@@ -271,36 +312,69 @@ impl TreeState {
     /// survive for IDs that still exist; an unloaded folder collapses.
     pub fn replace_nodes(&self, nodes: Vec<TreeNode>) -> Result<(), DuplicateTreeNodeId> {
         let info = index(&nodes)?;
-        {
-            let mut data = self.data.borrow_mut();
-            data.expanded.retain(|id| info.contains_key(id));
-            data.nodes = nodes;
-            data.info = info;
+        let mut data = self.data.borrow_mut();
+        let data = &mut *data;
+        data.sync(&self.list);
+        data.expanded.retain(|id| info.contains_key(id));
+        for node in &nodes {
+            collapse_unloaded(node, &mut data.expanded);
         }
-        self.sync();
+        data.nodes = nodes;
+        data.info = info;
+        data.stale = true;
+        data.sync(&self.list);
         Ok(())
     }
 
     /// Sets a folder's children, for example after [`TreeEvent::LoadChildren`].
     /// Returns `false` when `id` is unknown or a new child ID already exists.
     pub fn set_children(&self, id: &SharedString, children: TreeChildren) -> bool {
-        let mut nodes = self.data.borrow().nodes.clone();
-        let Some(node) = find_mut(&mut nodes, id) else {
+        let mut data = self.data.borrow_mut();
+        let data = &mut *data;
+        let Some(depth) = data.info.get(id).map(|info| info.depth + 1) else {
             return false;
         };
-        node.children = children;
-        self.replace_nodes(nodes).is_ok()
+        let mut added = HashMap::new();
+        if let TreeChildren::Loaded(children) = &children
+            && index_into(children, Some(id), depth, &mut added).is_err()
+        {
+            return false;
+        }
+        let mut removed = HashMap::new();
+        if let Some(node) = node_mut(&mut data.nodes, &data.info, id)
+            && let TreeChildren::Loaded(old) = &node.children
+        {
+            index_into(old, Some(id), depth, &mut removed).expect("tree IDs are unique");
+        }
+        if added
+            .keys()
+            .any(|id| data.info.contains_key(id) && !removed.contains_key(id))
+        {
+            return false;
+        }
+        self.change_children(data, id, |data| {
+            if let Some(node) = node_mut(&mut data.nodes, &data.info, id) {
+                node.children = children;
+            }
+            for id in removed.keys().filter(|id| !added.contains_key(*id)) {
+                data.info.remove(id);
+                data.expanded.remove(id);
+            }
+            data.info.extend(added);
+            data.collapse_unloaded(id);
+        });
+        true
     }
 
     /// Selection can hold one row (default) or several.
     pub fn set_selection_mode(&self, mode: ListSelectionMode) {
-        self.list.set_selection_mode(mode);
+        self.list().set_selection_mode(mode);
     }
 
     /// Selected node IDs in visible order. Collapsed descendants drop out of
     /// selection when their folder collapses.
     pub fn selected(&self) -> Vec<SharedString> {
-        self.list
+        self.list()
             .selected()
             .iter()
             .filter(|id| !is_placeholder(id))
@@ -311,18 +385,18 @@ impl TreeState {
     /// Whether the node with this ID is selected. O(1); use it instead of
     /// searching [`Self::selected`] to test one node.
     pub fn is_selected(&self, id: &SharedString) -> bool {
-        self.list.is_selected(&list_id(id))
+        self.list().is_selected(&list_id(id))
     }
 
     /// Replaces selection; unknown, hidden or disabled IDs are ignored.
     pub fn set_selected(&self, ids: impl IntoIterator<Item = SharedString>) {
-        self.list
+        self.list()
             .set_selected(ids.into_iter().map(|id| list_id(&id)));
     }
 
     /// The active row's node ID.
     pub fn focused(&self) -> Option<SharedString> {
-        self.list.focused().as_ref().and_then(node_id)
+        self.list().focused().as_ref().and_then(node_id)
     }
 
     /// Whether a folder is expanded.
@@ -334,66 +408,49 @@ impl TreeState {
     /// the expansion change and, for an unloaded folder, a load request.
     pub fn set_expanded(&self, id: &SharedString, expanded: bool) -> Vec<TreeEvent> {
         let mut events = Vec::new();
-        {
-            let mut data = self.data.borrow_mut();
-            let Some(node) = find(&data.nodes, id) else {
-                return events;
-            };
-            if !node.is_folder() || data.expanded.contains(id) == expanded {
-                return events;
-            }
-            let unloaded = node.children == TreeChildren::Unloaded;
-            if expanded {
-                data.expanded.insert(id.clone());
-            } else {
-                data.expanded.remove(id);
-            }
-            events.push(TreeEvent::ExpansionChanged {
-                id: id.clone(),
-                expanded,
-            });
-            if expanded && unloaded {
+        let mut data = self.data.borrow_mut();
+        let data = &mut *data;
+        let Some(node) = node_mut(&mut data.nodes, &data.info, id) else {
+            return events;
+        };
+        if !node.is_folder() || data.expanded.contains(id) == expanded {
+            return events;
+        }
+        events.push(TreeEvent::ExpansionChanged {
+            id: id.clone(),
+            expanded,
+        });
+        if expanded {
+            if node.children == TreeChildren::Unloaded {
+                // Show the loading row until the caller supplies children.
+                node.children = TreeChildren::Loading;
                 events.push(TreeEvent::LoadChildren(id.clone()));
             }
+            data.expand(id.clone());
+        } else {
+            self.change_children(data, id, |data| {
+                data.expanded.remove(id);
+            });
         }
-        if expanded && events.len() == 2 {
-            // Show the loading row until the caller supplies children.
-            let mut nodes = self.data.borrow().nodes.clone();
-            if let Some(node) = find_mut(&mut nodes, id) {
-                node.children = TreeChildren::Loading;
-            }
-            self.data.borrow_mut().nodes = nodes;
-        }
-        self.sync();
         events
     }
 
-    /// Expands many loaded folders with one rebuild, such as every new
-    /// folder after [`Self::replace_nodes`]; calling [`Self::set_expanded`]
-    /// for each costs a rebuild apiece. IDs that aren't loaded folders are
-    /// skipped (expand an unloaded one with `set_expanded`, which asks for
+    /// Expands many loaded folders, such as every new folder after
+    /// [`Self::replace_nodes`]. IDs that aren't loaded folders are skipped
+    /// (expand an unloaded one with [`Self::set_expanded`], which asks for
     /// its children). No events are returned: the caller made the change.
     pub fn expand_folders(&self, ids: impl IntoIterator<Item = SharedString>) {
-        fn loaded(nodes: &[TreeNode], out: &mut HashSet<SharedString>) {
-            for node in nodes {
-                if let TreeChildren::Loaded(children) = &node.children {
-                    out.insert(node.id.clone());
-                    loaded(children, out);
-                }
+        // Collected first: the caller's iterator may read this state.
+        let ids: Vec<_> = ids.into_iter().collect();
+        let mut data = self.data.borrow_mut();
+        let data = &mut *data;
+        for id in ids {
+            if let Some(node) = node_mut(&mut data.nodes, &data.info, &id)
+                && matches!(node.children, TreeChildren::Loaded(_))
+            {
+                data.expand(id);
             }
         }
-        {
-            let mut data = self.data.borrow_mut();
-            let mut folders = HashSet::new();
-            loaded(&data.nodes, &mut folders);
-            let before = data.expanded.len();
-            data.expanded
-                .extend(ids.into_iter().filter(|id| folders.contains(id)));
-            if data.expanded.len() == before {
-                return;
-            }
-        }
-        self.sync();
     }
 
     /// Expands every ancestor of `id` and scrolls it into view. Returns
@@ -414,15 +471,17 @@ impl TreeState {
         };
         {
             let mut data = self.data.borrow_mut();
-            data.expanded.extend(ancestors);
+            for id in ancestors {
+                data.expand(id);
+            }
+            data.stale = true;
         }
-        self.sync();
-        self.list.reveal(&list_id(id))
+        self.list().reveal(&list_id(id))
     }
 
     /// The number of rows currently visible (expanded part of the tree).
     pub fn visible_len(&self) -> usize {
-        self.list.len()
+        self.list().len()
     }
 
     /// Rows painted in the last frame; for performance checks.
@@ -435,9 +494,27 @@ impl TreeState {
         self.data.borrow().info.get(id).map(|info| info.depth)
     }
 
-    fn sync(&self) {
-        let items = flatten(&mut self.data.borrow_mut());
-        self.list.replace_items(items).expect("tree IDs are unique");
+    /// The list with up-to-date rows. Changes only mark the rows stale and
+    /// reading rebuilds them, so a run of changes costs one rebuild.
+    fn list(&self) -> &VirtualListState {
+        self.data.borrow_mut().sync(&self.list);
+        &self.list
+    }
+
+    /// Makes a change that may take away rows below a folder. When the list
+    /// holds one of them it sees this change on its own, because where
+    /// selection, focus and scroll go next depends on the rows around it.
+    fn change_children(&self, data: &mut Data, id: &SharedString, change: impl FnOnce(&mut Data)) {
+        let held = node_mut(&mut data.nodes, &data.info, id)
+            .is_some_and(|node| holds_below(&self.list, node));
+        if held {
+            data.sync(&self.list);
+        }
+        change(data);
+        data.stale = true;
+        if held {
+            data.sync(&self.list);
+        }
     }
 
     fn row(&self, row: &ListRow) -> Option<TreeRow> {
@@ -466,7 +543,7 @@ impl TreeState {
     }
 
     fn select_row(&self, id: &SharedString) -> bool {
-        self.list
+        self.list()
             .select(&list_id(id), ListSelectionGesture::Replace)
     }
 
@@ -477,6 +554,8 @@ impl TreeState {
         modifiers: gpui_kit::Modifiers,
         typed: Option<&str>,
     ) -> Vec<TreeEvent> {
+        // Also for the keys the list handles next.
+        self.list();
         if modifiers.platform || modifiers.control || modifiers.alt {
             return Vec::new();
         }
@@ -570,62 +649,80 @@ fn is_placeholder(id: &ElementId) -> bool {
     matches!(id, ElementId::Name(name) if name.ends_with(PLACEHOLDER_SUFFIX))
 }
 
-fn index(nodes: &[TreeNode]) -> Result<HashMap<SharedString, NodeInfo>, DuplicateTreeNodeId> {
-    fn walk(
-        nodes: &[TreeNode],
-        parent: Option<&SharedString>,
-        depth: usize,
-        info: &mut HashMap<SharedString, NodeInfo>,
-    ) -> Result<(), DuplicateTreeNodeId> {
-        for node in nodes {
-            if info
-                .insert(
-                    node.id.clone(),
-                    NodeInfo {
-                        parent: parent.cloned(),
-                        depth,
-                    },
-                )
-                .is_some()
-                || node.id.ends_with(PLACEHOLDER_SUFFIX)
-            {
-                return Err(DuplicateTreeNodeId(node.id.clone()));
-            }
-            if let TreeChildren::Loaded(children) = &node.children {
-                walk(children, Some(&node.id), depth + 1, info)?;
-            }
-        }
-        Ok(())
+/// Whether the list holds a row below this folder.
+fn holds_below(list: &VirtualListState, node: &TreeNode) -> bool {
+    match &node.children {
+        TreeChildren::Leaf => false,
+        TreeChildren::Loaded(children) => children
+            .iter()
+            .any(|child| list.holds(&list_id(&child.id)) || holds_below(list, child)),
+        _ => list.holds(&placeholder_id(&node.id)),
     }
+}
+
+fn index(nodes: &[TreeNode]) -> Result<HashMap<SharedString, NodeInfo>, DuplicateTreeNodeId> {
     let mut info = HashMap::new();
-    walk(nodes, None, 0, &mut info)?;
+    index_into(nodes, None, 0, &mut info)?;
     Ok(info)
 }
 
-fn find<'a>(nodes: &'a [TreeNode], id: &SharedString) -> Option<&'a TreeNode> {
-    nodes.iter().find_map(|node| {
-        if &node.id == id {
-            return Some(node);
-        }
-        match &node.children {
-            TreeChildren::Loaded(children) => find(children, id),
-            _ => None,
-        }
-    })
-}
-
-fn find_mut<'a>(nodes: &'a mut [TreeNode], id: &SharedString) -> Option<&'a mut TreeNode> {
-    for node in nodes {
-        if &node.id == id {
-            return Some(node);
-        }
-        if let TreeChildren::Loaded(children) = &mut node.children
-            && let Some(found) = find_mut(children, id)
+fn index_into(
+    nodes: &[TreeNode],
+    parent: Option<&SharedString>,
+    depth: usize,
+    info: &mut HashMap<SharedString, NodeInfo>,
+) -> Result<(), DuplicateTreeNodeId> {
+    for (index, node) in nodes.iter().enumerate() {
+        if info
+            .insert(
+                node.id.clone(),
+                NodeInfo {
+                    parent: parent.cloned(),
+                    depth,
+                    index,
+                },
+            )
+            .is_some()
+            || node.id.ends_with(PLACEHOLDER_SUFFIX)
         {
-            return Some(found);
+            return Err(DuplicateTreeNodeId(node.id.clone()));
+        }
+        if let TreeChildren::Loaded(children) = &node.children {
+            index_into(children, Some(&node.id), depth + 1, info)?;
         }
     }
-    None
+    Ok(())
+}
+
+/// Finds a node by its indexed position, going down from its top ancestor.
+fn node_mut<'a>(
+    nodes: &'a mut [TreeNode],
+    info: &HashMap<SharedString, NodeInfo>,
+    id: &SharedString,
+) -> Option<&'a mut TreeNode> {
+    let NodeInfo { parent, index, .. } = info.get(id)?;
+    let siblings = match parent {
+        None => nodes,
+        Some(parent) => match &mut node_mut(nodes, info, parent)?.children {
+            TreeChildren::Loaded(children) => children.as_mut_slice(),
+            _ => return None,
+        },
+    };
+    siblings.get_mut(*index)
+}
+
+fn collapse_unloaded(node: &TreeNode, expanded: &mut HashSet<SharedString>) {
+    match &node.children {
+        TreeChildren::Unloaded => {
+            expanded.remove(&node.id);
+        }
+        TreeChildren::Loaded(children) if expanded.contains(&node.id) => {
+            for child in children {
+                collapse_unloaded(child, expanded);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Rebuilds the visible rows and returns them as list items.
@@ -633,16 +730,11 @@ fn flatten(data: &mut Data) -> Vec<ListItem> {
     fn walk(
         nodes: &[TreeNode],
         depth: usize,
-        expanded: &mut HashSet<SharedString>,
+        expanded: &HashSet<SharedString>,
         loading: &SharedString,
         out: &mut Vec<Visible>,
     ) {
         for node in nodes {
-            // Only expanding an unloaded folder asks for its children, so it
-            // starts collapsed.
-            if matches!(node.children, TreeChildren::Unloaded) {
-                expanded.remove(&node.id);
-            }
             let open = expanded.contains(&node.id);
             out.push(Visible {
                 id: node.id.clone(),
@@ -679,13 +771,7 @@ fn flatten(data: &mut Data) -> Vec<ListItem> {
         }
     }
     let mut visible = Vec::new();
-    walk(
-        &data.nodes,
-        0,
-        &mut data.expanded,
-        &data.loading,
-        &mut visible,
-    );
+    walk(&data.nodes, 0, &data.expanded, &data.loading, &mut visible);
     data.positions = visible
         .iter()
         .enumerate()
@@ -801,8 +887,9 @@ impl RenderOnce for Tree {
         let state = self.state.clone();
         let loading = SharedString::from(format!("{}…", locale::text(cx, UiText::Loading)));
         if state.data.borrow().loading != loading {
-            state.data.borrow_mut().loading = loading;
-            state.sync();
+            let mut data = state.data.borrow_mut();
+            data.loading = loading;
+            data.stale = true;
         }
         let render_row = self.render_row.clone();
         let on_event = self.on_event.clone();
@@ -812,7 +899,7 @@ impl RenderOnce for Tree {
         let mut list = VirtualList::new(
             self.id.clone(),
             self.label,
-            state.list.clone(),
+            state.list().clone(),
             move |row, window, cx| {
                 let Some(tree_row) = row_state.row(row) else {
                     return div().into_any_element();
@@ -903,12 +990,17 @@ impl RenderOnce for Tree {
             emit(list_events.as_ref(), &events, window, cx);
         });
 
+        let mouse_state = state.clone();
         let key_state = state;
         let key_events = on_event;
         let mut root = div()
             .size_full()
             .min_w_0()
             .min_h_0()
+            // Rows may have changed since the last frame.
+            .capture_any_mouse_down(move |_, _, _| {
+                mouse_state.list();
+            })
             .capture_key_down(move |event, window, cx| {
                 let keystroke = &event.keystroke;
                 let typed = keystroke
@@ -956,6 +1048,7 @@ mod tests {
     }
 
     fn labels(state: &TreeState) -> Vec<String> {
+        state.list();
         state
             .data
             .borrow()
@@ -1037,10 +1130,185 @@ mod tests {
     }
 
     #[test]
+    fn rejected_children_change_nothing() {
+        let state = TreeState::new(sample(), ["src".into(), "src/ui".into()]).unwrap();
+        state.set_selected(["src/ui/tree.rs".into()]);
+        let before = labels(&state);
+        let leaf = |id: &str| TreeNode::leaf(id.to_owned(), "new");
+        for children in [
+            vec![leaf("new"), leaf("new")],
+            vec![TreeNode::folder("new", "new", [leaf("README.md")])],
+            vec![leaf("src/ui")],
+            vec![leaf("src")],
+            vec![leaf("new\u{0}placeholder")],
+        ] {
+            assert!(!state.set_children(&"src/ui".into(), TreeChildren::Loaded(children)));
+            assert_eq!(state.depth(&"new".into()), None);
+            assert_eq!(state.depth(&"src/ui/tree.rs".into()), Some(2));
+            assert_eq!(state.selected(), [SharedString::from("src/ui/tree.rs")]);
+            assert_eq!(labels(&state), before);
+        }
+        assert!(!state.set_children(&"missing".into(), TreeChildren::Leaf));
+
+        // An ID below the folder may move within its new children.
+        let moved = TreeNode::folder("src/new", "new", [leaf("src/ui"), leaf("src/main.rs")]);
+        assert!(state.set_children(&"src".into(), TreeChildren::Loaded(vec![moved])));
+        assert_eq!(state.depth(&"src/ui".into()), Some(2));
+        assert_eq!(state.depth(&"src/ui/tree.rs".into()), None);
+        assert_eq!(state.depth(&"src/lib.rs".into()), None);
+        assert!(state.is_expanded(&"src/ui".into()), "the ID survived");
+        assert!(state.selected().is_empty());
+    }
+
+    #[test]
+    fn loading_many_folders_rebuilds_the_rows_once() {
+        let folder = |i: usize| SharedString::from(format!("d{i}"));
+        let state = TreeState::new(
+            (0..50).map(|i| TreeNode::lazy(folder(i), "dir")).collect(),
+            [],
+        )
+        .unwrap();
+        state.set_selected([folder(7)]);
+        for i in 0..50 {
+            assert_eq!(state.set_expanded(&folder(i), true).len(), 2);
+            let file = TreeNode::leaf(format!("f{i}"), "file");
+            assert!(state.set_children(&folder(i), TreeChildren::Loaded(vec![file])));
+        }
+        assert_eq!(state.data.borrow().visible.len(), 50, "not rebuilt yet");
+        assert_eq!(state.visible_len(), 100);
+        assert_eq!(state.selected(), [folder(7)]);
+    }
+
+    /// Rows are rebuilt when read. Reading only now and then must end in the
+    /// same rows, selection, focus and scroll position as reading after every
+    /// change, and in the rows of a tree built from scratch.
+    #[test]
+    fn a_run_of_changes_matches_reading_after_each_one() {
+        struct Random(u64);
+        impl Random {
+            fn below(&mut self, limit: u64) -> u64 {
+                self.0 = self
+                    .0
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (self.0 >> 33) % limit
+            }
+            fn id(&mut self) -> SharedString {
+                format!("n{}", self.below(24)).into()
+            }
+            fn children(&mut self, depth: u64) -> TreeChildren {
+                match self.below(8) {
+                    0 => TreeChildren::Leaf,
+                    1 => TreeChildren::Unloaded,
+                    2 => TreeChildren::Loading,
+                    3 => TreeChildren::Failed("offline".into()),
+                    _ => TreeChildren::Loaded(self.nodes(depth)),
+                }
+            }
+            fn nodes(&mut self, depth: u64) -> Vec<TreeNode> {
+                (0..self.below(4))
+                    .map(|_| TreeNode {
+                        id: self.id(),
+                        label: "node".into(),
+                        disabled: self.below(6) == 0,
+                        children: if depth == 0 {
+                            TreeChildren::Leaf
+                        } else {
+                            self.children(depth - 1)
+                        },
+                    })
+                    .collect()
+            }
+        }
+        fn rows(state: &TreeState) -> Vec<String> {
+            let list = state.list().clone();
+            let data = state.data.borrow();
+            let row = |row: &Visible| {
+                let id = row_list_id(row);
+                format!(
+                    "{id:?} {} {:?} {} held {}",
+                    row.depth,
+                    row.kind,
+                    row.disabled,
+                    list.holds(&id)
+                )
+            };
+            data.visible.iter().map(row).collect()
+        }
+        for seed in 0..300 {
+            let mut random = Random(seed);
+            let roots = || (0..6).map(|i| TreeNode::lazy(format!("n{i}"), "root"));
+            let [lazy, eager] = [(); 2].map(|_| {
+                let state = TreeState::new(roots().collect(), []).unwrap();
+                state.set_selection_mode(ListSelectionMode::Multiple);
+                state
+            });
+            for _ in 0..60 {
+                let id = random.id();
+                match random.below(16) {
+                    0 => assert_eq!(lazy.reveal(&id), eager.reveal(&id)),
+                    1 => {
+                        let ids = [id, random.id(), random.id()];
+                        lazy.set_selected(ids.clone());
+                        eager.set_selected(ids);
+                    }
+                    2 => assert_eq!(lazy.select_row(&id), eager.select_row(&id)),
+                    3 => {
+                        let nodes = random.nodes(2);
+                        assert_eq!(
+                            lazy.replace_nodes(nodes.clone()),
+                            eager.replace_nodes(nodes)
+                        );
+                    }
+                    4 => {
+                        let ids = [id, random.id()];
+                        lazy.expand_folders(ids.clone());
+                        eager.expand_folders(ids);
+                    }
+                    5..11 => {
+                        let expanded = random.below(3) > 0;
+                        assert_eq!(
+                            lazy.set_expanded(&id, expanded),
+                            eager.set_expanded(&id, expanded)
+                        );
+                    }
+                    _ => {
+                        let children = random.children(1);
+                        assert_eq!(
+                            lazy.set_children(&id, children.clone()),
+                            eager.set_children(&id, children)
+                        );
+                    }
+                }
+                eager.list();
+                if random.below(6) == 0 {
+                    assert_eq!(rows(&lazy), rows(&eager), "seed {seed}");
+                    assert_eq!(lazy.selected(), eager.selected(), "seed {seed}");
+                    assert_eq!(lazy.focused(), eager.focused(), "seed {seed}");
+                    let data = lazy.data.borrow();
+                    let fresh =
+                        TreeState::new(data.nodes.clone(), data.expanded.iter().cloned()).unwrap();
+                    drop(data);
+                    for id in (0..24).map(|i| SharedString::from(format!("n{i}"))) {
+                        let open = lazy.is_expanded(&id);
+                        assert_eq!(open, eager.is_expanded(&id), "seed {seed}");
+                        assert_eq!(open, fresh.is_expanded(&id), "seed {seed}");
+                    }
+                    assert_eq!(labels(&lazy), labels(&fresh), "seed {seed}");
+                    assert_eq!(lazy.visible_len(), fresh.visible_len());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn expand_folders_opens_loaded_folders_at_once() {
         let state = TreeState::new(sample(), []).unwrap();
         state.expand_folders(
-            ["src", "src/ui", "vendor", "README.md", "missing"].map(SharedString::from),
+            ["src", "src/ui", "vendor", "README.md", "missing"]
+                .map(SharedString::from)
+                .into_iter()
+                .filter(|id| !state.is_selected(id)),
         );
         assert!(state.is_expanded(&"src".into()) && state.is_expanded(&"src/ui".into()));
         assert!(
@@ -1160,6 +1428,33 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn input_before_the_next_frame_sees_changed_rows(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let state = TreeState::new(sample(), []).unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        let probe = state.clone();
+        let window = cx.add_window(move |_, _| Probe(probe));
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let row = |index: f32| gpui_kit::point(gpui_kit::px(200.), gpui_kit::px(16. + 32. * index));
+        let selected = || state.selected().join(" ");
+
+        cx.simulate_click(row(0.), Default::default());
+        assert_eq!(selected(), "src");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        state.set_expanded(&"src".into(), true);
+        cx.simulate_mouse_down(row(1.), MouseButton::Left, gpui_kit::Modifiers::shift());
+        assert_eq!(selected(), "src src/main.rs src/ui vendor");
+
+        state.set_expanded(&"src/ui".into(), true);
+        cx.simulate_keystrokes("ctrl-a");
+        assert_eq!(
+            selected(),
+            "src src/main.rs src/ui src/ui/tree.rs vendor README.md"
+        );
+    }
+
+    #[gpui_kit::test]
     fn draws_only_visible_rows_in_both_themes(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
         let nodes = (0..5_000)
@@ -1208,11 +1503,21 @@ mod tests {
     }
 
     #[test]
+    fn showing_an_unloaded_folder_collapses_it_without_a_read() {
+        let nodes = || vec![TreeNode::folder("a", "a", [TreeNode::lazy("a/b", "b")])];
+        let state = TreeState::new(nodes(), ["a/b".into()]).unwrap();
+        assert!(state.is_expanded(&"a/b".into()), "hidden, so kept");
+        state.set_expanded(&"a".into(), true);
+        state.set_expanded(&"a".into(), false);
+        assert!(!state.is_expanded(&"a/b".into()));
+    }
+
+    #[test]
     fn left_on_a_failed_row_goes_to_its_folder() {
         let state = TreeState::new(sample(), []).unwrap();
         state.set_expanded(&"vendor".into(), true);
         state.set_children(&"vendor".into(), TreeChildren::Failed("Offline".into()));
-        assert!(state.list.select(
+        assert!(state.list().select(
             &placeholder_id(&"vendor".into()),
             ListSelectionGesture::Replace
         ));
