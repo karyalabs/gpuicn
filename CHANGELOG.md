@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Spinner, Skeleton and indeterminate Progress ask for no redraws while they are scrolled out of view. A spinner in view turns without the view around it drawing again, where it asked for a redraw twelve times a second.
+
 ### Fixed
 
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.

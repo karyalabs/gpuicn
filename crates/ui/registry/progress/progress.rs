@@ -2,11 +2,14 @@
 
 use gpui_kit::base::{Progress as BaseProgress, ProgressIndicator, ProgressTrack};
 use gpui_kit::{
-    Animation, AnimationExt as _, App, ElementId, IntoElement, ParentElement as _, RenderOnce,
-    SharedString, Styled, Window, relative,
+    App, ElementId, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled, Window,
+    prelude::FluentBuilder as _, relative,
 };
 
-use super::theme::{UiTheme, locale::DirectionalStyled as _};
+use super::theme::{UiTheme, locale::DirectionalStyled as _, when_in_view};
+
+/// One pass of the indeterminate bar across its track.
+const PASS: std::time::Duration = std::time::Duration::from_millis(1400);
 
 #[derive(IntoElement)]
 /// A Nova track for determinate or indeterminate progress.
@@ -55,7 +58,7 @@ impl Progress {
 }
 
 impl RenderOnce for Progress {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
         let spacing = theme.spacing.unit;
         let progress = self.value.map(|value| ratio(value, self.min, self.max));
@@ -75,16 +78,14 @@ impl RenderOnce for Progress {
             .h_full()
             .rounded_full()
             .bg(theme.colors.primary);
-        let indicator = if progress.is_none() && !theme.motion.reduced && !cx.reduce_motion() {
-            indicator
-                .with_animation(
-                    (self.id, "indeterminate"),
-                    Animation::new(std::time::Duration::from_millis(1400)).repeat(),
-                    |bar, phase| bar.relative().left(relative(-0.33 + phase * 1.33)),
-                )
-                .into_any_element()
+        let slides = progress.is_none() && !theme.motion.reduced && !cx.reduce_motion();
+        let indicator = if slides {
+            let now = cx.background_executor().now();
+            let start = window.use_keyed_state((self.id, "indeterminate"), cx, |_, _| now);
+            let phase = (now - *start.read(cx)).as_secs_f32() / PASS.as_secs_f32() % 1.;
+            indicator.relative().left(relative(-0.33 + phase * 1.33))
         } else {
-            indicator.into_any_element()
+            indicator
         };
         root.child(
             ProgressTrack::new()
@@ -96,7 +97,11 @@ impl RenderOnce for Progress {
                 .rounded_full()
                 .overflow_hidden()
                 .bg(theme.colors.muted)
-                .child(indicator),
+                .child(indicator)
+                // The next frame moves the bar, unless its track is scrolled away.
+                .when(slides, |track| {
+                    track.child(when_in_view(|window, _| window.request_animation_frame()))
+                }),
         )
     }
 }
