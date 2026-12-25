@@ -439,22 +439,34 @@ pub const LOOP_STEPS_PER_SECOND: u32 = 12;
 /// loops it holds, and only while its window is active: a loop in a background
 /// window costs nothing until the window comes forward (activation redraws it).
 pub fn loop_phase(period: Duration, window: &mut Window, cx: &mut App) -> f32 {
+    redraw_at_next_loop_step(window, cx);
+    current_loop_phase(period, cx)
+}
+
+/// The phase [`loop_phase`] returns, without asking for a redraw. Pair it with
+/// [`redraw_at_next_loop_step`] in [`when_in_view`].
+#[doc(hidden)]
+pub fn current_loop_phase(period: Duration, cx: &App) -> f32 {
+    let step = Duration::from_secs(1) / LOOP_STEPS_PER_SECOND;
+    let steps = (period.as_secs_f64() / step.as_secs_f64()).round().max(1.);
+    let at = (loop_elapsed(cx).as_secs_f64() / step.as_secs_f64()).floor();
+    ((at % steps) / steps) as f32
+}
+
+/// Asks the current view to redraw once at the next loop step, while its window is
+/// active.
+#[doc(hidden)]
+pub fn redraw_at_next_loop_step(window: &mut Window, cx: &mut App) {
     thread_local! {
-        static EPOCH: std::cell::OnceCell<web_time::Instant> = const { std::cell::OnceCell::new() };
         static WAITING: std::cell::RefCell<std::collections::HashSet<gpui_kit::EntityId>> =
             Default::default();
     }
-    let step = Duration::from_secs(1) / LOOP_STEPS_PER_SECOND;
-    // The executor's clock, so the steps follow simulated time in tests.
-    let now = cx.background_executor().now();
-    let elapsed = EPOCH.with(|epoch| now.duration_since(*epoch.get_or_init(|| now)));
-    let steps = (period.as_secs_f64() / step.as_secs_f64()).round().max(1.);
-    let at = (elapsed.as_secs_f64() / step.as_secs_f64()).floor();
-    let phase = ((at % steps) / steps) as f32;
     let view = window.current_view();
     if window.is_window_active() && WAITING.with(|waiting| waiting.borrow_mut().insert(view)) {
-        let next = step.mul_f64(at + 1.);
-        let wait = next.saturating_sub(elapsed);
+        let step = Duration::from_secs(1) / LOOP_STEPS_PER_SECOND;
+        let elapsed = loop_elapsed(cx);
+        let at = (elapsed.as_secs_f64() / step.as_secs_f64()).floor();
+        let wait = step.mul_f64(at + 1.).saturating_sub(elapsed);
         cx.spawn(async move |cx| {
             cx.background_executor().timer(wait).await;
             WAITING.with(|waiting| waiting.borrow_mut().remove(&view));
@@ -462,7 +474,35 @@ pub fn loop_phase(period: Duration, window: &mut Window, cx: &mut App) -> f32 {
         })
         .detach();
     }
-    phase
+}
+
+/// Time on the clock shared by every loop.
+fn loop_elapsed(cx: &App) -> Duration {
+    thread_local! {
+        static EPOCH: std::cell::OnceCell<web_time::Instant> = const { std::cell::OnceCell::new() };
+    }
+    // The executor's clock, so the steps follow simulated time in tests.
+    let now = cx.background_executor().now();
+    EPOCH.with(|epoch| now.duration_since(*epoch.get_or_init(|| now)))
+}
+
+/// An invisible child that covers its parent and runs `ask` each time it is drawn
+/// with some of the parent in view. A loop asks for its next redraw in it, so it
+/// rests while it is scrolled away; scrolling it back draws it, and it goes on.
+#[doc(hidden)]
+pub fn when_in_view(
+    ask: impl FnOnce(&mut Window, &mut App) + 'static,
+) -> impl gpui_kit::IntoElement {
+    gpui_kit::canvas(
+        move |bounds, window, cx| {
+            if window.content_mask().bounds.intersects(&bounds) {
+                ask(window, cx);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// Returns a smoothly retargetable value for one stable, caller-named property.

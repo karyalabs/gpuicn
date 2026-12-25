@@ -11,6 +11,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Checkbox Group and Toggle Group: long groups with many chosen values draw faster. Each item searched and copied the whole list of chosen values on every draw; the next value is now made only when an item is changed.
 - Select, Combobox and Autocomplete: `SelectState::set_values` with thousands of values no longer compares each one with all the others and every option, and drawing a closed control no longer searches the options for the chosen one's label.
 - Virtual List and Commit Graph: with a very long list, setting a large selection and replacing the rows while many are selected no longer slow down faster than the list grows (100,000 rows, all selected: a third of the time). Toast: when many notifications end at once, those behind the newest three leave without being drawn, so clearing 50 costs about as much as clearing 5.
+- Spinner, Skeleton and indeterminate Progress ask for no redraws while they are scrolled out of view. A spinner in view turns without the view around it drawing again, where it asked for a redraw twelve times a second.
 
 ### Fixed
 
