@@ -298,9 +298,9 @@ impl Render for Desktop {
                                 gpuicn::switch::Switch::new("lab.motion")
                                     .aria_label("Reduce motion")
                                     .checked(theme.motion.reduced)
-                                    .on_change(|checked, _, _, cx| {
+                                    .on_change(|checked, _, cx| {
                                         let mut theme = UiTheme::read(cx).clone();
-                                        theme.motion.reduced = checked;
+                                        theme.motion.reduced = *checked;
                                         UiTheme::set(cx, theme);
                                     }),
                             )
