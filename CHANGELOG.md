@@ -9,6 +9,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Changed
 
 - Checkbox Group and Toggle Group: long groups with many chosen values draw faster. Each item searched and copied the whole list of chosen values on every draw; the next value is now made only when an item is changed.
+- Select, Combobox and Autocomplete: `SelectState::set_values` with thousands of values no longer compares each one with all the others and every option, and drawing a closed control no longer searches the options for the chosen one's label.
 
 ### Fixed
 
