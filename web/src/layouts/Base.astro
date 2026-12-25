@@ -5,6 +5,7 @@ import Palette from "../components/Palette.astro"
 import Logo from "../components/Logo.astro"
 import ThemeControls from "../components/ThemeControls.astro"
 import { components } from "../lib/catalog"
+import { accents } from "../lib/theme"
 
 interface Props {
   title?: string
@@ -23,6 +24,11 @@ const {
 } = Astro.props
 const fullTitle = title ? `${title} · gpuicn` : "gpuicn · Components for GPUI, installed as source"
 const canonical = new URL(Astro.url.pathname, Astro.site)
+// Named on `html` so they beat global.css's defaults wherever it is linked.
+const accentCss = accents
+  .filter(({ id }) => id !== "none")
+  .map(({ id, light, dark }) => `html[data-accent=${id}]{--accent:${light};--accent-ink:#fff}html[data-theme=dark][data-accent=${id}]{--accent:${dark}}`)
+  .join("")
 ---
 
 <!doctype html>
@@ -58,6 +64,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
     <meta name="twitter:image" content={new URL(u("/og-gpuicn-beta.jpg"), Astro.site).href} />
     <meta name="theme-color" content="#fdfdfb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)" />
+    <style is:inline set:html={accentCss}></style>
     <script is:inline>
       // Runs before paint so the stored theme never flashes.
       ;(function () {

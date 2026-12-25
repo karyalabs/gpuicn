@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 mod ui;
 
 use gpui_kit::{Context, IntoElement, ParentElement as _, Render, Styled, Window, div, px};
