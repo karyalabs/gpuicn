@@ -27,7 +27,7 @@ fn main() {
     // `toml::Table` iterates in key order, which is the catalog's A to Z.
     for (module, meta) in components {
         // Theme installs with every component and App is the starter; neither
-        // has a preview.
+        // has a page.
         if module == "theme" || module == "app" {
             continue;
         }

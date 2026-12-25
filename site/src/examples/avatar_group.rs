@@ -54,7 +54,11 @@ pub(crate) fn sizes(
                 .size(AvatarSize::Sm)
                 .aria_label("Members"),
         )
-        .child(group("sizes.default", 3).aria_label("Members"))
+        .child(
+            group("sizes.default", 3)
+                .size(AvatarSize::Default)
+                .aria_label("Members"),
+        )
         .child(
             group("sizes.lg", 3)
                 .size(AvatarSize::Lg)

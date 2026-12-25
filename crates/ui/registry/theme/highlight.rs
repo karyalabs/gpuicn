@@ -88,9 +88,16 @@ fn highlight_diff(code: &str, colors: DiffColors) -> Vec<(Range<usize>, Highligh
     };
     let mut styles = Vec::new();
     let mut start = 0;
-    for line in code.split_inclusive('\n') {
+    let mut lines = code.split_inclusive('\n').peekable();
+    let mut old_file = false;
+    while let Some(line) = lines.next() {
         let end = start + line.trim_end_matches(['\n', '\r']).len();
-        let file_header = line.starts_with("+++") || line.starts_with("---");
+        // A file header is a pair of lines; either alone is a changed line
+        // whose text starts with the same signs.
+        let file_header = old_file && line.starts_with("+++ ")
+            || line.starts_with("--- ")
+                && lines.peek().is_some_and(|next| next.starts_with("+++ "));
+        old_file = file_header && line.starts_with('-');
         if line.starts_with("@@") {
             styles.push((start..end, text(colors.hunk)));
         } else if !file_header && (line.starts_with('+') || line.starts_with('-')) {
@@ -695,8 +702,8 @@ fn tokens(code: &str, syntax: &Syntax) -> Vec<(Range<usize>, &'static str)> {
             // In Rust `'a` is a lifetime; only `'x'` and `'\n'` are characters.
             let lifetime = byte == b'\''
                 && syntax.keywords == RUST
-                && end - i > 4
-                && bytes.get(i + 1) != Some(&b'\\');
+                && bytes.get(i + 1) != Some(&b'\\')
+                && rest.chars().nth(2) != Some('\'');
             if lifetime {
                 i += 1;
                 continue;
@@ -724,10 +731,11 @@ fn tokens(code: &str, syntax: &Syntax) -> Vec<(Range<usize>, &'static str)> {
             i = j;
             continue;
         }
-        // Words.
-        if is_word_start(byte) {
+        // Words. A key may hold hyphens: `api-version:`, `--main-bg:`.
+        let hyphens = syntax.keys.is_some();
+        if is_word_start(byte) || hyphens && rest.starts_with("--") {
             let mut j = i + 1;
-            while j < bytes.len() && is_word(bytes[j]) {
+            while j < bytes.len() && (is_word(bytes[j]) || hyphens && bytes[j] == b'-') {
                 j += 1;
             }
             let word = &code[i..j];
@@ -809,8 +817,17 @@ mod tests {
         assert!(has(&t, "number", "1"));
         assert!(has(&t, "string", "\"s\""));
         // A lifetime is not a string.
-        let t = kinds("rust", "fn f<'a>(x: &'a str) {}");
-        assert!(!t.iter().any(|(k, _)| *k == "string"));
+        for code in [
+            "fn f<'a>(x: &'a str) {}",
+            "Cow<'a>;",
+            "f::<'a,'b>()",
+            "&'a T",
+        ] {
+            let t = kinds("rust", code);
+            assert!(!t.iter().any(|(k, _)| *k == "string"), "{code}: {t:?}");
+        }
+        let t = kinds("rust", "('é', '\\n', '\\u{1F600}')");
+        assert_eq!(t.iter().filter(|(k, _)| *k == "string").count(), 3);
     }
 
     #[test]
@@ -848,6 +865,15 @@ mod tests {
         assert!(has(&t, "property", "port"));
         assert!(has(&t, "number", "8065"));
         assert!(has(&t, "comment", "# c"));
+        for (lang, code, key) in [
+            ("yaml", "---\napi-version: 1", "api-version"),
+            ("toml", "my-key = 1", "my-key"),
+            ("css", "a { background-color: red }", "background-color"),
+            ("css", ":root { --main-bg: red }", "--main-bg"),
+        ] {
+            let t = kinds(lang, code);
+            assert!(has(&t, "property", key), "{code}: {t:?}");
+        }
     }
 
     #[test]
@@ -919,6 +945,13 @@ mod tests {
         assert_eq!(spans, ["@@ -1 +1 @@", "-", "old", "+", "new"]);
         assert_eq!(styles[3].1.color, Some(colors.added.into()));
         assert!(styles[4].1.background_color.is_some());
+        // A changed line that starts with the same signs is not a file header.
+        let signs = "@@ -1 +1 @@\n--- a comment\n+++i;\n--- a/y\n+++ b/y\n";
+        let spans: Vec<&str> = highlight_diff(signs, colors)
+            .into_iter()
+            .map(|(range, _)| &signs[range])
+            .collect();
+        assert_eq!(spans, ["@@ -1 +1 @@", "-", "-- a comment", "+", "++i;"]);
         let theme = HighlightTheme::default_light();
         assert_eq!(highlight("Diff", code, &theme, colors), styles);
         assert!(highlight("klingon", code, &theme, colors).is_empty());

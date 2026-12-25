@@ -242,7 +242,7 @@ fn groups_report_their_selected_values(cx: &mut TestAppContext) {
                     ),
             )
     });
-    // The first item sits at the group's top-left corner; Tab then reaches the second.
+    // The first item sits at the group's top-left corner.
     let group = cx.debug_bounds("checks").expect("group drawn");
     cx.simulate_click(
         group.origin + gpui_kit::point(px(10.), px(10.)),

@@ -333,7 +333,7 @@ impl Workspace {
         let id: ElementId = id.into();
         let theme = UiTheme::read(cx).clone();
         let state = live_input(
-            (id, epoch.to_string()),
+            (id.clone(), epoch.to_string()),
             value.to_owned(),
             label,
             window,
@@ -388,11 +388,14 @@ impl Workspace {
         }
         if !matches!(field, Draft::Search) {
             let focus = state.read(cx).focus_handle(cx);
-            window.use_keyed_state(
-                ("workspace.input-focus", state.entity_id()),
-                cx,
-                move |window, cx| focus.focus(window, cx),
-            );
+            // Once when an editor opens. The message box is always open, so it takes
+            // the focus again after each message.
+            let opened: ElementId = if matches!(field, Draft::Message) {
+                ("workspace.input-focus", state.entity_id()).into()
+            } else {
+                (id, "focus").into()
+            };
+            window.use_keyed_state(opened, cx, move |window, cx| focus.focus(window, cx));
         }
         let input = Input::new(&state)
             .aria_label(label)
@@ -418,6 +421,7 @@ impl Workspace {
             self.task_draft.clear();
             self.adding_task = false;
             self.filter = "open";
+            self.search.clear();
             self.select_task(Some(id));
             self.persist("Task added", cx);
         } else {
@@ -1676,6 +1680,45 @@ mod tests {
                 .unwrap(),
             "Tab must wrap over the three dialog buttons so Enter keeps editing"
         );
+    }
+
+    #[gpui_kit::test]
+    fn an_open_composer_keeps_out_of_the_way(cx: &mut TestAppContext) {
+        let temp = tempfile::tempdir().unwrap();
+        let (store, data, error) = Store::open(temp.path().join("workspace.json"));
+        cx.update(|cx| {
+            gpuicn::init(cx);
+            UiTheme::set(cx, workspace_theme(ThemeMode::Light));
+        });
+        let window = cx.add_window(|_, cx| {
+            let mut view = Workspace::new(store, data, error, cx);
+            view.adding_task = true;
+            view
+        });
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        // Opening it takes the focus; picking another task does not.
+        visual.simulate_input("New");
+        visual.update(|window, cx| window.blur(cx));
+        window
+            .update(cx, |this, _, cx| {
+                assert_eq!(this.task_draft, "New");
+                let other = this.data.tasks.iter().map(|task| task.id);
+                let other = other.into_iter().find(|id| this.selected != Some(*id));
+                this.navigate(Destination::Task(other.unwrap()), cx);
+            })
+            .unwrap();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.simulate_input("!");
+        window
+            .update(cx, |this, _, cx| {
+                assert_eq!(this.task_draft, "New");
+                // A search that would hide the new task is cleared.
+                this.search = "nothing like it".into();
+                this.add_task(cx);
+                assert!(this.search.is_empty());
+            })
+            .unwrap();
     }
 
     #[gpui_kit::test]

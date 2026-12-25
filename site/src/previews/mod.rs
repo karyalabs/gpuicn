@@ -101,7 +101,7 @@ macro_rules! previews {
             /// Every preview, in catalog order.
             pub(crate) const ALL: &[Demo] = &[Demo::Icons, Demo::Button, $(Demo::$variant,)*];
 
-            /// The registry name, such as `alert-dialog`.
+            /// The module name, such as `alert_dialog`.
             pub(crate) fn slug(self) -> &'static str {
                 match self {
                     Demo::Board => "board",

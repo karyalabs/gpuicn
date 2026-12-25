@@ -10,7 +10,7 @@ The list has one keyboard tab stop and uses active-descendant focus for visible 
 
 Rows have one fixed height per list, defaulting to eight spacing units. `row_height` changes the density of every row together while retaining the top row and its pixel offset. Only the visible range plus GPUI's measurement row is rendered. The ID index remains O(n); row replacement is O(n), while small selections and each rendered row use indexed identity lookups. Resizing does not rebuild an O(n) height tree. There is no second virtualization or scrollbar engine.
 
-Variable-height rows remain an explicit T05 gap. The pinned GPUI `list` implementation clears offscreen height hints on width changes (`elements/list.rs` prepaint), so its scrollbar can lose the estimated extent; it also rebuilds the item-height tree while resizing. Do not use this fixed-height component for wrapped variable-length diff text. That dependency needs separate qualification before tree/diff adoption.
+Use Message List for rows of varying height.
 
 A bounded height is required, usually a `flex_1().min_h_0()` parent inside a sized column. Use `empty(...)` for caller-owned loading, empty or error content; the list performs no I/O. `scroll_area_scrollbar_for` exposes the same scrollbar for other GPUI scroll targets.
 

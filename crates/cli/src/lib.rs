@@ -89,7 +89,7 @@ enum Command {
         #[command(flatten)]
         setup: SetupArgs,
         /// Only create gpuicn.toml; leave Cargo.toml, fonts, and src/main.rs alone.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["theme", "all"])]
         config_only: bool,
     },
     /// Create a new Cargo app and set it up like `init`, ready for `cargo run`.
@@ -433,7 +433,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Init { setup, config_only } => {
             init(&cli.config, cli.registry, setup, config_only)?
         }
-        Command::New { path, setup } => {
+        Command::New { path, mut setup } => {
             ensure!(
                 fs::symlink_metadata(&path).is_err(),
                 "{} already exists",
@@ -447,6 +447,12 @@ fn run(cli: Cli) -> Result<()> {
                 .context("run `cargo new`; is Cargo installed?")?;
             ensure!(status.success(), "`cargo new` failed");
             set_rust_version(&path.join("Cargo.toml"))?;
+            // `init` reads a CSS file relative to gpuicn.toml, which is in the new app.
+            if let Some(css) = &mut setup.theme.theme
+                && !css.contains("://")
+            {
+                *css = std::path::absolute(&*css)?.display().to_string();
+            }
             let retry = init_command(
                 cli.registry.as_deref(),
                 &setup.output,
@@ -598,9 +604,13 @@ fn init(
         ensure_package_manifest(&config_root(path)?)?;
     }
     check_output(&output)?;
+    let mut imported = None;
     if current_file(path)?.is_none() {
-        if let Some(name) = &choice.base_color {
-            theme::base_color_css(name)?;
+        if let Some(source) = &theme {
+            let css = theme::read_css(source, &config_root(path)?)?;
+            check_theme_css(&css)
+                .with_context(|| format!("{source} is not a complete shadcn theme"))?;
+            imported = Some(css);
         }
         let config = Config {
             version: 2,
@@ -626,6 +636,8 @@ fn init(
                 appearance: choice.appearance.unwrap_or_default(),
             },
         };
+        // Fails on an unknown base color or radius before anything is written.
+        theme::theme_css(&config.theme, imported.as_deref())?;
         let text = toml::to_string_pretty(&config)?;
         OpenOptions::new()
             .write(true)
@@ -660,10 +672,7 @@ fn init(
         path.display()
     );
     let root = config_root(path)?;
-    if let Some(source) = &theme {
-        let css = theme::read_css(source, &root)?;
-        check_theme_css(&css)
-            .with_context(|| format!("{source} is not a complete shadcn theme"))?;
+    if let Some(css) = imported {
         let css_path = assets_dir(&root, &config.output).join("theme.css");
         write_new(&css_path, css.as_bytes())?;
     }
@@ -1037,7 +1046,10 @@ fn install(
             continue;
         }
         if existing.is_some() && !overwrite {
-            println!("Keep {} (differs; --overwrite replaces it)", path.display());
+            println!(
+                "Keep {} (differs; `gpuicn status` says how to replace it)",
+                path.display()
+            );
         } else {
             writes.push((path, content.into_bytes(), existing.is_some()));
         }
@@ -1244,9 +1256,10 @@ struct MergedManifest {
     kept: Vec<(String, String)>,
 }
 
-/// Comparable form of a dependency, ignoring formatting and table style.
+/// Comparable form of a dependency, ignoring formatting, table style and the order of
+/// its features.
 fn dependency_value(item: &toml_edit::Item) -> Option<toml::Value> {
-    if item.is_table() {
+    let mut value = if item.is_table() {
         toml::from_str::<toml::Table>(&item.to_string())
             .ok()
             .map(toml::Value::Table)
@@ -1254,7 +1267,38 @@ fn dependency_value(item: &toml_edit::Item) -> Option<toml::Value> {
         toml::from_str::<toml::Table>(&format!("v = {}", item.to_string().trim()))
             .ok()
             .and_then(|mut table| table.remove("v"))
+    };
+    if let Some(features) = value
+        .as_mut()
+        .and_then(|value| value.get_mut("features"))
+        .and_then(toml::Value::as_array_mut)
+    {
+        features.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     }
+    value
+}
+
+/// The template's `pin` plus the features only the app's own declaration has.
+fn with_app_features(pin: &toml_edit::Item, app: &toml_edit::Item) -> toml_edit::Item {
+    let features = |item| {
+        dependency_value(item)
+            .and_then(|value| value.get("features")?.as_array().cloned())
+            .unwrap_or_default()
+    };
+    let mut extra = features(app);
+    extra.retain(|feature| !features(pin).contains(feature));
+    let mut merged = pin.clone();
+    if extra.is_empty() {
+        return merged;
+    }
+    if let Some(version) = pin.as_str() {
+        merged = toml_edit::value(toml_edit::InlineTable::from_iter([("version", version)]));
+    }
+    let list = merged["features"].or_insert(toml_edit::value(toml_edit::Array::new()));
+    if let Some(list) = list.as_array_mut() {
+        list.extend(extra.iter().filter_map(toml::Value::as_str));
+    }
+    merged
 }
 
 /// This release's Cargo pins; crate mode also depends on the `gpuicn` crate itself.
@@ -1268,7 +1312,8 @@ fn dependency_template(mode: Mode) -> Result<String> {
 }
 
 /// Adds the template's pinned dependencies. One the app already declares differently is
-/// replaced (`update`) or kept and reported (`init`).
+/// replaced (`update`) or kept and reported (`init`). Features the app added are kept and
+/// are not a difference.
 fn merge_cargo_dependencies(
     manifest: &str,
     template: &str,
@@ -1288,11 +1333,13 @@ fn merge_cargo_dependencies(
             .as_table_like_mut()
             .with_context(|| format!("Cargo.toml [{table_name}] is not a table"))?;
         for (key, item) in wanted.iter() {
-            match table.get(key) {
-                Some(existing) if dependency_value(existing) == dependency_value(item) => {}
+            let existing = table.get(key);
+            let item = existing.map_or_else(|| item.clone(), |app| with_app_features(item, app));
+            match existing {
+                Some(existing) if dependency_value(existing) == dependency_value(&item) => {}
                 Some(_) if !replace => kept.push((table_name.to_owned(), key.to_owned())),
                 _ => {
-                    table.insert(key, item.clone());
+                    table.insert(key, item);
                     added.push(if table_name == "dependencies" {
                         key.to_owned()
                     } else {
@@ -1375,6 +1422,15 @@ fn targets(source: &Source, output: &Path, components: &[String]) -> Result<Vec<
     Ok(components.iter().map(|name| normalize(name)).collect())
 }
 
+/// How to see and drop local changes to an installed component.
+fn replace_hint(own: bool) -> &'static str {
+    if own {
+        "`gpuicn diff <component>` shows the changes; `gpuicn remove <component> --force` goes back to the crate's."
+    } else {
+        "`gpuicn diff <component>` shows the changes; `gpuicn add <component> --overwrite` takes the registry's."
+    }
+}
+
 fn status(source: &Source, output: &Path, own: bool) -> Result<()> {
     let installed = installed_components(source, output)?;
     if installed.is_empty() {
@@ -1415,9 +1471,7 @@ fn status(source: &Source, output: &Path, own: bool) -> Result<()> {
         );
     }
     if changed {
-        println!(
-            "\n`gpuicn diff <component>` shows the changes; `gpuicn add <component> --overwrite` replaces local files."
-        );
+        println!("\n{}", replace_hint(own));
     }
     Ok(())
 }
@@ -2052,6 +2106,42 @@ mod tests {
         setup(&library, &config)?;
         assert!(!library.join("src/main.rs").exists());
         assert!(library.join("src/ui/app.rs").exists());
+
+        // doctor passes here, but not when it cannot read the registry.
+        let path = library.join("gpuicn.toml");
+        doctor(&library, &path, &config)?;
+        let offline = Config {
+            registry: "missing".into(),
+            ..config
+        };
+        assert!(doctor(&library, &path, &offline).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_theme_that_cannot_be_used_stops_before_gpuicn_toml() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let app = temp.path().join("desk");
+        let new = |theme: &[&str]| {
+            let args = ["gpuicn", "new", app.to_str().unwrap()];
+            let cli = Cli::try_parse_from(args.iter().chain(theme)).unwrap();
+            let message = format!("{:#}", run(cli).expect_err("the theme is unusable"));
+            let written = app.join("gpuicn.toml").exists();
+            fs::remove_dir_all(&app).unwrap();
+            (message, written)
+        };
+        // The path is relative to where the command runs, not to the new app.
+        let css = std::env::current_dir()?.join("no-such-theme.css");
+        let (message, written) = new(&["--theme", "no-such-theme.css"]);
+        assert!(!written, "{message}");
+        assert!(
+            message.contains(&format!("gpuicn init --theme {}", css.display())),
+            "{message}"
+        );
+        assert!(!new(&["--radius", "big"]).1);
+
+        let ignored = ["gpuicn", "init", "--config-only", "--theme", "theme.css"];
+        assert!(Cli::try_parse_from(ignored).is_err());
         Ok(())
     }
 
@@ -2151,6 +2241,32 @@ mod tests {
         assert!(!merged.added.contains(&"gpui-kit".to_owned()));
         assert!(merged.text.contains("web-time = \"1.1.0\""));
         assert!(merge_cargo_dependencies("not = [valid", DEPENDENCIES, false).is_err());
+        Ok(())
+    }
+    #[test]
+    fn cargo_merge_keeps_features_the_app_added() -> Result<()> {
+        let template = "[dependencies]\ngpuicn = \"=0.17.0\"\ngpui-kit = { version = \"=1.1.0\", default-features = false, features = [\"x11\", \"component\"] }\n";
+        let old = "[dependencies]\ngpuicn = { version = \"=0.16.0\", features = [\"syntect\"] }\ngpui-kit = { version = \"=1.0.0\", default-features = false, features = [\"syntect\", \"x11\"] }\n";
+        let merged = merge_cargo_dependencies(old, template, true)?;
+        assert_eq!(merged.added, ["gpuicn", "gpui-kit"]);
+        let manifest: toml::Table = toml::from_str(&merged.text)?;
+        let (gpuicn, kit) = (
+            &manifest["dependencies"]["gpuicn"],
+            &manifest["dependencies"]["gpui-kit"],
+        );
+        assert_eq!(gpuicn["version"].as_str(), Some("=0.17.0"));
+        assert_eq!(gpuicn["features"], toml::Value::from(vec!["syntect"]));
+        assert_eq!(kit["version"].as_str(), Some("=1.1.0"));
+        assert_eq!(
+            kit["features"],
+            toml::Value::from(vec!["x11", "component", "syntect"])
+        );
+        // Extra features are not a difference, but a missing one is.
+        let again = merge_cargo_dependencies(&merged.text, template, false)?;
+        assert!(again.added.is_empty() && again.kept.is_empty());
+        let missing = merged.text.replace("\"component\", ", "");
+        let missing = merge_cargo_dependencies(&missing, template, false)?;
+        assert_eq!(missing.kept, [("dependencies".into(), "gpui-kit".into())]);
         Ok(())
     }
     #[test]

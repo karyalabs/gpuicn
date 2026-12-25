@@ -183,10 +183,14 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/playwright/node_modules" >> "$GITHUB_ENV"
       - name: Shoot every preview in light and dark mode
         # The sheet is the before/after evidence for release notes and pull
-        # requests. It compares against the newest folder under docs/screenshots.
+        # requests. It compares against the sheet of the latest release.
         if: matrix.pictures == 'screenshots'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          previous=$(ls -d docs/screenshots/v* | sort -V | tail -n 1)
+          previous="$RUNNER_TEMP/previous"
+          mkdir -p "$previous"
+          (cd "$previous" && gh release download --repo "$GITHUB_REPOSITORY" --pattern 'catalog-screenshots-*.zip' --output sheet.zip && unzip -q sheet.zip) || echo "::warning::The latest release has no screenshots to compare with."
           bun scripts/screenshots.mjs --dist web/public/demo --out screenshots --compare "$previous" || echo "::warning::Some previews changed or failed; see the screenshots artifact."
       - name: Shoot the component thumbnails
         # For the cards on the home page and the component index. The site

@@ -118,7 +118,9 @@ impl MessageList {
     }
 
     /// Sets the selected row, which the application renders with
-    /// `MessageHighlight::Selected`. The transcript scrolls it into view.
+    /// `MessageHighlight::Selected`. Up and Down scroll the row they select
+    /// into view; to show a row the application selects itself, call
+    /// `MessageListState::scroll_to_item`.
     pub fn selected(mut self, index: Option<usize>) -> Self {
         self.selected = index;
         self

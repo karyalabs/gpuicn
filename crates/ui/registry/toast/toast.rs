@@ -226,6 +226,9 @@ struct Stack {
     /// transitions end after the motion durations; a shown toast ends when its
     /// timeout runs out, which a hovered stack pushes back.
     deadlines: Vec<(SharedString, Instant)>,
+    /// While the stack is hovered or focused, until when `deadlines` have
+    /// been pushed back.
+    held: Option<Instant>,
 }
 
 impl Stack {
@@ -236,6 +239,7 @@ impl Stack {
             layout: Default::default(),
             focus: cx.focus_handle(),
             deadlines: Vec::new(),
+            held: None,
         }
     }
     fn contains(&self, id: &str) -> bool {
@@ -249,10 +253,12 @@ impl Stack {
     }
     /// Keeps the remaining time of shown toasts while the stack is hovered:
     /// their deadlines move with the clock.
-    fn hold(&mut self, wait: Duration) {
-        if !self.layout.is_expanded() {
+    fn hold(&mut self, now: Instant) {
+        let Some(since) = self.held else {
             return;
-        }
+        };
+        self.held = Some(now);
+        let wait = now.saturating_duration_since(since);
         let shown: Vec<SharedString> = self
             .manager
             .iter()
@@ -293,7 +299,25 @@ impl ToastState {
     /// Moves the stack to another corner or edge of the window. Notifications
     /// with a `Notice::placement` of their own stay where they are.
     pub fn set_placement(&mut self, placement: ToastPlacement, cx: &mut Context<Self>) {
-        self.placement = placement;
+        let before = std::mem::replace(&mut self.placement, placement);
+        if before == placement {
+            return;
+        }
+        // What asked for the position the others leave stays, in a stack of
+        // its own.
+        let stays = |notice: &Notice| notice.placement == Some(before);
+        if self.stacks[0].manager.iter().any(|(_, it, _)| stays(it)) {
+            let all = std::mem::replace(&mut self.stacks[0], Stack::new(None, self.motion, cx));
+            self.stacks.push(Stack::new(Some(before), self.motion, cx));
+            let own = self.stacks.len() - 1;
+            for (id, notice, phase) in all.manager.iter() {
+                if phase != ToastTransitionStatus::Ending {
+                    let index = if stays(notice) { own } else { 0 };
+                    self.enter(index, id.clone(), notice.clone(), Instant::now(), cx);
+                }
+            }
+            self.schedule(cx);
+        }
         // One position is one stack: what is already there joins it.
         let there = self
             .stacks
@@ -424,8 +448,8 @@ impl ToastState {
     /// move.
     fn advance(&mut self, now: Instant, cx: &mut Context<Self>) {
         for stack in &mut self.stacks {
-            let paused = stack.layout.is_expanded();
-            let advance = stack.manager.advance(now, paused);
+            stack.hold(now);
+            let advance = stack.manager.advance(now, stack.held.is_some());
             for id in advance.presented {
                 match stack.manager.get(&id).and_then(|notice| notice.timeout) {
                     Some(timeout) => stack.set_deadline(id, now + timeout),
@@ -445,11 +469,27 @@ impl ToastState {
                 // An empty stack is not drawn, so it would never hear that the
                 // pointer left and would hold the next notification.
                 stack.layout = ToastStackState::default();
+                stack.held = None;
             }
             if advance.changed {
                 cx.notify();
             }
         }
+    }
+    /// Holds the time of a stack the pointer or focus has come to since the
+    /// last frame, and lets it go on for one they left.
+    fn update_held(&mut self, cx: &mut Context<Self>) {
+        let changed = |stack: &Stack| stack.layout.is_expanded() != stack.held.is_some();
+        if !self.stacks.iter().any(changed) {
+            return;
+        }
+        let now = Instant::now();
+        // The time until now still counts as it did.
+        self.advance(now, cx);
+        for stack in &mut self.stacks {
+            stack.held = stack.layout.is_expanded().then_some(now);
+        }
+        self.schedule(cx);
     }
     /// Sleeps until the next deadline, or polls while a hover pauses the timers.
     fn schedule(&mut self, cx: &mut Context<Self>) {
@@ -462,7 +502,7 @@ impl ToastState {
         let held = self
             .stacks
             .iter()
-            .any(|stack| stack.layout.is_expanded() && !stack.deadlines.is_empty());
+            .any(|stack| stack.held.is_some() && !stack.deadlines.is_empty());
         let mut wait = next.saturating_duration_since(now) + Duration::from_millis(1);
         if held {
             wait = PAUSED_POLL;
@@ -470,11 +510,7 @@ impl ToastState {
         self.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             this.update(cx, |state, cx| {
-                let now = Instant::now();
-                for stack in &mut state.stacks {
-                    stack.hold(wait);
-                }
-                state.advance(now, cx);
+                state.advance(Instant::now(), cx);
                 state.schedule(cx);
             })
             .ok();
@@ -699,6 +735,8 @@ impl Render for ToastState {
         // Inside the window's content, not over a client-decorated
         // window's shadow, where the frame would cut the toasts off.
         let content = super::theme::primitives::window_content(window);
+        // The stacks know whether they are hovered or focused once drawn.
+        cx.defer_in(window, |this, _, cx| this.update_held(cx));
         // In tab order the top comes before the bottom, as on screen.
         let top = self.edge(true, window, cx);
         let bottom = self.edge(false, window, cx);
@@ -1213,5 +1251,56 @@ mod tests {
             draw(cx);
         }
         assert_eq!(*pressed.borrow(), ["top", "bottom"]);
+    }
+
+    /// The time under the pointer does not count, from the moment the
+    /// pointer arrives to the moment it leaves.
+    #[gpui_kit::test]
+    fn the_pointer_holds_the_timeout(cx: &mut TestAppContext) {
+        let (state, cx) = window(cx, 1280.);
+        let timeout = Duration::from_millis(400);
+        state.update(cx, |state, cx| {
+            let notice = marked("sent").timeout(timeout);
+            state.push("sent", notice.placement(ToastPlacement::TopCenter), cx)
+        });
+        draw(cx);
+        // Past its entry, and from there on the real clock.
+        state.update(cx, |state, cx| {
+            state.advance(Instant::now() + Duration::from_millis(401), cx);
+            state.advance(Instant::now(), cx);
+        });
+        let over = at(cx, "sent").center();
+        cx.simulate_mouse_move(over, None, gpui_kit::Modifiers::default());
+        draw(cx);
+        std::thread::sleep(timeout + Duration::from_millis(50));
+        let away = gpui_kit::point(px(900.), px(100.));
+        cx.simulate_mouse_move(away, None, gpui_kit::Modifiers::default());
+        draw(cx);
+        state.update(cx, |state, cx| {
+            state.advance(Instant::now(), cx);
+            assert!(state.contains("sent"), "it left with the pointer");
+            state.advance(Instant::now() + timeout, cx);
+            assert!(!state.contains("sent"), "its time goes on");
+        });
+    }
+
+    /// A notice that asked for the position the others had stays there when
+    /// they move.
+    #[gpui_kit::test]
+    fn a_notice_keeps_its_position_when_the_others_move(cx: &mut TestAppContext) {
+        let (state, cx) = window(cx, 1280.);
+        state.update(cx, |state, cx| {
+            state.push("other", marked("other"), cx);
+            state.push(
+                "own",
+                marked("own").placement(ToastPlacement::BottomLeft),
+                cx,
+            );
+            state.set_placement(ToastPlacement::TopCenter, cx);
+        });
+        draw(cx);
+        assert!(at(cx, "other").top() < px(100.));
+        let own = at(cx, "own");
+        assert!(own.top() > px(600.) && own.left() == px(33.), "{own:?}");
     }
 }

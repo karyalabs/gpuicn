@@ -88,7 +88,7 @@ pub struct SelectState {
     label: SharedString,
     placeholder: SharedString,
     style: StyleRefinement,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 impl SelectState {
     /// Creates selector state and its Kit editor in the current window.
@@ -98,7 +98,12 @@ impl SelectState {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx));
-        let subscription =
+        let focus = cx.focus_handle();
+        let subscriptions = [
+            // Tab out of a plain select closes its list.
+            cx.on_blur(&focus, window, |this, window, cx| {
+                this.set_open(false, window, cx)
+            }),
             cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
                 InputEvent::Change if !this.disabled => {
                     this.open = true;
@@ -108,12 +113,13 @@ impl SelectState {
                 }
                 InputEvent::Blur => this.set_open(false, window, cx),
                 _ => {}
-            });
+            }),
+        ];
         Self {
             items: items.into_iter().collect(),
             value: None,
             input,
-            focus: cx.focus_handle(),
+            focus,
             bounds: Default::default(),
             open: false,
             highlighted: None,
@@ -132,7 +138,7 @@ impl SelectState {
             label: "Selection".into(),
             placeholder: "Select…".into(),
             style: Default::default(),
-            _subscription: subscription,
+            _subscriptions: subscriptions,
         }
     }
     /// Lets the reader pick any number of options. Picks show as removable
@@ -460,10 +466,10 @@ impl SelectState {
         if let Some(index) = self.highlighted {
             self.choose(index, window, cx);
         } else if self.mode == Mode::Autocomplete {
-            self.value = Some(self.input.read(cx).value());
+            let text = self.input.read(cx).value();
+            self.set_value(Some(text), window, cx);
             self.open = false;
             cx.emit(SelectEvent::Change(self.value.clone()));
-            cx.notify();
         }
     }
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -555,6 +561,64 @@ mod tests {
             "a second press closes it"
         );
     }
+    #[gpui_kit::test]
+    fn free_text_replaces_the_label_of_an_earlier_pick(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state =
+                cx.new(|cx| SelectState::new([SelectItem::new("pear", "Pear")], window, cx));
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Autocomplete;
+                state.editor_ready = true;
+                state.set_open(true, window, cx);
+                state.choose(0, window, cx);
+                state.set_open(true, window, cx);
+                state
+                    .input
+                    .update(cx, |input, cx| input.set_value("quince", window, cx));
+                state.highlighted = None;
+                state.confirm(window, cx);
+                assert_eq!(state.value().map(|v| v.as_ref()), Some("quince"));
+                state.set_open(true, window, cx);
+                state.set_open(false, window, cx);
+                assert_eq!(state.input.read(cx).value().as_ref(), "quince");
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn tab_out_of_a_plain_select_closes_its_list(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        struct Form([Entity<SelectState>; 2]);
+        impl Render for Form {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().children(self.0.iter().map(Select::new))
+            }
+        }
+        let (form, cx) = cx.add_window_view(|window, cx| {
+            Form([(); 2].map(|_| {
+                cx.new(|cx| SelectState::new([SelectItem::new("fig", "Fig")], window, cx))
+            }))
+        });
+        let [first, second] = form.read_with(cx, |form, _| form.0.clone());
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            window.focus(&first.focus_handle(cx), cx);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(first.read_with(cx, |state, _| state.is_open()));
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(second.focus_handle(cx).is_focused(window));
+        });
+        assert!(!first.read_with(cx, |state, _| state.is_open()));
+    }
+
     #[gpui_kit::test]
     fn choosing_an_option_without_a_rendered_editor(cx: &mut gpui_kit::TestAppContext) {
         let window = cx.add_empty_window();
@@ -1081,9 +1145,9 @@ impl Render for SelectState {
                         .p(theme.space(3.))
                         .text_color(colors.muted_foreground)
                         .child(if self.loading {
-                            "Loading…"
+                            format!("{}…", locale::text(cx, UiText::Loading)).into()
                         } else {
-                            "No results found."
+                            locale::text(cx, UiText::NoResults)
                         }),
                 );
             }
@@ -1336,6 +1400,8 @@ impl FieldControl for Select {
     }
 
     fn into_field_control(self, label: SharedString, disabled: bool, invalid: bool) -> AnyElement {
+        let disabled = self.disabled || disabled;
+        let invalid = self.invalid || invalid;
         self.aria_label(label)
             .disabled(disabled)
             .invalid(invalid)
