@@ -4,24 +4,31 @@ use crate::*;
 ///
 /// Each reaction shows a count, and is filled when you have reacted too.
 pub(crate) fn reactions(
-    view: &Showcase,
-    _window: &mut Window,
+    _view: &Showcase,
+    window: &mut Window,
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
-    let reacted = view.checked;
+    // The emoji you reacted with.
+    let mine = window.use_keyed_state("reactions.mine", cx, |_, _| Vec::<SharedString>::new());
+    let reaction = |emoji: &'static str, others: usize| {
+        let reacted = mine.read(cx).iter().any(|own| own == emoji);
+        Reaction::new(emoji, others + usize::from(reacted), reacted)
+    };
     div().w_full().max_w(px(480.)).child(
         Message::new("reactions.message")
             .avatar(Avatar::new("reactions.avatar").fallback("AL"))
             .author("Ada")
             .timestamp("9:15 AM")
-            .reactions([
-                Reaction::new("👍", if reacted { 3 } else { 2 }, reacted),
-                Reaction::new("🎉", 1, false),
-            ])
-            .on_reaction(cx.listener(|this, _: &SharedString, _, cx| {
-                this.checked = !this.checked;
-                cx.notify();
-            }))
+            .reactions([reaction("👍", 2), reaction("🎉", 1)])
+            .on_reaction(move |emoji, _, cx| {
+                mine.update(cx, |mine, cx| {
+                    match mine.iter().position(|own| own == emoji) {
+                        Some(index) => drop(mine.remove(index)),
+                        None => mine.push(emoji.clone()),
+                    }
+                    cx.notify();
+                })
+            })
             .on_add_reaction(|_, _, _| {})
             .child("The release notes are ready for review."),
     )

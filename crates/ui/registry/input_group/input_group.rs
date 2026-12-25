@@ -186,6 +186,8 @@ impl FieldControl for InputGroup {
     }
 
     fn into_field_control(self, label: SharedString, disabled: bool, invalid: bool) -> AnyElement {
+        let disabled = self.disabled || disabled;
+        let invalid = self.invalid || invalid;
         self.aria_label(label)
             .disabled(disabled)
             .invalid(invalid)

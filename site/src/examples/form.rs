@@ -9,7 +9,11 @@ pub(crate) fn sign_in(
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
     let email = demo_input("signin.email", "", "you@example.com", window, cx);
-    let password = demo_input("signin.password", "", "Password", window, cx);
+    let password = window.use_keyed_state("signin.password", cx, |window, cx| {
+        InputState::new(window, cx)
+            .placeholder("Password")
+            .masked(true)
+    });
     form("signin", cx)
         .w_full()
         .max_w(px(320.))

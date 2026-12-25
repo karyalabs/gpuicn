@@ -9,6 +9,28 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Fixed
 
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
+- Message Actions: the bar no longer stays shown after you scroll with the pointer resting on it.
+- Toast: pointing at a notice, or focusing it, holds its time for exactly as long as you are there. A notice that asked for a position keeps it when the app moves the others.
+- Command: Escape clears the search and tells the app, so its list goes back to the unfiltered one, and clicking a row just as the results change picks the item the row showed. Emoji Picker: moving the pointer just as a search changes the grid no longer makes the next arrow key panic.
+- Slider: the keyboard and screen readers report changes and releases to the app as a drag does, and reach the maximum when the range is not a whole number of steps.
+- Date Time Picker: typing an hour keeps the minute, the next digit after an arrow key starts a new number, and Korean locales get the 12-hour clock. Calendar: the keyboard cursor starts on a day that can be picked.
+- Field: an input, text area, input group, number field or select the app disabled or marked invalid itself stays that way inside a Field.
+- Attachment: Remove and Retry no longer also run the card's own click.
+- Scroll Area: a horizontal area scrolls when its content is wider than it.
+- Lightbox: the percentage is right at once after another picture, opening or a resize.
+- Radio Group, Checkbox Group and Slider: a mouse click no longer draws the keyboard focus ring. Color Picker: a color with hue 360 or below 0 shows as selected. Kbd: forward delete on a Mac reads Del.
+- App: a window asked for without a title bar has none.
+- Popover: Escape on a `HoverPopover` opened with `open_requested` gives focus back to what had it.
+- Markdown: an image in a heading or a table cell is no longer fetched unless the app draws it through `MarkdownBlocks::inline`; it shows its alt text. Reference links work in headings and cells, inline code in a cell drops the backslash of an escaped pipe, an image of unknown size stays within the largest size allowed, and table columns are measured in bold where the text is bold.
+- Composer: suggestion lists open again after a line with inline code in triple backticks. Copy in a text field takes that field's selection.
+- Select: Tab closes an open list, its loading and no results rows can be translated, and an autocomplete keeps the text you type after an earlier pick.
+- Tree: a folder whose content is not loaded starts collapsed, so opening it loads it; Left on a failed row goes to its folder; the tree is mirrored in right to left layouts and its loading row can be translated.
+- Sortable: a row that can't move no longer announces a move, and a dragged group lands on the side you point at in a right to left row.
+- Theme: a light theme with stock colors and other changes (radius, fonts, spacing, text size) applies at startup, and theme CSS reads `hsl(220 70 50)` as browsers do. `theme::init` sets GPUI Kit's own direction to left to right, because gpuicn mirrors by itself; an app that set Kit's direction before `init` sets it again after.
+- Code highlighting: removed diff lines that start with `--`, hyphenated CSS and settings keys, and Rust lifetimes near a line's end are colored right.
+- Toggle Group: a joined group has its round corners at the outer ends in right to left layouts.
+- `audit::unnamed_controls` also reports password fields without a name.
+- CLI: `gpuicn new --theme` finds a path relative to where you run it, `update` keeps Cargo features you added, `theme set --radius` changes light and dark, `init --config-only` refuses `--theme` and `--all`, and `doctor` and `status` report what they can't read and give advice that works in crate mode.
 
 ## 0.17.0
 

@@ -1,6 +1,8 @@
 //! The app's theme: a shadcn base color (or imported CSS) in `assets/theme.css`
 //! and the generated `app_theme.rs` that turns it into a `UiTheme` pair.
 
+use std::ops::Range;
+
 use super::*;
 
 /// shadcn 4.19.0's base colors, from `apps/v4/registry/themes.ts` at the pinned commit.
@@ -121,36 +123,47 @@ pub(super) fn check_output(output: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Replaces (or adds) `--radius` in the `:root` block.
+/// Replaces `--radius` wherever the `:root` and `.dark` blocks set it, or adds it to
+/// `:root`.
 pub(super) fn with_radius(css: &str, radius: &str) -> Result<String> {
     ensure!(
         css_length_ok(radius),
         "radius must be a CSS length in rem or px, such as 0.625rem"
     );
-    let root = css
-        .find(":root")
-        .context("theme.css has no `:root` block")?;
-    let open = root + css[root..].find('{').context("theme.css `:root` block")?;
-    let close = open + css[open..].find('}').context("theme.css `:root` block")?;
-    let body = &css[open + 1..close];
-    let new_body = if let Some(start) = property_start(body, "--radius") {
-        let end = start + body[start..].find(';').unwrap_or(body.len() - start);
-        format!("{}--radius: {radius}{}", &body[..start], &body[end..])
-    } else {
-        format!("\n  --radius: {radius};{body}")
+    let text = blank_comments(css);
+    // Where each selector declares it, not `--radius-sm`.
+    let declared = |selector| -> Vec<Range<usize>> {
+        let mut found = Vec::new();
+        for block in css_blocks(&text, selector) {
+            let mut start = block.start;
+            for declaration in text[block].split(';') {
+                if let Some((name, _)) = declaration.split_once(':')
+                    && name.trim() == "--radius"
+                {
+                    let indent = declaration.len() - declaration.trim_start().len();
+                    found.push(start + indent..start + declaration.trim_end().len());
+                }
+                start += declaration.len() + 1;
+            }
+        }
+        found
     };
-    Ok(format!("{}{new_body}{}", &css[..=open], &css[close..]))
-}
-
-/// Where the declaration of `name` starts in a block body, not `--radius-sm` for `--radius`.
-fn property_start(body: &str, name: &str) -> Option<usize> {
-    body.match_indices(name)
-        .map(|(start, _)| start)
-        .find(|&start| {
-            let before = body[..start].trim_end();
-            let after = body[start + name.len()..].trim_start();
-            (before.is_empty() || before.ends_with(';')) && after.starts_with(':')
-        })
+    let mut places = declared(":root");
+    let mut css = css.to_owned();
+    let missing = places.is_empty();
+    places.extend(declared(".dark"));
+    // One block can be both, and later places go first so earlier offsets still hold.
+    places.sort_by_key(|place| std::cmp::Reverse(place.start));
+    places.dedup();
+    for place in places {
+        css.replace_range(place, &format!("--radius: {radius}"));
+    }
+    if missing {
+        let root = css_blocks(&blank_comments(&css), ":root");
+        let root = root.first().context("theme.css has no `:root` block")?;
+        css.insert_str(root.start, &format!("\n  --radius: {radius};"));
+    }
+    Ok(css)
 }
 
 // The value grammar below mirrors `UiTheme::from_shadcn_css` in
@@ -295,16 +308,35 @@ pub(super) fn css_variables(css: &str, selector: &str) -> BTreeMap<String, Strin
 
 /// Every `--name: value` declaration of one selector's blocks, in order, comments removed.
 fn css_declarations(css: &str, selector: &str) -> Vec<(String, String)> {
-    let mut text = String::with_capacity(css.len());
-    let mut rest = css;
-    while let Some(start) = rest.find("/*") {
-        text.push_str(&rest[..start]);
-        rest = rest[start + 2..]
-            .split_once("*/")
-            .map_or("", |(_, after)| after);
-    }
-    text.push_str(rest);
+    let text = blank_comments(css);
     let mut variables = Vec::new();
+    for block in css_blocks(&text, selector) {
+        for declaration in text[block].split(';') {
+            if let Some((key, value)) = declaration.split_once(':')
+                && let Some(key) = key.trim().strip_prefix("--")
+            {
+                variables.push((key.to_owned(), value.trim().to_owned()));
+            }
+        }
+    }
+    variables
+}
+
+/// `css` with spaces for its comments, so offsets into it still hold.
+fn blank_comments(css: &str) -> String {
+    let mut text = css.to_owned();
+    while let Some(start) = text.find("/*") {
+        let end = text[start + 2..]
+            .find("*/")
+            .map_or(text.len(), |end| start + 2 + end + 2);
+        text.replace_range(start..end, &" ".repeat(end - start));
+    }
+    text
+}
+
+/// The bodies of one selector's blocks in CSS without comments.
+fn css_blocks(text: &str, selector: &str) -> Vec<Range<usize>> {
+    let mut blocks = Vec::new();
     let mut selector_start = 0;
     let mut open: Option<(String, usize)> = None;
     for (index, character) in text.char_indices() {
@@ -317,13 +349,7 @@ fn css_declarations(css: &str, selector: &str) -> Vec<(String, String)> {
                 if let Some((name, body)) = open.take()
                     && name.split(',').any(|part| part.trim() == selector)
                 {
-                    for declaration in text[body..index].split(';') {
-                        if let Some((key, value)) = declaration.split_once(':')
-                            && let Some(key) = key.trim().strip_prefix("--")
-                        {
-                            variables.push((key.to_owned(), value.trim().to_owned()));
-                        }
-                    }
+                    blocks.push(body..index);
                 }
                 selector_start = index + 1;
             }
@@ -331,7 +357,7 @@ fn css_declarations(css: &str, selector: &str) -> Vec<(String, String)> {
             _ => {}
         }
     }
-    variables
+    blocks
 }
 
 /// The variables every theme needs: the neutral base color's `.dark` set.
@@ -631,6 +657,14 @@ mod tests {
                 ("radius".to_owned(), "1rem".to_owned()),
                 ("radius-sm".to_owned(), "2px".to_owned()),
             ])
+        );
+
+        // The dark theme reads `:root` and then `.dark`, so both are set, and an old
+        // value in a comment is left alone.
+        let both = ":root {\n  /* --radius: 9px; */\n  --radius: 4px;\n}\n.dark {\n  /* mine */\n  --radius: 1rem\n}\n";
+        assert_eq!(
+            with_radius(both, "0px")?,
+            ":root {\n  /* --radius: 9px; */\n  --radius: 0px;\n}\n.dark {\n  /* mine */\n  --radius: 0px\n}\n"
         );
 
         let root = Path::new("/apps/desk");

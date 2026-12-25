@@ -8,9 +8,11 @@
 //! several views, such as many messages in a transcript, and copy with
 //! Cmd+C or Ctrl+C.
 //!
-//! Images never load over the network on their own: add `MarkdownImages` to
-//! resolve each image URL through the application's media cache, and
-//! `CustomEmoji` for `:emoji:` images sized to the text.
+//! An image is fetched from its address with the application's HTTP client
+//! unless `MarkdownImages` is added, which resolves each image URL through
+//! the application's media cache. In table cells and headings an image shows
+//! as its alt text unless `MarkdownBlocks::inline` draws it. `CustomEmoji`
+//! is for `:emoji:` images sized to the text.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -20,10 +22,10 @@ use gpui_kit::component::text::{
     MarkdownPlugin, TextView, TextViewStyle, markdown_ast,
 };
 use gpui_kit::{
-    App, ClipboardItem, ElementId, FontStyle, HighlightStyle, ImageSource, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    StrikethroughStyle, StyleRefinement, Styled, StyledImage as _, StyledText, Window, div,
-    prelude::FluentBuilder as _, px, relative, rems,
+    App, ClipboardItem, ElementId, FontStyle, HighlightStyle, ImageCacheError, ImageSource,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, StrikethroughStyle, StyleRefinement, Styled, StyledImage as _,
+    StyledText, Window, div, prelude::FluentBuilder as _, px, relative, rems,
 };
 
 pub use gpui_kit::component::text::TextView as MarkdownView;
@@ -441,7 +443,9 @@ pub struct CustomEmoji {
 
 impl CustomEmoji {
     /// Matches images whose URL starts with `scheme:`, such as `"emoji"`, and
-    /// resolves the name after it, usually from a decoded-image cache.
+    /// resolves the name after it, usually from a decoded-image cache. Use
+    /// `"emoji"` when emoji show in tables: [`MarkdownBlocks`] measures only
+    /// that scheme's images as emoji, and others as wide as their alt text.
     pub fn new(
         scheme: impl Into<SharedString>,
         resolve: impl Fn(&str, &mut Window, &mut App) -> Option<ImageSource> + Send + Sync + 'static,
@@ -609,8 +613,9 @@ pub fn markdown_image_box_within(width: u32, height: u32, largest: (f32, f32)) -
 /// click-to-load [`ImagePlaceholder`], or else as its alt text in a muted
 /// frame. Images with a size from [`MarkdownImages::image_size`] take their
 /// own box, scaled to fit 360 by 200 (or [`MarkdownImages::max_size`]);
-/// others show 200px tall, at most 360px wide. Add `CustomEmoji` first so its images are not taken as ordinary
-/// images.
+/// others show 200px tall, at most 360px wide, and no larger than
+/// `max_size`. Add `CustomEmoji` first so its images are not taken as
+/// ordinary images.
 pub struct MarkdownImages {
     resolve: ImageResolver,
     on_click: Option<ImageClick>,
@@ -740,8 +745,8 @@ impl MarkdownPlugin for MarkdownImages {
             // 16:9 at the usual height when nothing gives the size.
             let (width, height) = known
                 .or(placeholder.known_size())
-                .map(|(w, h)| markdown_image_box_within(w, h, self.largest))
-                .unwrap_or((356., MARKDOWN_IMAGE_MAX_HEIGHT));
+                .unwrap_or((356, MARKDOWN_IMAGE_MAX_HEIGHT as u32));
+            let (width, height) = markdown_image_box_within(width, height, self.largest);
             return div()
                 .my(theme.space(1.))
                 .child(placeholder_in_box(
@@ -799,8 +804,8 @@ impl MarkdownPlugin for MarkdownImages {
                 (Some(source), None) => frame.child(
                     super::theme::primitives::image(source)
                         .debug_selector(|| "markdown-image".into())
-                        .h(px(MARKDOWN_IMAGE_MAX_HEIGHT))
-                        .max_w(px(MARKDOWN_IMAGE_MAX_WIDTH))
+                        .h(px(MARKDOWN_IMAGE_MAX_HEIGHT.min(self.largest.1)))
+                        .max_w(px(MARKDOWN_IMAGE_MAX_WIDTH.min(self.largest.0)))
                         .rounded(theme.radius.lg - px(1.))
                         .object_fit(ObjectFit::Contain),
                 ),
@@ -921,7 +926,8 @@ impl MarkdownBlocks {
     /// its plugins and link handler; keep `id`. When set, it renders every
     /// non-empty cell and heading. Without it, gpuicn draws a cell or heading
     /// that holds only plain, bold, italic or struck-through text as styled
-    /// text directly, without a nested Markdown view.
+    /// text directly, without a nested Markdown view, and shows an image as
+    /// its alt text.
     pub fn inline(
         mut self,
         view: impl Fn(ElementId, SharedString, &mut Window, &mut App) -> MarkdownView
@@ -962,7 +968,13 @@ impl MarkdownBlocks {
                     inline: None,
                     text_html: self.text_html,
                 };
-                markdown_with(id, source.clone(), blocks, cx)
+                // The view's own plugins, such as `MarkdownImages`, are not
+                // known here, so an image shows its alt text.
+                markdown_with(id, source.clone(), blocks, cx).image_source(|_| {
+                    ImageSource::Custom(Arc::new(|_, _| {
+                        Some(Err(ImageCacheError::Asset("not loaded".into())))
+                    }))
+                })
             }
         };
         // The block is selected and copied as a whole; its text still shows
@@ -1169,7 +1181,14 @@ impl MarkdownPlugin for MarkdownBlocks {
                             row.children
                                 .iter()
                                 .map(|cell| {
-                                    inline_source(cell.children().map_or(&[][..], |c| c), cx)
+                                    let mut cell =
+                                        inline_source(cell.children().map_or(&[][..], |c| c), cx);
+                                    // Only a table needs its pipes escaped; in code
+                                    // outside one the backslash would show.
+                                    if cell.source.contains("\\|") {
+                                        cell.source = cell.source.replace("\\|", "|").into();
+                                    }
+                                    cell
                                 })
                                 .collect(),
                         ),
@@ -1307,18 +1326,61 @@ fn collect_simple_inline(
     true
 }
 
+/// Writes the reference links of `children` inline, `[docs][1]` as
+/// `[docs](url)`: their definitions are not part of `source`, which starts at
+/// `start` in `document`.
+fn inline_references(
+    children: &[markdown_ast::Node],
+    document: &str,
+    start: usize,
+    source: &mut String,
+) {
+    // Last first, so the offsets of the ones before stay right.
+    for child in children.iter().rev() {
+        if let markdown_ast::Node::LinkReference(link) = child
+            && let Some(at) = &link.position
+            && let Some(text) = document.get(at.start.offset..at.end.offset)
+            && let Some(target) = definition(document, &link.identifier)
+        {
+            let label_end = match link.reference_kind {
+                markdown_ast::ReferenceKind::Shortcut => text.len() - 1,
+                _ => text.rfind("][").unwrap_or(text.len() - 1),
+            };
+            let from = at.start.offset - start;
+            source.replace_range(from + label_end..from + text.len(), &format!("]({target})"));
+        } else if let Some(children) = child.children() {
+            inline_references(children, document, start, source);
+        }
+    }
+}
+
+/// What `[identifier]: ` defines in `document`: its URL and title as written.
+fn definition<'a>(document: &'a str, identifier: &str) -> Option<&'a str> {
+    document.lines().find_map(|line| {
+        let (label, target) = line.trim_start().strip_prefix('[')?.split_once("]:")?;
+        let label: Vec<_> = label.split_whitespace().collect();
+        let target = target.trim();
+        (label.join(" ").to_lowercase() == identifier && !target.is_empty()).then_some(target)
+    })
+}
+
 /// The inline Markdown of `children`, escaped to parse as one paragraph,
 /// and its runs for measuring.
 fn inline_source(children: &[markdown_ast::Node], cx: &MarkdownParseContext<'_>) -> InlineSource {
     let source = match (children.first(), children.last()) {
         (Some(first), Some(last)) => match (first.position(), last.position()) {
-            (Some(start), Some(end)) => cx
-                .source()
-                .get(start.start.offset..end.end.offset)
-                .unwrap_or_default(),
-            _ => "",
+            (Some(start), Some(end)) => {
+                let start = start.start.offset;
+                let source = cx.source().get(start..end.end.offset);
+                let mut source = source.unwrap_or_default().to_string();
+                if !source.is_empty() {
+                    inline_references(children, cx.source(), start, &mut source);
+                }
+                source
+            }
+            _ => String::new(),
         },
-        _ => "",
+        _ => String::new(),
     };
     let mut runs = Vec::new();
     collect_runs(children, Run::Text, &mut runs);
@@ -1406,7 +1468,9 @@ fn measure(
     window: &mut Window,
 ) -> f32 {
     let weight = |run: Run| {
-        if bold || run == Run::Strong {
+        if run == Run::Strong {
+            gpui_kit::FontWeight::BOLD
+        } else if bold {
             gpui_kit::FontWeight::SEMIBOLD
         } else {
             gpui_kit::FontWeight::NORMAL
@@ -1470,11 +1534,19 @@ pub fn selection_root(id: impl Into<ElementId>) -> gpui_kit::Stateful<gpui_kit::
         .size_full()
         .relative()
         // GPUI Kit's views copy the raw selection themselves; a selection
-        // across messages with copy prefixes is copied here first.
+        // across messages with copy prefixes is copied here first. A focused
+        // field goes before it, and passes Copy on when it has no selection.
         .capture_action(|_: &gpui_kit::base::input::Copy, window, cx| {
-            let text = TextSelection::selected_text(window, cx);
-            if super::message::has_copy_groups(&text) && copy_selection(window, cx) {
+            let stack = window.context_stack();
+            if !stack.iter().any(|context| context.contains("Input"))
+                && copy_message_selection(window, cx)
+            {
                 cx.stop_propagation();
+            }
+        })
+        .on_action(|_: &gpui_kit::base::input::Copy, window, cx| {
+            if !copy_message_selection(window, cx) {
+                cx.propagate();
             }
         })
         .on_key_down(|event, window, cx| {
@@ -1491,6 +1563,12 @@ pub fn selection_root(id: impl Into<ElementId>) -> gpui_kit::Stateful<gpui_kit::
             }
         })
         .child(TextSelectionLayer)
+}
+
+/// [`copy_selection`] when the selection has messages with a copy prefix.
+fn copy_message_selection(window: &mut Window, cx: &mut App) -> bool {
+    let text = TextSelection::selected_text(window, cx);
+    super::message::has_copy_groups(&text) && copy_selection(window, cx)
 }
 
 /// Copies the window's text selection to the clipboard. Returns `false` when
@@ -1886,5 +1964,97 @@ mod image_tests {
         ];
         assert!(collect_simple_inline(&nodes, 0, &mut text, &mut highlights));
         assert_eq!(text, "Multi line heading\nnext");
+    }
+
+    #[gpui_kit::test]
+    fn images_in_cells_and_headings_are_not_fetched(cx: &mut TestAppContext) {
+        use gpui_kit::http_client::{FakeHttpClient, Response};
+        cx.update(super::super::theme::init);
+        let requests = Arc::new(AtomicUsize::new(0));
+        cx.update(|cx| {
+            let requests = requests.clone();
+            cx.set_http_client(FakeHttpClient::create(move |_| {
+                requests.fetch_add(1, Ordering::SeqCst);
+                async {
+                    Ok(Response::builder()
+                        .status(404)
+                        .body(Default::default())
+                        .unwrap())
+                }
+            }));
+        });
+        struct Pictures;
+        impl Render for Pictures {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(480.)).child(
+                    markdown(
+                        "pictures",
+                        "# ![a](https://example.com/a.png)\n\n\
+                         | ![b](https://example.com/b.png) |\n| --- |\n| c |",
+                        cx,
+                    )
+                    .plugin(MarkdownImages::new(|_, _, _| None)),
+                )
+            }
+        }
+        let window = cx.add_window(|_, _| Pictures);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        for _ in 0..3 {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        }
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+    }
+
+    #[gpui_kit::test]
+    fn cells_and_headings_keep_their_reference_links(cx: &mut TestAppContext) {
+        let calls = inline_calls(
+            "# See **[docs][Guide]** and [site]\n\n\
+             | Col |\n| --- |\n| [a][] [b][none] |\n\n\
+             [guide]: https://example.com/guide \"Guide\"\n\
+             [site]: <https://example.com>\n[a]: /a\n",
+            cx,
+        );
+        for expected in [
+            "See **[docs](https://example.com/guide \"Guide\")** and [site](<https://example.com>)",
+            "[a](/a) [b][none]",
+        ] {
+            assert!(
+                calls.iter().any(|src| src.as_ref() == expected),
+                "inline called with {expected:?}: {calls:?}"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn code_in_a_cell_shows_an_escaped_pipe_as_a_pipe(cx: &mut TestAppContext) {
+        let calls = inline_calls("| Col |\n| --- |\n| `x \\| y` |\n", cx);
+        assert!(calls.iter().any(|src| src == "`x | y`"), "{calls:?}");
+    }
+
+    #[gpui_kit::test]
+    fn an_image_of_unknown_size_keeps_within_the_largest_size(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        struct Unknown;
+        impl Render for Unknown {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(300.)).child(
+                    markdown("unknown", "![Chart](https://example.com/chart.png)", cx).plugin(
+                        MarkdownImages::new(|_, _, _| None)
+                            .max_size(300., 500.)
+                            .placeholder(|_, _, _| {
+                                Some(ImagePlaceholder::new("example.com", |_, _, _| {}))
+                            }),
+                    ),
+                )
+            }
+        }
+        let window = cx.add_window(|_, _| Unknown);
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let frame = cx
+            .debug_bounds("markdown-image-placeholder")
+            .expect("the placeholder is drawn");
+        assert_eq!(frame.size.width, px(300.));
     }
 }

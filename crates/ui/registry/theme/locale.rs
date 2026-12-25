@@ -336,7 +336,8 @@ pub enum UiText {
     Close,
     /// "Close notification", on toasts.
     CloseNotification,
-    /// "Loading", the spinner's accessible name.
+    /// "Loading", the spinner's accessible name, and with "…" after it the
+    /// row of a list that is loading.
     Loading,
     /// "Read only", announced on read-only fields.
     ReadOnly,

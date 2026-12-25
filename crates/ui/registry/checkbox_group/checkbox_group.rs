@@ -120,7 +120,8 @@ impl RenderOnce for CheckboxGroup {
                     .use_keyed_state((item.id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
                     .read(cx)
                     .clone();
-                let focused = focus.is_focused(window) && !disabled;
+                let focused =
+                    focus.is_focused(window) && window.last_input_was_keyboard() && !disabled;
                 let change = self.on_change.clone();
                 let mut next = self.value.clone();
                 next.retain(|value| value != &item.value);

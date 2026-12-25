@@ -93,7 +93,7 @@ impl RenderOnce for Slider {
             .read(cx)
             .clone()
             .tab_stop(!self.disabled);
-        let focused = focus.is_focused(window);
+        let focused = focus.is_focused(window) && window.last_input_was_keyboard();
         let thumb_focus = focus.clone();
         let thumb = SliderThumb::new(&self.state)
             .disabled(self.disabled)

@@ -122,7 +122,7 @@ impl HourCycle {
             })
             .unwrap_or("");
         let twelve_hour_regions = [
-            "us", "ca", "au", "nz", "in", "ph", "pk", "eg", "sa", "co", "mx", "bd", "my",
+            "us", "ca", "au", "nz", "in", "ph", "pk", "eg", "sa", "co", "mx", "bd", "my", "kr",
         ];
         if twelve_hour_regions.contains(&region)
             || (region.is_empty() && ["en", "hi", "ar", "bn", "ko", "ur"].contains(&language))
@@ -164,7 +164,9 @@ pub struct DateTimeState {
     time: CalendarTime,
     cycle: HourCycle,
     segment: TimeSegment,
-    typed: Option<u8>,
+    /// The first digit typed into the segment, and the time before it: the
+    /// digit alone can be outside the limits, which then move the whole time.
+    typed: Option<(u8, CalendarTime)>,
     min: Option<(CalendarDate, CalendarTime)>,
     max: Option<(CalendarDate, CalendarTime)>,
     focus: FocusHandle,
@@ -226,7 +228,12 @@ impl DateTimeState {
     ) {
         self.calendar
             .update(cx, |calendar, cx| calendar.set_selected(date, cx));
-        self.time = self.bounded(time, cx);
+        let time = self.bounded(time, cx);
+        // An app may set the value it was just told; that is no new entry.
+        if time != self.time {
+            self.typed = None;
+        }
+        self.time = time;
         cx.notify();
     }
 
@@ -311,6 +318,7 @@ impl DateTimeState {
     }
 
     fn step(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.typed = None;
         let CalendarTime { hour, minute } = self.time;
         let time = match self.segment {
             TimeSegment::Hour => CalendarTime {
@@ -337,13 +345,14 @@ impl DateTimeState {
             TimeSegment::Period => return,
         };
         let value = match self.typed {
-            Some(first) if first * 10 + digit <= limit => first * 10 + digit,
+            Some((first, _)) if first * 10 + digit <= limit => first * 10 + digit,
             _ => digit,
         };
         // A second digit, or a first that no second could follow, moves on.
         let complete = self.typed.is_some() || value * 10 > limit;
-        self.typed = (!complete).then_some(value);
-        let CalendarTime { hour, minute } = self.time;
+        let before = self.typed.map_or(self.time, |(_, before)| before);
+        self.typed = (!complete).then_some((value, before));
+        let CalendarTime { hour, minute } = before;
         let time = match self.segment {
             TimeSegment::Hour if self.cycle == HourCycle::H12 => {
                 let afternoon = hour >= 12;
@@ -385,6 +394,7 @@ impl DateTimeState {
             "left" => self.move_segment(-1, cx),
             "right" => self.move_segment(1, cx),
             "a" | "p" if self.cycle == HourCycle::H12 => {
+                self.typed = None;
                 let afternoon = key == "p";
                 let CalendarTime { hour, minute } = self.time;
                 let hour = hour % 12 + if afternoon { 12 } else { 0 };
@@ -430,8 +440,12 @@ impl RenderOnce for TimeField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
+        let focused = self.state.read(cx).focus.is_focused(window);
+        if !focused {
+            // A digit typed before the field lost focus is a whole number.
+            self.state.update(cx, |state, _| state.typed = None);
+        }
         let state = self.state.read(cx);
-        let focused = state.focus.is_focused(window);
         let time = state.time;
         let cycle = state.cycle;
         let current = state.segment;
@@ -689,6 +703,8 @@ mod tests {
         assert_eq!(HourCycle::for_locale("es-419"), HourCycle::H23);
         assert_eq!(HourCycle::for_locale("en_US.UTF-8"), HourCycle::H12);
         assert_eq!(HourCycle::for_locale("fr-x-us"), HourCycle::H23);
+        assert_eq!(HourCycle::for_locale("ko"), HourCycle::H12);
+        assert_eq!(HourCycle::for_locale("ko-KR"), HourCycle::H12);
         let time = CalendarTime::new(0, 5).unwrap();
         assert_eq!(time.label(HourCycle::H12), "12:05 AM");
         assert_eq!(time.label(HourCycle::H23), "00:05");
@@ -758,5 +774,64 @@ mod tests {
         });
         cx.simulate_keystrokes("left left up");
         cx.update(|_, cx| assert_eq!(state.read(cx).time(), CalendarTime::new(14, 0).unwrap()));
+    }
+
+    /// A state for today at 14:00, no earlier than 13:37.
+    fn this_afternoon(cx: &mut Context<DateTimeState>) -> DateTimeState {
+        let today = CalendarDate::new(2026, 3, 14).unwrap();
+        let mut state = DateTimeState::new(cx);
+        state.set_limits(Some((today, CalendarTime::new(13, 37).unwrap())), None, cx);
+        state.set_value(Some(today), CalendarTime::new(14, 0).unwrap(), cx);
+        state
+    }
+
+    fn press(state: &Entity<DateTimeState>, keys: &str, cx: &mut TestAppContext) -> CalendarTime {
+        state.update(cx, |state, cx| {
+            for key in keys.split(' ') {
+                assert!(state.handle_key(key, cx));
+            }
+            state.time()
+        })
+    }
+
+    /// The first digit of an hour can be before the limit; the limit it is
+    /// held at does not change the minute.
+    #[gpui_kit::test]
+    fn typing_an_hour_keeps_the_minute(cx: &mut TestAppContext) {
+        let state = cx.update(|cx| cx.new(this_afternoon));
+        assert_eq!(press(&state, "1 5", cx), CalendarTime::new(15, 0).unwrap());
+
+        let state = cx.update(|cx| cx.new(this_afternoon));
+        state.update(cx, |state, cx| state.set_hour_cycle(HourCycle::H12, cx));
+        assert_eq!(press(&state, "1 1", cx), CalendarTime::new(23, 0).unwrap());
+        // An hour before the limit is still held at it.
+        assert_eq!(
+            press(&state, "left 1 right", cx),
+            CalendarTime::new(13, 37).unwrap()
+        );
+    }
+
+    /// Another way of changing the time ends the number being typed.
+    #[gpui_kit::test]
+    fn a_step_starts_a_new_number(cx: &mut TestAppContext) {
+        let state = cx.update(|cx| cx.new(DateTimeState::new));
+        assert_eq!(
+            press(&state, "1 up 2", cx),
+            CalendarTime::new(2, 0).unwrap()
+        );
+
+        let state = cx.update(|cx| cx.new(DateTimeState::new));
+        press(&state, "1", cx);
+        state.update(cx, |state, cx| {
+            state.set_value(None, CalendarTime::new(8, 30).unwrap(), cx)
+        });
+        assert_eq!(press(&state, "2", cx), CalendarTime::new(2, 30).unwrap());
+
+        let state = cx.update(|cx| cx.new(DateTimeState::new));
+        state.update(cx, |state, cx| state.set_hour_cycle(HourCycle::H12, cx));
+        assert_eq!(
+            press(&state, "1 p 2", cx),
+            CalendarTime::new(14, 0).unwrap()
+        );
     }
 }

@@ -135,7 +135,8 @@ impl RenderOnce for RadioGroup {
                 let checked = Some(index) == selected;
                 let disabled = self.disabled || item.disabled;
                 let handle = focus.handles[index].as_ref();
-                let focused = handle.is_some_and(|h| h.is_focused(window));
+                let focused = handle.is_some_and(|h| h.is_focused(window))
+                    && window.last_input_was_keyboard();
                 let change = self.on_change.clone();
                 let circle =
                     focus::shown(control::radio_dot(div(), &theme, checked), &theme, focused);
