@@ -61,33 +61,27 @@ impl Showcase {
                             .text_color(menu_theme.colors.muted_foreground)
                             .child(if row.item.disabled { "Locked" } else { "M" }),
                     );
-                let menu =
-                    window
-                        .use_keyed_state((row.item.id.clone(), "menu"), cx, |_, cx| {
-                            cx.new(|cx| {
-                                MenuState::new(
-                                    [MenuItem::new("inspect-selection", "Inspect selection")
-                                        .on_click(move |_, _, cx| {
-                                            if let Some(item) = state
-                                                .index_of(&target)
-                                                .and_then(|index| state.item(index))
-                                            {
-                                                let count = state.selected_count();
-                                                let _ = view.update(cx, |this, cx| {
-                                                    this.virtual_note = format!(
-                                                        "Inspect {} · {count} selected",
-                                                        item.label
-                                                    );
-                                                    cx.notify();
-                                                });
-                                            }
-                                        })],
-                                    cx,
-                                )
-                            })
-                        })
-                        .read(cx)
-                        .clone();
+                let menu = window.use_keyed_state((row.item.id.clone(), "menu"), cx, |_, cx| {
+                    MenuState::new(
+                        [MenuItem::new("inspect-selection", "Inspect selection")
+                            .on_click(move |_, _, cx| {
+                                if let Some(item) = state
+                                    .index_of(&target)
+                                    .and_then(|index| state.item(index))
+                                {
+                                    let count = state.selected_count();
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.virtual_note = format!(
+                                            "Inspect {} · {count} selected",
+                                            item.label
+                                        );
+                                        cx.notify();
+                                    });
+                                }
+                            })],
+                        cx,
+                    )
+                });
                 context_menu(&menu, "File actions", content)
                     .w_full()
                     .disabled(row.item.disabled)
