@@ -40,8 +40,9 @@ are set, the repository variables below
 
 The value is a `runs-on` value written as JSON. Deleting a variable sends the
 jobs back to GitHub's runners at once: do that when a machine is down, since a
-job waits up to a day for an offline runner. Pull requests from forks always
-get GitHub's runners, so their code never runs on these machines.
+job waits up to a day for an offline runner. CI's `rust` job ignores the
+variables: it names its runner, `karya-ci-macos`, in `ci.yml`, so change it
+there. Pull requests from forks always get GitHub's runners, so their code never runs on these machines.
 
 The runners must be available to this repository: register them at the
 karyalabs organization level (Settings → Actions → Runners) in a runner group
@@ -51,7 +52,7 @@ What runs where once both are set:
 
 | Workflow | Job | Runner |
 | --- | --- | --- |
-| CI | `rust` | self-hosted macOS |
+| CI | `rust` | `karya-ci-macos`, whatever the variables say |
 | CI | `linux` | GitHub's Ubuntu on pull requests, self-hosted Linux on main |
 | CI | `wasm` | self-hosted Linux |
 | Verify release | `registry-install` | self-hosted macOS |

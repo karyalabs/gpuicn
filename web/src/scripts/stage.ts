@@ -25,15 +25,20 @@ if (
   const picture = () => {
     if (still) still.src = `/shots/gpuicn-${root.dataset.theme === "dark" ? "dark" : "light"}.webp`
   }
+  let starting = false
   // The blocks come out of the control they are paused with. Unasked, they do so
   // only where that doesn't cross the words: at the top of the page, with the
   // logo beside them.
   const start = async (pressed = false) => {
+    if (starting) return
+    starting = true
     picture()
     try {
       stage = (await import(/* @vite-ignore */ STAGE)).start(pressed || (scrollY < innerHeight && innerWidth >= 960) ? button : undefined)
     } catch {
       return
+    } finally {
+      starting = false
     }
     show(true)
   }
@@ -71,7 +76,6 @@ if (
       stage = undefined
       show(false)
     } else {
-      show(true)
       start(true)
     }
   })

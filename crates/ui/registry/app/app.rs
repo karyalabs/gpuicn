@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 
-use gpui_kit::{App, SharedString, TitlebarOptions, WindowOptions};
+use gpui_kit::{App, SharedString, WindowOptions};
 
 use super::theme::{Appearance, UiTheme, init};
 
@@ -74,11 +74,8 @@ impl AppConfig {
         UiTheme::set_pair(cx, self.light, self.dark);
         UiTheme::set_appearance(cx, self.appearance);
         let mut options = self.window.unwrap_or_default();
-        let titlebar = options
-            .titlebar
-            .get_or_insert_with(TitlebarOptions::default);
-        if titlebar.title.is_none() {
-            titlebar.title = Some(self.title);
+        if let Some(titlebar) = &mut options.titlebar {
+            titlebar.title.get_or_insert(self.title);
         }
         options
     }
@@ -173,6 +170,36 @@ mod tests {
                 super::super::theme::ThemeMode::Light
             );
             assert_eq!(UiTheme::read(cx).text_scale, 1.0);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_window_without_a_title_bar_stays_without_one(cx: &mut TestAppContext) {
+        let config = AppConfig::new("Matty")
+            .fonts([])
+            .window_options(WindowOptions {
+                titlebar: None,
+                ..Default::default()
+            });
+        let options = cx.update(|cx| config.install(cx));
+        assert!(options.titlebar.is_none());
+    }
+
+    #[gpui_kit::test]
+    fn a_light_theme_with_stock_colors_keeps_its_other_changes(cx: &mut TestAppContext) {
+        let light = |text_scale| {
+            let mut theme = UiTheme::neutral_light();
+            theme.text_scale = text_scale;
+            theme
+        };
+        let config = AppConfig::new("Matty")
+            .themes(light(1.25), UiTheme::neutral_dark())
+            .fonts([]);
+        cx.update(|cx| config.install(cx));
+        cx.update(|cx| {
+            assert_eq!(UiTheme::read(cx).text_scale, 1.25);
+            UiTheme::set_pair(cx, light(1.5), UiTheme::neutral_dark());
+            assert_eq!(UiTheme::read(cx).text_scale, 1.5);
         });
     }
 }

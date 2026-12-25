@@ -1,11 +1,31 @@
 use crate::*;
 
 impl Showcase {
-    pub(crate) fn message_preview(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn message_preview(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let image = "https://raw.githubusercontent.com/devaryakjha/devaryakjha/6526e3d7415b2fb573ba3da4523b5c6948aa5d08/avatar.png";
-        let reacted = self.checked;
-        let toggle = cx.listener(|this, emoji: &SharedString, _, cx| {
-            this.checked = !this.checked;
+        // The emoji you reacted with.
+        let mine = window.use_keyed_state("message.mine", cx, |_, _| Vec::<SharedString>::new());
+        let reaction = |emoji: &'static str, others: usize, tooltip: &'static str, own_tooltip: &'static str| {
+            let reacted = mine.read(cx).iter().any(|own| own == emoji);
+            Reaction::new(emoji, others + usize::from(reacted), reacted)
+                .tooltip(if reacted { own_tooltip } else { tooltip })
+        };
+        let reactions = [
+            reaction("🎉", 3, "Sam, Lee and Kai", "You, Sam, Lee and Kai"),
+            reaction("👀", 1, "Sam", "You and Sam"),
+            reaction(
+                ":arya:",
+                2,
+                "Sam and Lee reacted with :arya:",
+                "You, Sam and Lee reacted with :arya:",
+            )
+            .image(image),
+        ];
+        let toggle = cx.listener(move |this, emoji: &SharedString, _, cx| {
+            mine.update(cx, |mine, _| match mine.iter().position(|own| own == emoji) {
+                Some(index) => drop(mine.remove(index)),
+                None => mine.push(emoji.clone()),
+            });
             this.demo_action = format!("Toggled {emoji}");
             cx.notify();
         });
@@ -63,19 +83,7 @@ impl Showcase {
                         cx.notify();
                     }))
                     .actions(actions("message.first", cx))
-                    .reactions([
-                        Reaction::new("🎉", if reacted { 4 } else { 3 }, reacted).tooltip(
-                            if reacted {
-                                "You, Sam, Lee and Kai"
-                            } else {
-                                "Sam, Lee and Kai"
-                            },
-                        ),
-                        Reaction::new("👀", 1, false).tooltip("Sam"),
-                        Reaction::new(":arya:", 2, false)
-                            .image(image)
-                            .tooltip("Sam and Lee reacted with :arya:"),
-                    ])
+                    .reactions(reactions)
                     .aria_description("Arya, 10:42 AM, 3 reactions")
                     .on_reaction(toggle)
                     .on_add_reaction(|_, _, _| {})

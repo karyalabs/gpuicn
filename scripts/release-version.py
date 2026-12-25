@@ -82,11 +82,13 @@ def bump(version):
         path.write_text(text)
     # Components added since the last release carry `since = "next"`; this
     # release is the one that ships them, and the site's "New" badges read it.
+    # A prerelease ships them as the version it leads to.
+    since = version.split("-")[0]
     registry = ROOT / "registry.toml"
     text = registry.read_text()
     stamped = text.count(NEXT)
-    registry.write_text(text.replace(NEXT, f'since = "{version}"'))
-    print(f"Stamped {stamped} new component(s) with since = \"{version}\"")
+    registry.write_text(text.replace(NEXT, f'since = "{since}"'))
+    print(f"Stamped {stamped} new component(s) with since = \"{since}\"")
     subprocess.run(["cargo", "update", "--workspace"], cwd=ROOT, check=True)
     notes = ROOT / f"docs/releases/v{version}.md"
     if not notes.exists():

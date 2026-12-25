@@ -2,7 +2,7 @@ use crate::*;
 
 /// Destructive
 ///
-/// An alert dialog only closes through its buttons. Style the action to match what it does.
+/// An alert dialog closes through its buttons or Escape, not a press outside. Style the action to match what it does.
 pub(crate) fn destructive(
     _view: &Showcase,
     window: &mut Window,
