@@ -346,8 +346,8 @@ impl CalendarState {
 
     /// Marks `date` as today, for apps that know the reader's time zone.
     pub fn set_today(&mut self, date: CalendarDate, cx: &mut Context<Self>) {
-        if self.cursor == self.today && self.selected.is_none() {
-            self.cursor = date;
+        if self.cursor == self.clamp(self.today) && self.selected.is_none() {
+            self.cursor = self.clamp(date);
         }
         self.today = date;
         cx.notify();
@@ -911,5 +911,25 @@ mod tests {
         cx.simulate_keystrokes("escape");
         assert_eq!(events.borrow().as_slice(), [CalendarEvent::Cancel]);
         assert!(!marked.get(), "the app's shortcut doesn't run");
+    }
+
+    /// The cursor starts on a day that can be picked, whichever of the
+    /// limits and today is set first.
+    #[gpui_kit::test]
+    fn the_cursor_starts_inside_the_limits(cx: &mut TestAppContext) {
+        let limits = (Some(date(2026, 3, 20)), Some(date(2026, 3, 31)));
+        for limits_first in [true, false] {
+            let state = cx.update(|cx| cx.new(CalendarState::new));
+            state.update(cx, |state, cx| {
+                if limits_first {
+                    state.set_limits(limits.0, limits.1, cx);
+                }
+                state.set_today(date(2026, 3, 14), cx);
+                if !limits_first {
+                    state.set_limits(limits.0, limits.1, cx);
+                }
+                assert_eq!(state.cursor(), date(2026, 3, 20));
+            });
+        }
     }
 }

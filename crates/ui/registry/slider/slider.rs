@@ -95,7 +95,7 @@ impl RenderOnce for Slider {
             .read(cx)
             .clone()
             .tab_stop(!self.disabled);
-        let focused = focus.is_focused(window);
+        let focused = focus.is_focused(window) && window.last_input_was_keyboard();
         let click_focus = focus.clone();
         let thumb_focus = focus.clone();
         let input_state = self.state.clone();
@@ -242,10 +242,19 @@ fn update_value(state: &Entity<SliderState>, value: f32, window: &mut Window, cx
         return;
     }
     state.update(cx, |state, cx| {
-        let min = state.min_value();
-        let value = (min + ((value - min) / state.step_value()).round() * state.step_value())
-            .clamp(min, state.max_value());
-        state.set_value(value, window, cx);
-        state.handle_release(cx);
+        let (min, max) = (state.min_value(), state.max_value());
+        // The ends count even where the steps from `min` don't land on them.
+        let value = if value <= min || value >= max {
+            value
+        } else {
+            min + ((value - min) / state.step_value()).round() * state.step_value()
+        };
+        let value = SliderValue::Single(value.clamp(min, max));
+        if value != state.value() {
+            state.set_value(value, window, cx);
+            // A key press is a whole change, as a drag and its release are.
+            cx.emit(SliderEvent::Change(value));
+            cx.emit(SliderEvent::Release(value));
+        }
     });
 }

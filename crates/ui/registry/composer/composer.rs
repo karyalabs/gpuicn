@@ -167,15 +167,19 @@ pub fn in_code(text: &str, offset: usize) -> bool {
         if run < 3 {
             continue;
         }
+        let after = &trimmed[run..];
         fence = match fence {
-            None => Some((marker, run)),
-            Some((open, length)) if open == marker && run >= length => None,
+            // Backticks after the run make it a code span: ```like this```.
+            None if marker == '~' || !after.contains('`') => Some((marker, run)),
+            Some((open, length)) if open == marker && run >= length && after.trim().is_empty() => {
+                None
+            }
             open => open,
         };
     }
     let line = &before[line_start..];
     let trimmed = line.trim_start();
-    if fence.is_some() || trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+    if fence.is_some() || trimmed.starts_with("~~~") {
         return true;
     }
     // A span opens with a run of backticks and closes with a run as long.
@@ -1143,6 +1147,21 @@ mod tests {
         assert_eq!(
             active_trigger("`code` @ar", 10, &TRIGGERS),
             Some(('@', 7, "ar"))
+        );
+        assert_eq!(
+            active_trigger("```ls``` @ar", 12, &TRIGGERS),
+            Some(('@', 9, "ar")),
+            "backticks after a run make it a span, not a fence"
+        );
+        assert_eq!(
+            active_trigger("```ls```\n@ar", 12, &TRIGGERS),
+            Some(('@', 9, "ar"))
+        );
+        assert_eq!(active_trigger("```rust @x", 10, &TRIGGERS), None);
+        assert_eq!(
+            active_trigger("```\n```rs\n@x", 12, &TRIGGERS),
+            None,
+            "a fence closes only on a bare run"
         );
         assert_eq!(
             active_trigger("```\nx\n```\n@ar", 13, &TRIGGERS),

@@ -91,7 +91,8 @@ pub fn format_keystroke(keystroke: &Keystroke, os: OperatingSystem) -> SharedStr
     let named = match (key, mac) {
         ("enter", true) => Some("↩"),
         ("escape", true) => Some("⎋"),
-        ("backspace" | "delete", true) => Some("⌫"),
+        ("backspace", true) => Some("⌫"),
+        ("delete", true) => Some("⌦"),
         ("tab", true) => Some("⇥"),
         ("up", true) => Some("↑"),
         ("down", true) => Some("↓"),
@@ -206,6 +207,8 @@ fn key_parts(keys: &str, size: gpui_kit::Pixels, color: gpui_kit::Hsla) -> Vec<A
             parts.push(lucide(icon).size(size).text_color(color).into_any_element());
         } else if symbol == '⎋' {
             text.push_str("Esc");
+        } else if symbol == '⌦' {
+            text.push_str("Del");
         } else {
             text.push(symbol);
         }
@@ -240,5 +243,7 @@ mod tests {
         assert_eq!(format_shortcut("escape", linux).as_ref(), "Esc");
         assert_eq!(format_shortcut("alt-up", mac).as_ref(), "⌥↑");
         assert_eq!(format_shortcut("secondary-,", linux).as_ref(), "Ctrl+,");
+        assert_eq!(format_shortcut("cmd-backspace", mac).as_ref(), "⌘⌫");
+        assert_eq!(format_shortcut("cmd-delete", mac).as_ref(), "⌘⌦");
     }
 }

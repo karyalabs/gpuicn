@@ -6,8 +6,8 @@
 //! that list. Each visible row paints its own slice of the graph: the edges
 //! entering from the row above, the node, and the edges leaving for the row
 //! below. Only visible rows are painted, so the graph stays aligned through
-//! scrolling, resizing and refreshes. Lane colors come from the theme's chart
-//! palette, and node kinds differ by shape, never by color alone.
+//! scrolling, resizing and refreshes. Lane colors are hues around the theme's
+//! `info` color, and node kinds differ by shape, never by color alone.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -435,7 +435,7 @@ impl CommitGraph {
     }
 
     /// Lanes drawn before the column clips (at least 1; default 12). Edges past
-    /// the limit are drawn at the edge, and a fade marks the clipped rows.
+    /// the limit are drawn at the edge, and three dots mark the clipped rows.
     #[must_use]
     pub fn max_lanes(mut self, lanes: usize) -> Self {
         self.max_lanes = lanes.max(1);

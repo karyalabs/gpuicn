@@ -126,8 +126,8 @@ html {
   html {
     scroll-behavior: smooth;
   }
-  /* Same-site navigations cross-fade only the reading column; the header and
-     spine stay put, so moving between chapters does not flash the page. */
+  /* Same-site navigations cross-fade the page quickly; the spine stays put, so
+     moving between chapters does not flash. */
   @view-transition {
     navigation: auto;
   }

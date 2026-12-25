@@ -82,9 +82,9 @@ value.
 
 Every visible change comes with before and after screenshots at the same
 window size, light and dark. `scripts/screenshots.mjs` shoots the whole
-catalog from the built site and diffs it against the newest folder under
-`docs/screenshots/`; CI attaches the sheet to each run and each release ships
-it as `catalog-screenshots-<tag>.zip`. Release notes link the sheet.
+catalog from the built site; the release verification diffs it against the
+previous release's sheet, and each release ships it as
+`catalog-screenshots-<tag>.zip`. Release notes link the sheet.
 
 ## Keeping apps consistent with little effort
 

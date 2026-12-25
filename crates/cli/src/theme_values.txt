@@ -13,6 +13,7 @@ ok background: rgba(255, 255, 255, 0.5)
 ok background: #fff
 ok background: #ffffff80
 ok background: OKLCH(1 0 0) !important
+ok background: hsl(220 70 50)
 ok chart-1: oklch(0.646 0.222 41.116deg)
 ok link: #0a84ff
 ok sidebar-background: 0 0% 98%

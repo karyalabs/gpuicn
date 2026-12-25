@@ -11,11 +11,11 @@ requests are welcome; say which checks you ran.
 | `crates/ui/registry/<module>/` | Component source. `gpuicn add` copies it into apps, and the `gpuicn` crate compiles it for crate mode. Mark cross-module helpers `#[doc(hidden)] pub`, never `pub(crate)`: an ejected component reaches them from outside the crate. |
 | `registry.toml` | The one list of components: title, description, category, source dependencies and the release each first shipped in (`since`). The registry JSON, the website's pages and the gallery app are generated from it. |
 | `crates/ui` | The `gpuicn` crate: compiles the registry via `#[path]` modules, plus tests and examples. It is published for crate mode. |
-| `crates/cli` | The `gpuicn` CLI (`init`, `new`, `add`, `status`, `diff`, `remove`, `build`). |
+| `crates/cli` | The `gpuicn` CLI (`gpuicn --help` lists its commands). |
 | `site/` | The GPUI/WASM previews (one file per component under `site/src/previews/`), the gallery app (`site/src/gallery.rs`, native and at `/app/` on the website) and the gpuicn Workspace example app. |
 | `xtask/` | `cargo xtask new-component <name> --category <id>` scaffolds a component in every place above. |
 | `web/` | The catalog website: static Astro pages with plain CSS, built with Bun. `bun run build` regenerates the catalog data first. |
-| `fixtures/registry-install` | A consumer app CI installs every component into. |
+| `fixtures/registry-install` | A consumer app the release verification installs every component into. |
 | `docs/` | User docs, per-component platform notes (`docs/parity/`) and release notes. |
 | `release-pins.toml` | Every pinned upstream version and hash. |
 
@@ -54,9 +54,10 @@ git diff --exit-code -- registry.json site/pages/r
 ```
 
 Any change under `crates/ui/registry/` changes the generated registry; commit the
-rebuilt `registry.json` and `site/pages/r`. CI also installs every component
-into `fixtures/registry-install` with the native CLI and the stock shadcn CLI,
-compares the copies byte for byte, and builds the WASM catalog.
+rebuilt `registry.json` and `site/pages/r`. The release verification
+(`verify.yml`) also installs every component into `fixtures/registry-install`
+with the native CLI and the stock shadcn CLI, compares the copies byte for byte,
+and builds the WASM catalog.
 
 ## Design rules are checked
 
@@ -71,10 +72,10 @@ test tells you which baseline lines to lower. After adding a rule, run the test
 once with `REGISTRY_LINT_WRITE_BASELINE=1` to record the current state.
 
 `scripts/screenshots.mjs` shoots every preview in light and dark mode from the
-built site and writes a Markdown sheet, comparing against the newest folder in
-`docs/screenshots/`. The release verification runs it and uploads the sheet as
-the `screenshots` artifact; run it locally for a pull request that changes
-how anything looks:
+built site and writes a Markdown sheet, comparing against the folder `--compare`
+names. The release verification compares with the previous release and uploads
+the sheet as the `screenshots` artifact; run it locally for a pull request that
+changes how anything looks:
 
 ```sh
 (cd site && trunk build --release --public-url /gpuicn/demo/ --dist ../web/public/demo)

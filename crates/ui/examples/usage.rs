@@ -1323,14 +1323,16 @@ mod date_picker {
 }
 
 mod date_time_picker {
+    use crate::ui::calendar::CalendarDate;
     use crate::ui::date_time_picker::*;
     use gpui_kit::{App, AppContext as _, Entity, IntoElement};
 
     // Schedule a message: the locale's clock, and nothing in the past.
-    fn state(cx: &mut App) -> Entity<DateTimeState> {
+    fn state(now: (CalendarDate, CalendarTime), cx: &mut App) -> Entity<DateTimeState> {
         cx.new(|cx| {
             let mut state = DateTimeState::new(cx);
             state.set_hour_cycle(HourCycle::for_locale("en-US"), cx);
+            state.set_limits(Some(now), None, cx);
             state
         })
     }
@@ -1450,9 +1452,11 @@ mod diff {
 
     fn example(patch: &str, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Parse once and keep the state; call `set_files` when the patch changes.
-        let files = DiffFile::parse(patch).unwrap_or_default();
         let state = window
-            .use_keyed_state("diff", cx, |_, cx| cx.new(|cx| DiffState::new(files, cx)))
+            .use_keyed_state("diff", cx, |_, cx| {
+                let files = DiffFile::parse(patch).unwrap_or_default();
+                cx.new(|cx| DiffState::new(files, cx))
+            })
             .read(cx)
             .clone();
         DiffView::new("diff", &state)

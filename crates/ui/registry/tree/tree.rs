@@ -22,7 +22,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
 };
 
-use super::theme::UiTheme;
+use super::theme::{UiText, UiTheme, locale, locale::DirectionalStyled as _};
 use super::virtual_list::{
     ListItem, ListRow, ListSelectionGesture, ListSelectionMode, VirtualList, VirtualListEvent,
     VirtualListState,
@@ -202,6 +202,8 @@ struct Data {
     visible: Vec<Visible>,
     /// Visible row position by list ID.
     positions: HashMap<ElementId, usize>,
+    /// The label of a loading row, in the app's language once drawn.
+    loading: SharedString,
     typeahead: String,
     typed_at: Option<web_time::Instant>,
 }
@@ -236,7 +238,8 @@ fn node_id(id: &ElementId) -> Option<SharedString> {
 
 impl TreeState {
     /// Builds state for `nodes`, with every folder collapsed unless listed in
-    /// `expanded`.
+    /// `expanded`. An unloaded folder starts collapsed, and asks for its
+    /// children when it is expanded.
     pub fn new(
         nodes: Vec<TreeNode>,
         expanded: impl IntoIterator<Item = SharedString>,
@@ -252,6 +255,7 @@ impl TreeState {
             expanded,
             visible: Vec::new(),
             positions: HashMap::new(),
+            loading: "Loading…".into(),
             typeahead: String::new(),
             typed_at: None,
         };
@@ -264,7 +268,7 @@ impl TreeState {
     }
 
     /// Replaces the nodes. Expansion, selection, focus and scroll position
-    /// survive for IDs that still exist.
+    /// survive for IDs that still exist; an unloaded folder collapses.
     pub fn replace_nodes(&self, nodes: Vec<TreeNode>) -> Result<(), DuplicateTreeNodeId> {
         let info = index(&nodes)?;
         {
@@ -505,12 +509,13 @@ impl TreeState {
                 if let TreeRowKind::Folder { expanded: true } = row.kind {
                     return self.set_expanded(&row.id, false);
                 }
-                let parent = self
-                    .data
-                    .borrow()
-                    .info
-                    .get(&row.id)
-                    .and_then(|i| i.parent.clone());
+                let parent = if matches!(row.kind, TreeRowKind::Failed(_)) {
+                    // The row's ID is its folder's.
+                    Some(row.id)
+                } else {
+                    let data = self.data.borrow();
+                    data.info.get(&row.id).and_then(|i| i.parent.clone())
+                };
                 match parent {
                     Some(parent) if self.select_row(&parent) => vec![TreeEvent::SelectionChanged],
                     _ => Vec::new(),
@@ -628,10 +633,16 @@ fn flatten(data: &mut Data) -> Vec<ListItem> {
     fn walk(
         nodes: &[TreeNode],
         depth: usize,
-        expanded: &HashSet<SharedString>,
+        expanded: &mut HashSet<SharedString>,
+        loading: &SharedString,
         out: &mut Vec<Visible>,
     ) {
         for node in nodes {
+            // Only expanding an unloaded folder asks for its children, so it
+            // starts collapsed.
+            if matches!(node.children, TreeChildren::Unloaded) {
+                expanded.remove(&node.id);
+            }
             let open = expanded.contains(&node.id);
             out.push(Visible {
                 id: node.id.clone(),
@@ -648,10 +659,10 @@ fn flatten(data: &mut Data) -> Vec<ListItem> {
                 continue;
             }
             match &node.children {
-                TreeChildren::Loaded(children) => walk(children, depth + 1, expanded, out),
+                TreeChildren::Loaded(children) => walk(children, depth + 1, expanded, loading, out),
                 TreeChildren::Loading | TreeChildren::Unloaded => out.push(Visible {
                     id: node.id.clone(),
-                    label: "Loading…".into(),
+                    label: loading.clone(),
                     depth: depth + 1,
                     kind: TreeRowKind::Loading,
                     disabled: true,
@@ -668,7 +679,13 @@ fn flatten(data: &mut Data) -> Vec<ListItem> {
         }
     }
     let mut visible = Vec::new();
-    walk(&data.nodes, 0, &data.expanded, &mut visible);
+    walk(
+        &data.nodes,
+        0,
+        &mut data.expanded,
+        &data.loading,
+        &mut visible,
+    );
     data.positions = visible
         .iter()
         .enumerate()
@@ -782,6 +799,11 @@ impl RenderOnce for Tree {
         let view = window.current_view();
 
         let state = self.state.clone();
+        let loading = SharedString::from(format!("{}…", locale::text(cx, UiText::Loading)));
+        if state.data.borrow().loading != loading {
+            state.data.borrow_mut().loading = loading;
+            state.sync();
+        }
         let render_row = self.render_row.clone();
         let on_event = self.on_event.clone();
         let row_theme = theme.clone();
@@ -807,9 +829,9 @@ impl RenderOnce for Tree {
                 div()
                     .w_full()
                     .min_w_0()
-                    .flex()
+                    .flex_row_in(row_theme.direction)
                     .items_center()
-                    .pl(indent * depth as f32)
+                    .padding_start(row_theme.direction, indent * depth as f32)
                     .child(
                         div()
                             .id(ElementId::NamedChild(
@@ -826,7 +848,11 @@ impl RenderOnce for Tree {
                                     lucide(if expanded {
                                         LucideIcon::ChevronDown
                                     } else {
-                                        LucideIcon::ChevronRight
+                                        row_theme.direction.icon(
+                                            true,
+                                            LucideIcon::ChevronLeft,
+                                            LucideIcon::ChevronRight,
+                                        )
                                     })
                                     .size(chevron * 0.75)
                                     .text_color(row_theme.colors.muted_foreground),
@@ -889,7 +915,8 @@ impl RenderOnce for Tree {
                     .key_char
                     .as_deref()
                     .filter(|_| keystroke.key.chars().count() == 1);
-                let events = key_state.key(&keystroke.key, keystroke.modifiers, typed);
+                let key = theme.direction.logical_key(&keystroke.key);
+                let events = key_state.key(key, keystroke.modifiers, typed);
                 if !events.is_empty() || matches!(keystroke.key.as_str(), "left" | "right") {
                     cx.notify(view);
                     window.prevent_default();
@@ -1160,6 +1187,101 @@ mod tests {
             cx.update(|_, cx| UiTheme::switch(cx, mode));
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert!(state.rows_rendered() > 0 && state.rows_rendered() < 100);
+        }
+    }
+
+    #[test]
+    fn an_unloaded_folder_starts_collapsed_so_opening_it_loads_it() {
+        let state = TreeState::new(sample(), ["vendor".into()]).unwrap();
+        assert!(!state.is_expanded(&"vendor".into()));
+        assert_eq!(state.visible_len(), 3);
+        let load = TreeEvent::LoadChildren("vendor".into());
+        assert!(state.set_expanded(&"vendor".into(), true).contains(&load));
+        let children = TreeChildren::Loaded(vec![TreeNode::leaf("vendor/a", "a")]);
+        state.set_children(&"vendor".into(), children);
+        assert_eq!(labels(&state), ["src", "vendor", "  a", "README.md"]);
+
+        // Refreshed with nodes that are not loaded any more.
+        state.replace_nodes(sample()).unwrap();
+        assert_eq!(state.visible_len(), 3);
+        assert!(state.set_expanded(&"vendor".into(), true).contains(&load));
+    }
+
+    #[test]
+    fn left_on_a_failed_row_goes_to_its_folder() {
+        let state = TreeState::new(sample(), []).unwrap();
+        state.set_expanded(&"vendor".into(), true);
+        state.set_children(&"vendor".into(), TreeChildren::Failed("Offline".into()));
+        assert!(state.list.select(
+            &placeholder_id(&"vendor".into()),
+            ListSelectionGesture::Replace
+        ));
+        assert!(state.selected().is_empty(), "the error row is selected");
+        state.key("left", gpui_kit::Modifiers::default(), None);
+        assert_eq!(state.selected(), [SharedString::from("vendor")]);
+    }
+
+    #[gpui_kit::test]
+    fn the_loading_row_is_translated(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(|cx| {
+            super::super::theme::init(cx);
+            locale::set_strings(cx, |text| {
+                matches!(text, UiText::Loading).then(|| "Laden".into())
+            });
+        });
+        let state = TreeState::new(sample(), []).unwrap();
+        state.set_expanded(&"vendor".into(), true);
+        let (_, cx) = cx.add_window_view(move |_, _| Probe(state));
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(window.find_all_by_label("Laden…").len(), 1);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_right_to_left_tree_is_mirrored(cx: &mut TestAppContext) {
+        use super::super::theme::Direction;
+        cx.update(|cx| {
+            super::super::theme::init(cx);
+            locale::set_direction(cx, Direction::Rtl);
+        });
+        let state = TreeState::new(sample(), ["src".into()]).unwrap();
+        assert!(state.select_row(&"src".into()));
+        let rows = state.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Rows(rows));
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        let folder = cx.debug_bounds("row-src").expect("drawn");
+        let child = cx.debug_bounds("row-src/main.rs").expect("drawn");
+        assert!(child.right() < folder.right(), "{child:?} in {folder:?}");
+        assert_eq!(child.left(), folder.left());
+        cx.simulate_keystrokes("right");
+        assert!(!state.is_expanded(&"src".into()), "Right collapses");
+        cx.simulate_keystrokes("left");
+        assert!(state.is_expanded(&"src".into()), "Left expands");
+    }
+
+    struct Rows(TreeState);
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(gpui_kit::px(400.)).child(Tree::new(
+                "rows",
+                "Files",
+                self.0.clone(),
+                |row, _, _| {
+                    let id = row.id.clone();
+                    div()
+                        .debug_selector(move || format!("row-{id}"))
+                        .child(row.label.clone())
+                        .into_any_element()
+                },
+            ))
         }
     }
 }

@@ -128,7 +128,7 @@ impl ColorPickerState {
                     .default_value(value.clamp(min, max))
             })
         };
-        let hue = slider(0., 360., 1., value.hue, cx);
+        let hue = slider(0., 360., 1., value.hue.rem_euclid(360.), cx);
         let chroma = slider(0., MAX_CHROMA, 0.005, value.chroma, cx);
         let lightness = slider(0., 1., 0.01, value.lightness, cx);
         let observers = [&hue, &chroma, &lightness]
@@ -273,7 +273,9 @@ impl RenderOnce for ColorPicker {
                         .into_iter()
                         .enumerate()
                         .map(|(index, swatch)| {
-                            let picked = (swatch.color.hue - value.hue).abs() < 0.5
+                            // Around the circle: 360 is 0.
+                            let turn = (swatch.color.hue - value.hue).rem_euclid(360.);
+                            let picked = turn.min(360. - turn) < 0.5
                                 && (swatch.color.chroma - value.chroma).abs() < 0.003
                                 && (swatch.color.lightness - value.lightness).abs() < 0.006;
                             let target = self.state.clone();
@@ -408,5 +410,41 @@ mod tests {
         assert_eq!(last.hue, 10.);
         assert!((last.lightness - 0.62).abs() < 0.001);
         assert_eq!(state.read_with(&cx, |state, cx| state.value(cx)).hue, 10.);
+    }
+
+    struct Reds(Entity<ColorPickerState>);
+
+    impl Render for Reds {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            ColorPicker::new(&self.0).swatches([
+                ColorSwatch::new("Red", Oklch::new(0.62, 0.2, 360.)),
+                ColorSwatch::new("Rose", Oklch::new(0.62, 0.2, -10.)),
+            ])
+        }
+    }
+
+    /// Hues are angles: 360 is 0 and -10 is 350, for the color picked and
+    /// for the swatch that shows as picked.
+    #[gpui_kit::test]
+    fn a_picked_swatch_shows_as_picked_whatever_its_hue(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            Reds(cx.new(|cx| ColorPickerState::new(Oklch::new(0.62, 0.2, -10.), cx)))
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let hue = |cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, cx| view.0.read(cx).value(cx).hue)
+        };
+        assert_eq!(hue(cx), 350.);
+        for (name, expected) in [("Red", 0.), ("Rose", 350.)] {
+            let at = cx.update(|window, _| window.find_by_label(name).bounds().center());
+            cx.simulate_click(at, gpui_kit::Modifiers::none());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(hue(cx), expected);
+            cx.update(|window, _| {
+                assert_eq!(window.find_by_label(name).checked(), Some(true), "{name}")
+            });
+        }
     }
 }

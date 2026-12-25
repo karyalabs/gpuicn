@@ -332,8 +332,9 @@ pub mod control {
         theme.radius.sm * (2. / 3.)
     }
 
-    /// The frame every text-like control shares: inputs, textareas, selects,
-    /// number and OTP cells. Large radius, input border and fill, small text.
+    /// The frame the text fields share: inputs, textareas, input groups,
+    /// number and date time fields. Large radius, input border and fill, small
+    /// text. Select and the OTP cells draw their own.
     /// Callers set the size: `h(theme.space(8.))` and `px(theme.space(2.5))`
     /// for a single-line control.
     pub fn frame<T: Styled>(element: T, theme: &UiTheme, invalid: bool) -> T {

@@ -4,6 +4,9 @@ impl Showcase {
     pub(crate) fn message_list_preview(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let unseen = window.use_keyed_state("message-list.unseen", cx, |_, _| 0usize);
         let selected = window.use_keyed_state("message-list.selected", cx, |_, _| None::<usize>);
+        // How much history is above the loaded rows. Loading older messages lowers it,
+        // so every message keeps its own number.
+        let first = window.use_keyed_state("message-list.first", cx, |_, _| 3360usize);
         let focus = window
             .use_keyed_state("message-list.focus", cx, |_, cx| cx.focus_handle())
             .read(cx)
@@ -32,14 +35,20 @@ impl Showcase {
         };
         let older = {
             let state = state.clone();
+            let first = first.clone();
+            let selected = selected.clone();
             move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
+                let count = 50.min(*first.read(cx));
+                first.update(cx, |first, _| *first -= count);
+                selected.update(cx, |selected, _| *selected = selected.map(|row| row + count));
                 state.update(cx, |state, cx| {
-                    state.prepend(50, cx);
+                    state.prepend(count, cx);
                 });
             }
         };
         let count = state.read(cx).item_count();
         let current = *selected.read(cx);
+        let first = *first.read(cx);
         let select = selected.clone();
         selection_root("message-list.selection")
             .flex()
@@ -81,7 +90,7 @@ impl Showcase {
             .child(
                 div().flex_1().min_h_0().child(
                     MessageList::new("message-list", &state, move |index, _, cx| {
-                        transcript_row(index, current, cx)
+                        transcript_row(first + index, current.map(|row| first + row), cx)
                     })
                     .unseen(*unseen.read(cx))
                     .on_jump({
@@ -90,7 +99,7 @@ impl Showcase {
                     })
                     .track_focus(&focus)
                     .selected(current)
-                    .selectable(|index, _| !index.is_multiple_of(60))
+                    .selectable(move |index, _| !(first + index).is_multiple_of(60))
                     .on_select(cx.listener(move |this, index: &Option<usize>, _, cx| {
                         select.update(cx, |selected, _| *selected = *index);
                         this.demo_action = match *index {

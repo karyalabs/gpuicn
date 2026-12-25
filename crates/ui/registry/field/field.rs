@@ -51,6 +51,8 @@ impl FieldControl for Input {
     }
 
     fn into_field_control(self, label: SharedString, disabled: bool, invalid: bool) -> AnyElement {
+        let disabled = self.is_disabled() || disabled;
+        let invalid = self.is_invalid() || invalid;
         self.aria_label(label)
             .disabled(disabled)
             .invalid(invalid)
@@ -64,6 +66,8 @@ impl FieldControl for Textarea {
     }
 
     fn into_field_control(self, label: SharedString, disabled: bool, invalid: bool) -> AnyElement {
+        let disabled = self.is_disabled() || disabled;
+        let invalid = self.is_invalid() || invalid;
         self.aria_label(label)
             .disabled(disabled)
             .invalid(invalid)
@@ -267,10 +271,12 @@ pub fn field_separator(cx: &App) -> Div {
 #[cfg(test)]
 mod choice_tests {
     use super::super::checkbox::Checkbox;
+    use super::super::input::TextareaState;
     use super::super::radio_group::{RadioGroup, RadioItem};
     use super::*;
     use gpui_kit::{
-        Context, Entity, Render, TestAppContext, VisualTestContext, test::TestQueryExt as _,
+        Context, Entity, Focusable as _, Render, TestAppContext, VisualTestContext,
+        test::TestQueryExt as _,
     };
 
     struct Form {
@@ -309,6 +315,50 @@ mod choice_tests {
                     .description("Applies to new posts."),
                 )
         }
+    }
+
+    struct Locked {
+        name: Entity<InputState>,
+        notes: Entity<TextareaState>,
+    }
+
+    impl Render for Locked {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .child(
+                    Field::from_control("name", Input::new(&self.name).disabled(true))
+                        .label("Name"),
+                )
+                .child(
+                    Field::from_control("notes", Textarea::new(&self.notes).disabled(true))
+                        .label("Notes"),
+                )
+        }
+    }
+
+    /// A control disabled by the app stays disabled in an enabled field.
+    #[gpui_kit::test]
+    fn a_control_keeps_its_own_disabled_state(cx: &mut TestAppContext) {
+        use gpui_kit::AppContext as _;
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|window, cx| Locked {
+            name: cx.new(|cx| InputState::new(window, cx)),
+            notes: cx.new(|cx| TextareaState::new(window, cx)),
+        });
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        let (name, notes) = view.read_with(cx, |view, _| (view.name.clone(), view.notes.clone()));
+        for field in [
+            name.read_with(cx, |state, cx| state.focus_handle(cx)),
+            notes.read_with(cx, |state, cx| state.focus_handle(cx)),
+        ] {
+            cx.update(|window, cx| field.focus(window, cx));
+            cx.simulate_input("Ada");
+        }
+        assert_eq!(name.read_with(cx, |state, _| state.value()), "");
+        assert_eq!(notes.read_with(cx, |state, _| state.value()), "");
     }
 
     #[gpui_kit::test]
