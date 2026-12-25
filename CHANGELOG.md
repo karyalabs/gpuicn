@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Added
+
+- Markdown: `MarkdownBlocks::plain_text_directly()` draws table cells and headings that hold only plain, bold, italic or struck-through text as styled text also when the app sets an `inline` renderer, which then draws only the ones with a link, an image, code or other rich content. For a renderer that leaves plain text as `markdown_with` draws it, large tables take much less time per frame.
+
 ### Changed
 
 - Checkbox Group and Toggle Group: long groups with many chosen values draw faster. Each item searched and copied the whole list of chosen values on every draw; the next value is now made only when an item is changed.
@@ -44,6 +48,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Radio Group, Resizable and Tooltip redraw the window less: a radio group no longer draws one more frame after it shows or changes, a drag calls `on_resize` only when the size changes, not for moves past a limit, and passing over a `tooltip()` trigger before its tip shows draws nothing.
 - Composer: moving down to the first suggestion under a heading scrolls the entry into view, not only its heading.
 - Menu: turning the wheel over a menu whose items all fit no longer leaves a fade at its edge. A key that lands on the item already highlighted scrolls it back into view at once, not at the next redraw.
+- Markdown: a table cell or heading drawn as styled text is read by screen readers and shows the text cursor over its text, as one drawn by a Markdown view does.
 
 ## 0.17.0
 
