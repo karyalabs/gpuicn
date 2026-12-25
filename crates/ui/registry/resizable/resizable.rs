@@ -178,7 +178,6 @@ impl RenderOnce for Resizable {
         let focus = state.read(cx).focus.clone();
         let movable = high > low;
         let down_state = state.clone();
-        let key_state = state.clone();
         let measure_state = state.clone();
         let move_state = state.clone();
         let resize = self.on_resize.clone();
@@ -246,14 +245,6 @@ impl RenderOnce for Resizable {
                     8.
                 };
                 let key = event.keystroke.key.as_str();
-                if key == "escape" {
-                    let dragging = key_state.update(cx, |state, _| state.drag.take().is_some());
-                    if dragging {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    }
-                    return;
-                }
                 let next = match key {
                     "left" if horizontal => first_size - step,
                     "right" if horizontal => first_size + step,
@@ -751,7 +742,7 @@ mod interaction_tests {
 
     #[gpui_kit::test]
     fn pointer_and_keyboard_share_bounds_and_release_ends_drag(cx: &mut TestAppContext) {
-        cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
+        cx.update(super::super::theme::init);
         let window = cx.add_window(|_, _| View {
             size: px(200.),
             escaped: false,

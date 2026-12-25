@@ -685,7 +685,6 @@ impl RenderOnce for Calendar {
         // Escape arrives as the `Dismiss` action, so it reaches the calendar
         // ahead of an app's own Escape shortcut (#165).
         let escape_state = self.state.clone();
-        let escape_cancel = on_cancel.clone();
         let root = div()
             .id(id.clone())
             .test_support()
@@ -710,32 +709,25 @@ impl RenderOnce for Calendar {
                 let key = UiTheme::read(cx)
                     .direction
                     .logical_key(keystroke.key.as_str());
-                let handled =
-                    key_state.update(cx, |state, cx| state.handle_key(key, modifiers.shift, cx));
+                // Escape is the `Dismiss` action below.
+                let handled = key != "escape"
+                    && key_state.update(cx, |state, cx| state.handle_key(key, modifiers.shift, cx));
                 if !handled {
                     return;
                 }
                 cx.stop_propagation();
-                match key {
-                    "enter" | "space" => {
-                        let picked = key_state.read(cx).selected;
-                        if let (Some(date), Some(handler)) = (picked, &on_select) {
-                            handler(&date, window, cx);
-                        }
+                if matches!(key, "enter" | "space") {
+                    let picked = key_state.read(cx).selected;
+                    if let (Some(date), Some(handler)) = (picked, &on_select) {
+                        handler(&date, window, cx);
                     }
-                    "escape" => {
-                        if let Some(handler) = &on_cancel {
-                            handler(window, cx);
-                        }
-                    }
-                    _ => {}
                 }
             })
             .child(header)
             .child(div().flex().flex_col().child(weekdays).children(rows));
         let root = super::theme::primitives::dismiss::on_escape(root, move |window, cx| {
             escape_state.update(cx, |state, cx| state.handle_key("escape", false, cx));
-            if let Some(handler) = &escape_cancel {
+            if let Some(handler) = &on_cancel {
                 handler(window, cx);
             }
             true

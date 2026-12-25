@@ -220,13 +220,15 @@ impl ParentElement for Button {
 impl RenderOnce for Button {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let variant = self.variant;
         let size = self.size;
         let root = BaseButton::new(self.id).disabled(self.disabled);
         let root = match (self.style_with, self.tint) {
             (Some(style), _) => style(root),
-            (None, Some(tint)) => style_tinted_button(root, self.disabled, tint, size, &theme),
-            (None, None) => style_button(root, self.disabled, variant, size, &theme),
+            (None, tint) => {
+                // A tint replaces the variant, its focus ring included.
+                let variant = tint.map_or(self.variant, |_| ButtonVariant::Default);
+                style_button_with(root, self.disabled, variant, tint, size, &theme)
+            }
         };
         let mut root = super::theme::apply_style(root, &self.style).children(self.children);
 
@@ -388,26 +390,6 @@ pub fn tint_colors(tint: Rgba, theme: &UiTheme) -> (Rgba, Rgba, Rgba) {
         };
     let hover = fill.blend(foreground.opacity(0.14));
     (fill, hover, foreground)
-}
-
-#[doc(hidden)]
-pub fn style_tinted_button<
-    T: Styled + gpui_kit::InteractiveElement + gpui_kit::prelude::FluentBuilder,
->(
-    base: T,
-    disabled: bool,
-    tint: Rgba,
-    size: ButtonSize,
-    theme: &UiTheme,
-) -> T {
-    style_button_with(
-        base,
-        disabled,
-        ButtonVariant::Default,
-        Some(tint),
-        size,
-        theme,
-    )
 }
 
 impl gpui_kit::Styled for Button {

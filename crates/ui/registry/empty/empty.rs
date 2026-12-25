@@ -5,7 +5,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, relative,
 };
 
-use super::theme::UiTheme;
+use super::theme::{UiTheme, primitives::text};
 
 /// A centered empty state with optional header and content slots.
 #[derive(Default, IntoElement)]
@@ -229,12 +229,10 @@ impl Styled for EmptyTitle {
 impl RenderOnce for EmptyTitle {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx);
-        let root = div()
+        let root = text::control(div(), theme, theme.text(14.))
             .max_w_full()
             .min_w_0()
             .font_weight(gpui_kit::FontWeight::MEDIUM)
-            .text_size(theme.text(14.))
-            .line_height(theme.text(20.))
             .whitespace_normal();
 
         super::theme::apply_style(root, &self.style).children(self.children)
