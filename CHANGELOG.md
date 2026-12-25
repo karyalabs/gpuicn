@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Virtual List and Commit Graph: with a very long list, setting a large selection and replacing the rows while many are selected no longer slow down faster than the list grows (100,000 rows, all selected: a third of the time). Toast: when many notifications end at once, those behind the newest three leave without being drawn, so clearing 50 costs about as much as clearing 5.
+
 ### Fixed
 
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
