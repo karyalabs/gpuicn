@@ -2923,6 +2923,11 @@
           "target": "~/src/ui/theme.rs"
         },
         {
+          "path": "registry/scroll_area/scroll_area.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/scroll_area.rs"
+        },
+        {
           "path": "registry/sortable/sortable.rs",
           "type": "registry:file",
           "target": "~/src/ui/sortable.rs"
