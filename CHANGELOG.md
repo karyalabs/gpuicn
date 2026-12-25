@@ -29,7 +29,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Theme: a light theme with stock colors and other changes (radius, fonts, spacing, text size) applies at startup, and theme CSS reads `hsl(220 70 50)` as browsers do. `theme::init` sets GPUI Kit's own direction to left to right, because gpuicn mirrors by itself; an app that set Kit's direction before `init` sets it again after.
 - Code highlighting: removed diff lines that start with `--`, hyphenated CSS and settings keys, and Rust lifetimes near a line's end are colored right.
 - Toggle Group: a joined group has its round corners at the outer ends in right to left layouts.
-- `a11y::unnamed_controls` also reports password fields without a name.
+- `audit::unnamed_controls` also reports password fields without a name.
 - CLI: `gpuicn new --theme` finds a path relative to where you run it, `update` keeps Cargo features you added, `theme set --radius` changes light and dark, `init --config-only` refuses `--theme` and `--all`, and `doctor` and `status` report what they can't read and give advice that works in crate mode.
 
 ## 0.17.0
