@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _,
 };
-use std::rc::Rc;
+use std::{collections::BTreeSet, rc::Rc};
 
 type ChangeHandler = Rc<dyn Fn(&[SharedString], &mut Window, &mut App)>;
 /// One checkbox option with a stable ID and selected value.
@@ -110,11 +110,13 @@ impl RenderOnce for CheckboxGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
+        let value = Rc::new(self.value);
+        let chosen: BTreeSet<_> = value.iter().collect();
         let children = self
             .items
             .into_iter()
             .map(|item| {
-                let checked = self.value.contains(&item.value);
+                let checked = chosen.contains(&item.value);
                 let disabled = self.disabled || item.disabled;
                 let focus = window
                     .use_keyed_state((item.id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
@@ -123,11 +125,7 @@ impl RenderOnce for CheckboxGroup {
                 let focused =
                     focus.is_focused(window) && window.last_input_was_keyboard() && !disabled;
                 let change = self.on_change.clone();
-                let mut next = self.value.clone();
-                next.retain(|value| value != &item.value);
-                if !checked {
-                    next.push(item.value);
-                }
+                let value = value.clone();
                 let square = focus::shown(
                     control::checkbox_box(div(), &theme, checked, false),
                     &theme,
@@ -145,7 +143,14 @@ impl RenderOnce for CheckboxGroup {
                     .child(square)
                     .child(gpui_kit::Text::new_inaccessible(item.label))
                     .when_some(change, |checkbox, handler| {
-                        checkbox.on_change(move |_, _, window, cx| handler(&next, window, cx))
+                        checkbox.on_change(move |_, _, window, cx| {
+                            let mut next = value.to_vec();
+                            next.retain(|value| value != &item.value);
+                            if !checked {
+                                next.push(item.value.clone());
+                            }
+                            handler(&next, window, cx)
+                        })
                     });
                 let checkbox = disabled::interactive(text::sm(checkbox, &theme), disabled);
                 apply_style(checkbox, &item.style)

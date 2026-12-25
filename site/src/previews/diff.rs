@@ -40,12 +40,9 @@ impl Showcase {
     pub(crate) fn diff_preview(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = UiTheme::read(cx).clone();
         let s = t.spacing.unit;
-        let state = window
-            .use_keyed_state("diff_preview.state", cx, |_, cx| {
-                cx.new(|cx| DiffState::new(DiffFile::parse(PATCH).expect("sample patch parses"), cx))
-            })
-            .read(cx)
-            .clone();
+        let state = window.use_keyed_state("diff_preview.state", cx, |_, cx| {
+            DiffState::new(DiffFile::parse(PATCH).expect("sample patch parses"), cx)
+        });
         let mode = window.use_keyed_state("diff_preview.mode", cx, |_, _| vec![SharedString::from("unified")]);
         let note = window.use_keyed_state("diff_preview.note", cx, |_, _| {
             SharedString::from("Drag across line numbers to select lines")

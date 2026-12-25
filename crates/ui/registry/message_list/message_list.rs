@@ -159,273 +159,103 @@ enum ScrollTarget {
     End,
 }
 
-struct HeightNode {
-    index: usize,
-    height: f32,
-    sub_count: usize,
-    sub_sum: f64,
-    avl_height: u8,
-    left: Option<Box<HeightNode>>,
-    right: Option<Box<HeightNode>>,
-}
-
-impl HeightNode {
-    fn new(index: usize, height: f32) -> Box<Self> {
-        Box::new(Self {
-            index,
-            height,
-            sub_count: 1,
-            sub_sum: f64::from(height),
-            avl_height: 1,
-            left: None,
-            right: None,
-        })
-    }
-
-    fn count(node: Option<&HeightNode>) -> usize {
-        node.map_or(0, |n| n.sub_count)
-    }
-
-    fn sum(node: Option<&HeightNode>) -> f64 {
-        node.map_or(0., |n| n.sub_sum)
-    }
-
-    fn avl_h(node: Option<&HeightNode>) -> i32 {
-        node.map_or(0, |n| i32::from(n.avl_height))
-    }
-
-    fn update(&mut self) {
-        self.sub_count = 1 + Self::count(self.left.as_deref()) + Self::count(self.right.as_deref());
-        self.sub_sum = f64::from(self.height)
-            + Self::sum(self.left.as_deref())
-            + Self::sum(self.right.as_deref());
-        self.avl_height =
-            (Self::avl_h(self.left.as_deref()).max(Self::avl_h(self.right.as_deref())) + 1) as u8;
-    }
-
-    fn balance_factor(&self) -> i32 {
-        Self::avl_h(self.left.as_deref()) - Self::avl_h(self.right.as_deref())
-    }
-
-    fn rotate_right(mut y: Box<Self>) -> Box<Self> {
-        let Some(mut x) = y.left.take() else {
-            return y;
-        };
-        y.left = x.right.take();
-        y.update();
-        x.right = Some(y);
-        x.update();
-        x
-    }
-
-    fn rotate_left(mut x: Box<Self>) -> Box<Self> {
-        let Some(mut y) = x.right.take() else {
-            return x;
-        };
-        x.right = y.left.take();
-        x.update();
-        y.left = Some(x);
-        y.update();
-        y
-    }
-
-    fn rebalance(mut node: Box<Self>) -> Box<Self> {
-        node.update();
-        let balance = node.balance_factor();
-        if balance > 1 {
-            if let Some(left) = node.left.take() {
-                node.left = Some(if left.balance_factor() < 0 {
-                    Self::rotate_left(left)
-                } else {
-                    left
-                });
-            }
-            Self::rotate_right(node)
-        } else if balance < -1 {
-            if let Some(right) = node.right.take() {
-                node.right = Some(if right.balance_factor() > 0 {
-                    Self::rotate_right(right)
-                } else {
-                    right
-                });
-            }
-            Self::rotate_left(node)
-        } else {
-            node
-        }
-    }
-
-    fn insert(node: Option<Box<Self>>, index: usize, height: f32) -> Box<Self> {
-        let Some(mut cur) = node else {
-            return Self::new(index, height);
-        };
-        match index.cmp(&cur.index) {
-            std::cmp::Ordering::Less => {
-                cur.left = Some(Self::insert(cur.left.take(), index, height))
-            }
-            std::cmp::Ordering::Greater => {
-                cur.right = Some(Self::insert(cur.right.take(), index, height))
-            }
-            std::cmp::Ordering::Equal => {
-                cur.height = height;
-                cur.update();
-                return cur;
-            }
-        }
-        Self::rebalance(cur)
-    }
-
-    /// Pushes the `(index, height)` of every node below `limit`, in order.
-    fn collect_lt(node: Option<Box<Self>>, limit: usize, out: &mut Vec<(usize, f32)>) {
-        let Some(mut cur) = node else {
-            return;
-        };
-        Self::collect_lt(cur.left.take(), limit, out);
-        if cur.index < limit {
-            out.push((cur.index, cur.height));
-            Self::collect_lt(cur.right.take(), limit, out);
-        }
-    }
-
-    /// A balanced tree of `sorted`, which is in index order.
-    fn build(sorted: &[(usize, f32)]) -> Option<Box<Self>> {
-        if sorted.is_empty() {
-            return None;
-        }
-        let mid = sorted.len() / 2;
-        let (index, height) = sorted[mid];
-        let mut node = Self::new(index, height);
-        node.left = Self::build(&sorted[..mid]);
-        node.right = Self::build(&sorted[mid + 1..]);
-        node.update();
-        Some(node)
-    }
-
-    /// The nodes below `limit`, rebuilt balanced. Cutting a subtree off
-    /// can unbalance a node by more than one rotation fixes, and prunes are
-    /// rare (the row count shrank), so this rebuilds in O(n).
-    fn split_lt(node: Option<Box<Self>>, limit: usize) -> Option<Box<Self>> {
-        let mut kept = Vec::with_capacity(Self::count(node.as_deref()));
-        Self::collect_lt(node, limit, &mut kept);
-        Self::build(&kept)
-    }
-}
-
+/// Measured row heights by index, with prefix sums in a Fenwick tree.
 #[derive(Default)]
 struct HeightTree {
-    root: Option<Box<HeightNode>>,
+    heights: Vec<Option<f32>>,
+    /// Entry `i - 1` is the count and sum of the measured rows in
+    /// `i & (i - 1)..i`, so cutting the end off leaves the others right.
+    nodes: Vec<(usize, f64)>,
 }
 
 impl HeightTree {
     fn len(&self) -> usize {
-        HeightNode::count(self.root.as_deref())
+        self.prefix(self.heights.len()).0
     }
 
     fn is_empty(&self) -> bool {
-        self.root.is_none()
+        self.len() == 0
     }
 
     fn sum(&self) -> f64 {
-        HeightNode::sum(self.root.as_deref())
+        self.prefix(self.heights.len()).1
     }
 
     fn clear(&mut self) {
-        self.root = None;
+        self.prune(0);
     }
 
     fn insert(&mut self, index: usize, height: Pixels) {
-        self.root = Some(HeightNode::insert(
-            self.root.take(),
-            index,
-            f32::from(height),
-        ));
+        while self.heights.len() <= index {
+            // A new entry also covers some of the rows before it.
+            let rows = self.heights.len();
+            self.nodes.push(self.range(rows & (rows + 1), rows));
+            self.heights.push(None);
+        }
+        let height = f32::from(height);
+        let old = self.heights[index].replace(height);
+        let mut end = index + 1;
+        while let Some((measured, sum)) = self.nodes.get_mut(end - 1) {
+            *measured += usize::from(old.is_none());
+            *sum += f64::from(height) - f64::from(old.unwrap_or(0.));
+            end = (end | (end - 1)) + 1;
+        }
     }
 
     fn get(&self, index: usize) -> Option<Pixels> {
-        let mut cur = self.root.as_deref();
-        while let Some(node) = cur {
-            match index.cmp(&node.index) {
-                std::cmp::Ordering::Less => cur = node.left.as_deref(),
-                std::cmp::Ordering::Greater => cur = node.right.as_deref(),
-                std::cmp::Ordering::Equal => return Some(px(node.height)),
-            }
-        }
-        None
-    }
-
-    fn max_index(&self) -> Option<usize> {
-        let mut cur = self.root.as_deref()?;
-        while let Some(right) = cur.right.as_deref() {
-            cur = right;
-        }
-        Some(cur.index)
+        self.heights.get(index).copied().flatten().map(px)
     }
 
     fn prefix(&self, end: usize) -> (usize, f64) {
-        let mut measured = 0usize;
-        let mut sum = 0.0f64;
-        let mut cur = self.root.as_deref();
-        while let Some(node) = cur {
-            if node.index < end {
-                measured += HeightNode::count(node.left.as_deref()) + 1;
-                sum += HeightNode::sum(node.left.as_deref()) + f64::from(node.height);
-                cur = node.right.as_deref();
-            } else {
-                cur = node.left.as_deref();
-            }
+        self.range(0, end.min(self.heights.len()))
+    }
+
+    /// The count and sum of the measured rows in `start..end`, where `start`
+    /// is `end` with some of its lowest set bits cleared.
+    fn range(&self, start: usize, mut end: usize) -> (usize, f64) {
+        let (mut measured, mut sum) = (0, 0.);
+        while end > start {
+            let node = self.nodes[end - 1];
+            measured += node.0;
+            sum += node.1;
+            end &= end - 1;
         }
         (measured, sum)
     }
 
     fn prune(&mut self, count: usize) {
-        if self.max_index().is_some_and(|max| max >= count) {
-            self.root = HeightNode::split_lt(self.root.take(), count);
-        }
+        self.heights.truncate(count);
+        self.nodes.truncate(count);
     }
 
     fn offset_at(&self, scrolled: f64, count: usize, average: f64) -> ListOffset {
         let last = count.saturating_sub(1);
-        let mut base_ix = 0usize;
-        let mut base_top = 0.0f64;
-        let mut cur = self.root.as_deref();
-        while let Some(node) = cur {
-            if node.index >= count {
-                cur = node.left.as_deref();
-                continue;
+        let mut item_ix = 0;
+        let mut into = scrolled;
+        // Skip the rows that end above `scrolled`, in halving steps.
+        let mut step = (self.nodes.len() + 1).next_power_of_two();
+        while step > 0 {
+            if item_ix + step <= last
+                && let Some((measured, sum)) = self.nodes.get(item_ix + step - 1)
+            {
+                let height = sum + average * (step - measured) as f64;
+                if height <= into {
+                    item_ix += step;
+                    into -= height;
+                }
             }
-            let left_measured = HeightNode::count(node.left.as_deref());
-            let left_sum = HeightNode::sum(node.left.as_deref());
-            let left_height = left_sum + average * ((node.index - base_ix) - left_measured) as f64;
-            if scrolled < base_top + left_height {
-                cur = node.left.as_deref();
-                continue;
-            }
-            let node_top = base_top + left_height;
-            let node_height = f64::from(node.height);
-            if scrolled < node_top + node_height {
-                return ListOffset {
-                    item_ix: node.index,
-                    offset_in_item: px((scrolled - node_top) as f32),
-                };
-            }
-            base_ix = node.index + 1;
-            base_top = node_top + node_height;
-            cur = node.right.as_deref();
+            step /= 2;
         }
-        if base_ix > last {
-            let height = self.get(last).map_or(average, f64::from);
-            return ListOffset {
-                item_ix: last,
-                offset_in_item: px(height.min(scrolled - (base_top - height)).max(0.) as f32),
-            };
+        if let Some(height) = self.get(item_ix) {
+            into = into.min(f64::from(height));
+        } else {
+            let rows = ((into / average) as usize).min(last - item_ix);
+            item_ix += rows;
+            into -= average * rows as f64;
         }
-        let rows = ((scrolled - base_top) / average).max(0.).floor() as usize;
-        let item_ix = (base_ix + rows).min(last);
         ListOffset {
             item_ix,
-            offset_in_item: px(
-                (scrolled - base_top - average * (item_ix - base_ix) as f64).max(0.) as f32,
-            ),
+            offset_in_item: px(into.max(0.) as f32),
         }
     }
 }
@@ -1701,33 +1531,6 @@ mod tests {
         assert_eq!(model.content_height(), px(2994.));
     }
 
-    /// Checks every node's cached count, sum and height, and the AVL
-    /// balance invariant; returns the subtree's height.
-    fn assert_balanced(node: Option<&HeightNode>) -> i32 {
-        let Some(node) = node else {
-            return 0;
-        };
-        let left = assert_balanced(node.left.as_deref());
-        let right = assert_balanced(node.right.as_deref());
-        assert!(
-            (left - right).abs() <= 1,
-            "node {} unbalanced: {left} vs {right}",
-            node.index
-        );
-        assert_eq!(i32::from(node.avl_height), left.max(right) + 1);
-        assert_eq!(
-            node.sub_count,
-            1 + HeightNode::count(node.left.as_deref()) + HeightNode::count(node.right.as_deref())
-        );
-        let sum = f64::from(node.height)
-            + HeightNode::sum(node.left.as_deref())
-            + HeightNode::sum(node.right.as_deref());
-        assert!((node.sub_sum - sum).abs() < 1e-6);
-        assert!(node.left.as_deref().is_none_or(|l| l.index < node.index));
-        assert!(node.right.as_deref().is_none_or(|r| r.index > node.index));
-        left.max(right) + 1
-    }
-
     #[test]
     fn height_tree_matches_btreemap_reference() {
         let mut tree = HeightTree::default();
@@ -1754,9 +1557,7 @@ mod tests {
                 tree.prune(limit);
                 reference.split_off(&limit);
             }
-            assert_balanced(tree.root.as_deref());
             assert_eq!(tree.len(), reference.len());
-            assert_eq!(tree.max_index(), reference.keys().next_back().copied());
             let ref_sum: f64 = reference.values().map(|&v| f64::from(v)).sum();
             assert!((tree.sum() - ref_sum).abs() < 1e-6);
             if step % 5 == 0 {

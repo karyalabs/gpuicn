@@ -23,7 +23,7 @@ import { registry, release, releaseSource } from "../lib/release"
     lang="bash"
   />
 
-  <section class="step" id="step-1">
+  <section class="section" id="step-1">
     <h2 class="h2"><span class="step__num">1</span> Create the app</h2>
     <Aside>
       <p>
@@ -44,7 +44,7 @@ import { registry, release, releaseSource } from "../lib/release"
     </div>
   </section>
 
-  <section class="step" id="step-2">
+  <section class="section" id="step-2">
     <h2 class="h2"><span class="step__num">2</span> Install the CLI</h2>
     <Aside>
       <p>
@@ -74,7 +74,7 @@ import { registry, release, releaseSource } from "../lib/release"
     </div>
   </section>
 
-  <section class="step" id="step-3">
+  <section class="section" id="step-3">
     <h2 class="h2"><span class="step__num">3</span> Add a component</h2>
     <Code code="gpuicn add button" lang="bash" />
     <Aside>
@@ -96,7 +96,7 @@ import { registry, release, releaseSource } from "../lib/release"
     </div>
   </section>
 
-  <section class="step" id="step-4">
+  <section class="section" id="step-4">
     <h2 class="h2"><span class="step__num">4</span> Add the fonts</h2>
     <Aside>
       <p>
@@ -113,7 +113,7 @@ import { registry, release, releaseSource } from "../lib/release"
     />
   </section>
 
-  <section class="step" id="step-5">
+  <section class="section" id="step-5">
     <h2 class="h2"><span class="step__num">5</span> Open a window</h2>
     <Aside>
       <p>
@@ -136,7 +136,7 @@ import { registry, release, releaseSource } from "../lib/release"
     </div>
   </section>
 
-  <section class="step" id="updating">
+  <section class="section" id="updating">
     <h2 class="h2">Updating to a newer release</h2>
     <div class="text">
       <p>
@@ -157,13 +157,6 @@ import { registry, release, releaseSource } from "../lib/release"
 </Docs>
 
 <style>
-  .step {
-    margin-top: 2.75rem;
-    scroll-margin-top: calc(var(--head) + 1rem);
-  }
-  .step > :global(* + *) {
-    margin-top: 0.85rem;
-  }
   .step__num {
     display: inline-block;
     font-family: var(--mono);
