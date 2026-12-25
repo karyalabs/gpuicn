@@ -167,7 +167,14 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
         this.disabled = true;
         cx.notify();
     });
-    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let slider = gpui_kit::base::test_support::snapshots(window)
+            .into_iter()
+            .find(|node| node.role() == Some(gpui_kit::Role::Slider))
+            .unwrap();
+        assert_eq!(slider.disabled(), Some(true));
+    });
     cx.simulate_keystrokes("right end");
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 10.));
 }

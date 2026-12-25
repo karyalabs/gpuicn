@@ -2,19 +2,11 @@
 import { u } from "@/lib/base"
 import Docs from "../layouts/Docs.astro"
 import Preview from "../components/Preview.astro"
+import Code from "../components/Code.astro"
 import { icons } from "../lib/docs"
-import { highlight } from "../lib/highlight"
 
 const initial = icons.find((icon) => icon.name === "house") ?? icons[0]!
-const variant = initial.rust.split("::")[1]!
-// Highlight once, then mark the variant token so the script can swap it.
-const snippet = (
-  await highlight(
-    `use gpui_kit::{Styled, px, rgb};\nuse gpui_icons::{lucide, LucideIcon};\n\nlucide(${initial.rust})\n    .size(px(24.))\n    .text_color(rgb(0x171717))`,
-    "rust"
-  )
-).replace(`>${variant}<`, ` data-icon-variant>${variant}<`)
-if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost its variant token")
+const snippet = `use gpui_kit::{Styled, px, rgb};\nuse gpui_icons::{lucide, LucideIcon};\n\nlucide(${initial.rust})\n    .size(px(24.))\n    .text_color(rgb(0x171717))`
 ---
 
 <Docs
@@ -42,17 +34,7 @@ if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost i
         </div>
         <div class="detail__info">
           <p class="detail__name" data-icon-name>{initial.name}</p>
-          <div class="code">
-            <pre tabindex="0"><code class="shiki" set:html={snippet} /></pre>
-            <button class="code__copy" type="button" data-copy aria-label="Copy code">
-              <svg class="icon--copy" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="9" y="9" width="12" height="12" rx="2"></rect>
-                <path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4"></path>
-              </svg>
-              <svg class="icon--check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"></path></svg>
-            </button>
-            <p class="code__status" role="status" data-copy-status></p>
-          </div>
+          <Code code={snippet} />
           <p class="small">
             <a href={u(`/icons/lucide/${initial.name}.svg`)} download data-icon-download>Download the SVG</a>
             · <a href={u("/icons/LICENSE")}>ISC and Feather MIT terms</a>
@@ -126,13 +108,15 @@ if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost i
   // The URL carries the selected icon; the detail panel and the preview follow it.
   const variant = (name: string) =>
     name.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("")
+  const shown = variant(detail.querySelector("[data-icon-name]")!.textContent!)
+  const token = [...detail.querySelectorAll("code span")].find((span) => span.textContent === shown)!
   const select = (name: string, scroll: boolean) => {
     for (const cell of cells) {
       if (cell.dataset.icon === name) cell.setAttribute("aria-current", "true")
       else cell.removeAttribute("aria-current")
     }
     detail.querySelector("[data-icon-name]")!.textContent = name
-    detail.querySelector<HTMLElement>("[data-icon-variant]")!.textContent = variant(name)
+    token.textContent = variant(name)
     detail.querySelector<HTMLAnchorElement>("[data-icon-download]")!.href = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/icons/lucide/${name}.svg`
     preview.dataset.icon = name
     preview.dispatchEvent(new CustomEvent("gpuicn:preview", { bubbles: true }))

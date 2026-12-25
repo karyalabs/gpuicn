@@ -6,6 +6,11 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Checkbox Group and Toggle Group: long groups with many chosen values draw faster. Each item searched and copied the whole list of chosen values on every draw; the next value is now made only when an item is changed.
+- Select, Combobox and Autocomplete: `SelectState::set_values` with thousands of values no longer compares each one with all the others and every option, and drawing a closed control no longer searches the options for the chosen one's label.
+
 ### Fixed
 
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
@@ -30,8 +35,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Code highlighting: removed diff lines that start with `--`, hyphenated CSS and settings keys, and Rust lifetimes near a line's end are colored right.
 - Toggle Group: a joined group has its round corners at the outer ends in right to left layouts.
 - `audit::unnamed_controls` also reports password fields without a name.
-- Radio Group, Resizable and Tooltip redraw the window less: a radio group no longer draws one more frame after it shows or changes, a drag calls `on_resize` only when the size changes, not for moves past a limit, and passing over a `tooltip()` trigger before its tip shows draws nothing.
 - CLI: `gpuicn new --theme` finds a path relative to where you run it, `update` keeps Cargo features you added, `theme set --radius` changes light and dark, `init --config-only` refuses `--theme` and `--all`, and `doctor` and `status` report what they can't read and give advice that works in crate mode.
+- Radio Group, Resizable and Tooltip redraw the window less: a radio group no longer draws one more frame after it shows or changes, a drag calls `on_resize` only when the size changes, not for moves past a limit, and passing over a `tooltip()` trigger before its tip shows draws nothing.
 
 ## 0.17.0
 
