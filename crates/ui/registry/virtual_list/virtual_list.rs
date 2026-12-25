@@ -681,6 +681,7 @@ impl VirtualListState {
 }
 
 type Renderer = Rc<dyn Fn(&ListRow, &mut Window, &mut App) -> AnyElement>;
+type BeforeAction = Rc<dyn Fn()>;
 type EventHandler = Rc<dyn Fn(&VirtualListEvent, &mut Window, &mut App)>;
 
 /// A single-tab-stop listbox with lazy, caller-rendered rows. Arrow/Home/End/Page
@@ -693,6 +694,7 @@ pub struct VirtualList {
     label: SharedString,
     state: VirtualListState,
     render_item: Renderer,
+    before_action: Option<BeforeAction>,
     on_event: Option<EventHandler>,
     height: Option<Pixels>,
     empty: Option<AnyElement>,
@@ -711,6 +713,7 @@ impl VirtualList {
             label: label.into(),
             state,
             render_item: Rc::new(render_item),
+            before_action: None,
             on_event: None,
             height: None,
             empty: None,
@@ -730,6 +733,13 @@ impl VirtualList {
         handler: impl Fn(&VirtualListEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_event = Some(Rc::new(handler));
+        self
+    }
+    /// Runs before assistive technology acts on a row, so that a component whose
+    /// rows are behind its data can replace them first.
+    #[doc(hidden)]
+    pub fn before_action(mut self, prepare: impl Fn() + 'static) -> Self {
+        self.before_action = Some(Rc::new(prepare));
         self
     }
     /// Compose loading/error/empty content from existing components. It appears
@@ -825,6 +835,7 @@ impl RenderOnce for VirtualList {
             let state = self.state.clone();
             let total = state.len();
             let renderer = self.render_item;
+            let prepare = self.before_action;
             let change = self.on_event;
             let rows_theme = theme.clone();
             let rows = uniform_list("virtual-list.rows", total, move |range, window, cx| {
@@ -948,8 +959,12 @@ impl RenderOnce for VirtualList {
                                 let state = state.clone();
                                 let id = row.item.id.clone();
                                 let focus = focus.clone();
+                                let prepare = prepare.clone();
                                 let change = change.clone();
                                 element = element.on_a11y_action(action, move |_, window, cx| {
+                                    if let Some(prepare) = &prepare {
+                                        prepare();
+                                    }
                                     if !state.data.borrow().enabled(&id) {
                                         return;
                                     }

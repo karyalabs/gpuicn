@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Fixed
+
+- Tree: when a screen reader clicks or focuses a row that the app removed a moment before, the selection and focus stay where they are. In 0.18.0 the selection was lost and focus moved to a row near the removed one.
+
 ## 0.18.0
 
 ### Added

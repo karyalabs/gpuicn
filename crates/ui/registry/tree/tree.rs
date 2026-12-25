@@ -978,6 +978,11 @@ impl RenderOnce for Tree {
             emit(list_events.as_ref(), &events, window, cx);
         });
 
+        let action_state = state.clone();
+        list = list.before_action(move || {
+            action_state.list();
+        });
+
         let mouse_state = state.clone();
         let mut root = div()
             .size_full()
