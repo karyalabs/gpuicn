@@ -9,25 +9,14 @@
 // NODE_PATH and its Chromium (set CHROMIUM_PATH to use another binary).
 // Headless Chromium has no WebGPU, so the previews draw with WebGL.
 
-import { createServer } from "node:http";
-import { readFileSync, existsSync, mkdirSync, writeFileSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
-import { chromium } from "playwright";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { args, browser, origin, server } from "./preview-server.mjs";
 
-const args = Object.fromEntries(
-  process.argv.slice(2).map((arg, i, all) =>
-    arg.startsWith("--") ? [arg.slice(2), all[i + 1]?.startsWith("--") || all[i + 1] === undefined ? "true" : all[i + 1]] : [],
-  ).filter((pair) => pair.length),
-);
-const dist = resolve(args.dist ?? "web/public/demo");
 const out = resolve(args.out ?? "web/public/thumbs");
 const only = args.only ? new Set(args.only.split(",")) : null;
 const wait = Number(args.wait ?? "1200");
 
-if (!existsSync(join(dist, "index.html"))) {
-  console.error(`No built previews at ${dist}; run trunk build first.`);
-  process.exit(2);
-}
 mkdirSync(out, { recursive: true });
 
 // The preview list and each frame's height come from registry.toml.
@@ -41,26 +30,6 @@ const demos = Object.entries(manifest.components)
     height: Math.min(wide.has(module) ? 600 : meta.preview_height ?? 288, 720),
   }))
   .filter((demo) => !only || only.has(demo.slug));
-
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
-const server = createServer((request, response) => {
-  const url = new URL(request.url, "http://localhost");
-  let path = join(dist, url.pathname.replace(/^\/gpuicn\/demo\//, "/"));
-  if (!existsSync(path) || statSync(path).isDirectory()) path = join(dist, "index.html");
-  response.writeHead(200, {
-    "Content-Type": types[extname(path)] ?? "application/octet-stream",
-    "Cross-Origin-Embedder-Policy": "require-corp",
-    "Cross-Origin-Opener-Policy": "same-origin",
-  });
-  response.end(readFileSync(path));
-});
-await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-const origin = `http://127.0.0.1:${server.address().port}`;
-
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH || undefined,
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox", "--disable-gpu-sandbox"],
-});
 
 // Crops a screenshot to the pixels that differ from its corner color, plus a
 // margin. Decoded in the browser, so no PNG library is needed here.

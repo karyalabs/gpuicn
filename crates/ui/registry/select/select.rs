@@ -17,6 +17,7 @@ use gpui_kit::{
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
     Subscription, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
 };
+use std::collections::BTreeMap;
 
 #[derive(Clone)]
 /// One selectable value and its visible label.
@@ -80,7 +81,8 @@ pub struct SelectState {
     disabled: bool,
     invalid: bool,
     loading: bool,
-    /// The committed value's label, kept while `set_items` lists other options.
+    /// The committed value's label, read on every draw and kept while
+    /// `set_items` lists other options.
     value_label: Option<SharedString>,
     multiple: bool,
     /// A multiple selection's picks with their labels, in pick order.
@@ -165,17 +167,21 @@ impl SelectState {
         cx: &mut Context<Self>,
     ) {
         let mut chosen: Vec<SelectItem> = Vec::new();
+        // The picks that still need a label, by value.
+        let mut unlabeled = BTreeMap::new();
         for value in values {
-            if chosen.iter().any(|item| item.value == value) {
-                continue;
+            unlabeled.entry(value).or_insert_with_key(|value| {
+                chosen.push(SelectItem::new(value.clone(), value.clone()));
+                chosen.len() - 1
+            });
+        }
+        for item in self.items.iter().chain(&self.chosen) {
+            if unlabeled.is_empty() {
+                break;
             }
-            let label = self
-                .items
-                .iter()
-                .chain(self.chosen.iter())
-                .find(|item| item.value == value)
-                .map_or_else(|| value.clone(), |item| item.label.clone());
-            chosen.push(SelectItem::new(value, label));
+            if let Some(pick) = unlabeled.remove(&item.value) {
+                chosen[pick].label = item.label.clone();
+            }
         }
         self.chosen = chosen;
         cx.notify();
@@ -280,12 +286,7 @@ impl SelectState {
         }
     }
     fn committed_label(&self) -> Option<SharedString> {
-        let value = self.value.as_ref()?;
-        self.items
-            .iter()
-            .find(|item| &item.value == value)
-            .map(|item| item.label.clone())
-            .or_else(|| self.value_label.clone())
+        self.value.as_ref().and(self.value_label.clone())
     }
     fn normalize_value(&mut self) {
         if self.presented
@@ -750,6 +751,81 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn set_values_keeps_the_order_and_finds_each_label(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("fig", "Fig"),
+                        SelectItem::new("pear", "Pear"),
+                        SelectItem::new("pear", "Second pear"),
+                    ],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            });
+            state.update(cx, |state, cx| {
+                state.set_values(["fig".into(), "pear".into()], cx);
+                state.set_items([SelectItem::new("fig", "Green fig")], cx);
+                state.set_values(
+                    ["pear", "kiwi", "fig", "pear", "kiwi"].map(SharedString::from),
+                    cx,
+                );
+                let chosen: Vec<_> = state
+                    .chosen()
+                    .iter()
+                    .map(|item| (item.value.as_ref(), item.label.as_ref()))
+                    .collect();
+                assert_eq!(
+                    chosen,
+                    [("pear", "Pear"), ("kiwi", "kiwi"), ("fig", "Green fig")],
+                    "from the options, else the earlier picks, else the value itself"
+                );
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_shown_label_follows_the_value_and_the_options(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| SelectState::new([], window, cx));
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Autocomplete;
+                let shown = |state: &SelectState| state.committed_label().map(String::from);
+                state.set_value(Some("p1".into()), window, cx);
+                assert_eq!(shown(state), None, "no option has it yet");
+                for label in ["Pear", "Green pear"] {
+                    state.set_items([SelectItem::new("p1", label)], cx);
+                    assert_eq!(shown(state).as_deref(), Some(label));
+                }
+                state.set_items([SelectItem::new("fig", "Fig")], cx);
+                state.set_value(Some("p1".into()), window, cx);
+                assert_eq!(shown(state).as_deref(), Some("Green pear"), "it is kept");
+                state.set_value(Some("fig".into()), window, cx);
+                assert_eq!(shown(state).as_deref(), Some("Fig"));
+                state.set_value(Some("p1".into()), window, cx);
+                assert_eq!(shown(state), None, "the earlier value's label is gone");
+
+                state.set_open(true, window, cx);
+                state
+                    .input
+                    .update(cx, |input, cx| input.set_value("fig", window, cx));
+                state.highlighted = None;
+                state.confirm(window, cx);
+                assert_eq!(state.value().map(|v| v.as_ref()), Some("fig"));
+                assert_eq!(shown(state).as_deref(), Some("Fig"), "typed in full");
+                state.clear(window, cx);
+                assert_eq!(shown(state), None);
+            });
+        });
+    }
+
+    #[gpui_kit::test]
     fn reopening_combobox_starts_with_all_options(cx: &mut gpui_kit::TestAppContext) {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
@@ -956,6 +1032,11 @@ impl Render for SelectState {
         } else {
             self.label.clone()
         };
+        let picked = if self.multiple {
+            self.chosen_text()
+        } else {
+            self.committed_label()
+        };
         let state = cx.entity();
         let open_state = state.clone();
         let measured = state.clone();
@@ -1055,13 +1136,8 @@ impl Render for SelectState {
                 .child(toggle)
                 .into_any_element()
         } else {
-            let picked = if self.multiple {
-                self.chosen_text()
-            } else {
-                self.committed_label()
-            };
             let has_value = picked.is_some();
-            let text = picked.unwrap_or_else(|| self.placeholder.clone());
+            let text = picked.clone().unwrap_or_else(|| self.placeholder.clone());
             div()
                 .id((id.clone(), "trigger"))
                 .flex()
@@ -1232,14 +1308,7 @@ impl Render for SelectState {
             .open(self.open)
             .disabled(self.disabled)
             .accessibility_label(accessibility_label)
-            .accessibility_value(
-                if self.multiple {
-                    self.chosen_text()
-                } else {
-                    self.committed_label()
-                }
-                .unwrap_or_default(),
-            )
+            .accessibility_value(picked.unwrap_or_default())
             .when(!editing, |s| s.focus_handle(&self.focus))
             .on_open_change(move |open, window, cx| {
                 open_state.update(cx, |state, cx| state.set_open(open, window, cx))

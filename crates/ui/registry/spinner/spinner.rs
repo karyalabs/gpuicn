@@ -3,11 +3,11 @@
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Rgba,
-    Role, SharedString, StatefulInteractiveElement as _, Styled, Transformation, Window, div,
-    percentage,
+    Role, SharedString, StatefulInteractiveElement as _, Styled, TimedTransformation,
+    Transformation, Window, div, percentage,
 };
 
-use super::theme::UiTheme;
+use super::theme::{LOOP_STEPS_PER_SECOND, UiTheme};
 
 /// One full turn of the spinner, matching Tailwind's `animate-spin`.
 const TURN: std::time::Duration = std::time::Duration::from_secs(1);
@@ -51,13 +51,19 @@ impl RenderOnce for Spinner {
         let icon = lucide(LucideIcon::LoaderCircle)
             .size_full()
             .text_color(self.color.unwrap_or(theme.colors.muted_foreground));
+        // Stepped, not per frame: a spinner can show for minutes.
         let icon = if theme.motion.reduced || cx.reduce_motion() {
-            icon.into_any_element()
+            icon
+        } else if window.is_window_active() {
+            // GPUI turns the icon in the frame it already has, without building this
+            // view again, and not while the icon is clipped away.
+            icon.with_timed_transformation(
+                TimedTransformation::rotation(TURN, Transformation::default())
+                    .with_max_fps(LOOP_STEPS_PER_SECOND as f32),
+            )
         } else {
-            // Stepped, not per frame: a spinner can show for minutes.
             let turn = super::theme::loop_phase(TURN, window, cx);
             icon.with_transformation(Transformation::rotate(percentage(turn)))
-                .into_any_element()
         };
         let root =
             div()

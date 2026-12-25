@@ -8,6 +8,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Changed
 
+- Checkbox Group and Toggle Group: long groups with many chosen values draw faster. Each item searched and copied the whole list of chosen values on every draw; the next value is now made only when an item is changed.
+- Select, Combobox and Autocomplete: `SelectState::set_values` with thousands of values no longer compares each one with all the others and every option, and drawing a closed control no longer searches the options for the chosen one's label.
+- Virtual List and Commit Graph: with a very long list, setting a large selection and replacing the rows while many are selected no longer slow down faster than the list grows (100,000 rows, all selected: a third of the time). Toast: when many notifications end at once, those behind the newest three leave without being drawn, so clearing 50 costs about as much as clearing 5.
+- Spinner, Skeleton and indeterminate Progress ask for no redraws while they are scrolled out of view. A spinner in view turns without the view around it drawing again, where it asked for a redraw twelve times a second.
+- Composer: the suggestion list builds only the entries in view, so typing and the arrow keys stay quick with thousands of suggestions. With a screen reader on, every entry is still built.
+- Menu: opening a menu, and scrolling it with the wheel or a key, each draw it once, where they drew it two or three times. The highlight, the fades and an open submenu follow a scroll in the same frame.
 - Tree: `set_children` and `set_expanded` change only their folder, and a run of changes rebuilds the visible rows once, when they are next read or drawn. Loading many folders one at a time no longer copies the whole tree for each one.
 
 ### Fixed
@@ -35,6 +41,9 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Toggle Group: a joined group has its round corners at the outer ends in right to left layouts.
 - `audit::unnamed_controls` also reports password fields without a name.
 - CLI: `gpuicn new --theme` finds a path relative to where you run it, `update` keeps Cargo features you added, `theme set --radius` changes light and dark, `init --config-only` refuses `--theme` and `--all`, and `doctor` and `status` report what they can't read and give advice that works in crate mode.
+- Radio Group, Resizable and Tooltip redraw the window less: a radio group no longer draws one more frame after it shows or changes, a drag calls `on_resize` only when the size changes, not for moves past a limit, and passing over a `tooltip()` trigger before its tip shows draws nothing.
+- Composer: moving down to the first suggestion under a heading scrolls the entry into view, not only its heading.
+- Menu: turning the wheel over a menu whose items all fit no longer leaves a fade at its edge. A key that lands on the item already highlighted scrolls it back into view at once, not at the next redraw.
 
 ## 0.17.0
 

@@ -1,4 +1,5 @@
 use crate::*;
+use gpuicn::avatar_group::AvatarGroup;
 
 impl Showcase {
     pub(crate) fn avatar_preview(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -41,34 +42,17 @@ impl Showcase {
                             .fallback("AJ"),
                     )
                     .child(
-                        div().flex().items_center().children(
-                            [
-                                ("preview.avatar.group.arya", "AJ", true),
-                                ("preview.avatar.group.member", "SK", false),
-                                ("preview.avatar.group.count", "+3", false),
-                            ]
+                        [("Sam Kim", "SK"), ("Priya Nair", "PN"), ("Lee Chen", "LC"), ("Ana Lopez", "AL")]
                             .into_iter()
-                            .enumerate()
-                            .map(
-                                |(index, (id, initials, has_image))| {
-                                    div()
-                                        .rounded_full()
-                                        .border_2()
-                                        .border_color(theme.colors.background)
-                                        .when(index > 0, |item| item.ml(px(-10.)))
-                                        .child(
-                                            Avatar::new(id)
-                                                .when(has_image, |avatar| avatar.image(image))
-                                                .aria_label(if initials == "+3" {
-                                                    "3 more members"
-                                                } else {
-                                                    initials
-                                                })
-                                                .fallback(initials),
-                                        )
+                            .fold(
+                                AvatarGroup::new("preview.avatar.group")
+                                    .size(AvatarSize::Default)
+                                    .max(3)
+                                    .person("Arya", Avatar::new("Arya").image(image).fallback("AJ")),
+                                |group, (name, initials)| {
+                                    group.person(name, Avatar::new(name).fallback(initials))
                                 },
                             ),
-                        ),
                     ),
             )
             .child(section(

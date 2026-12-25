@@ -25,7 +25,8 @@ use std::{
     sync::Arc,
 };
 
-/// Rows per chunk of [`Chunked`] and entries per map of [`Positions`].
+/// Rows per chunk of [`Chunked`] and entries in the first map [`Positions`]
+/// adds.
 const CHUNK: usize = 4096;
 
 /// A vector stored in fixed-size chunks. Growing it never moves what is
@@ -98,9 +99,10 @@ impl<T> FromIterator<T> for Chunked<T> {
     }
 }
 
-/// Row index by ID, as maps of at most [`CHUNK`] entries each, allocated at
-/// full size. One big map would rehash every ID it holds whenever it grows,
-/// which on a long list takes longer than a frame.
+/// Row index by ID, as maps allocated at full size, each new one as large as
+/// all before it. One growing map would rehash every ID it holds each time,
+/// which on a long list takes longer than a frame; maps of one size would be
+/// many on a long list, and finding a row looks in each.
 #[derive(Default)]
 struct Positions {
     maps: Vec<HashMap<ElementId, usize>>,
@@ -113,8 +115,13 @@ impl Positions {
 
     /// Adds an ID the caller has checked is not present.
     fn insert_new(&mut self, id: ElementId, index: usize) {
-        if self.maps.last().is_none_or(|map| map.len() == CHUNK) {
-            self.maps.push(HashMap::with_capacity(CHUNK));
+        if self
+            .maps
+            .last()
+            .is_none_or(|map| map.len() == map.capacity())
+        {
+            let held: usize = self.maps.iter().map(HashMap::len).sum();
+            self.maps.push(HashMap::with_capacity(held.max(CHUNK)));
         }
         if let Some(map) = self.maps.last_mut() {
             map.insert(id, index);
@@ -280,15 +287,15 @@ impl VirtualListState {
     /// prefer the next surviving old row, then the previous one, then the start.
     /// This is O(n) work on data changes; rendering does not rebuild the ID index.
     pub fn replace_items(&self, items: Vec<ListItem>) -> Result<(), DuplicateListItemId> {
-        let mut seen = HashSet::with_capacity(items.len());
-        if let Some(item) = items.iter().find(|item| !seen.insert(&item.id)) {
-            return Err(DuplicateListItemId(item.id.clone()));
-        }
-        drop(seen);
-        let mut positions = Positions::default();
+        let mut positions = HashMap::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
-            positions.insert_new(item.id.clone(), index);
+            if positions.insert(item.id.clone(), index).is_some() {
+                return Err(DuplicateListItemId(item.id.clone()));
+            }
         }
+        let positions = Positions {
+            maps: vec![positions],
+        };
         let top = self.scroll_top();
         let mut data = self.data.borrow_mut();
         let surviving = |start: usize, enabled: bool| {
@@ -410,8 +417,8 @@ impl VirtualListState {
     pub fn selected(&self) -> Vec<ElementId> {
         let data = self.data.borrow();
         let count = data.selected.len();
-        // Finding a row costs a lookup in each position chunk, so past
-        // `rows / chunks` selected IDs one walk over the rows is cheaper.
+        // Finding a row costs a lookup in each position map, so past
+        // `rows / maps` selected IDs one walk over the rows is cheaper.
         if count.saturating_mul(data.positions.maps.len()) >= data.items.len() {
             return data
                 .items
@@ -1128,6 +1135,24 @@ mod tests {
             .unwrap();
         assert_eq!(state.selected(), [id(CHUNK as u64 + 1)]);
         assert_eq!(state.len(), 3);
+    }
+
+    #[test]
+    fn finding_a_row_looks_in_few_maps_however_long_the_list() {
+        let maps = |state: &VirtualListState| state.data.borrow().positions.maps.len();
+        let total = CHUNK as u64 * 20;
+        let rows: Vec<u64> = (0..total).collect();
+        let state = VirtualListState::new(items(&rows)).unwrap();
+        assert_eq!(maps(&state), 1);
+        // Grown page by page, each map holds as many rows as all before it.
+        let state = VirtualListState::new(Vec::new()).unwrap();
+        for page in rows.chunks(500) {
+            state.append_items(items(page)).unwrap();
+        }
+        assert!(maps(&state) <= 6, "{} maps", maps(&state));
+        for row in [0, CHUNK as u64 * 2, total - 1] {
+            assert_eq!(state.index_of(&id(row)), usize::try_from(row).ok());
+        }
     }
 
     #[test]

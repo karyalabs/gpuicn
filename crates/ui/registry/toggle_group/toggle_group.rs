@@ -9,7 +9,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
     prelude::FluentBuilder as _, px,
 };
-use std::rc::Rc;
+use std::{collections::BTreeSet, rc::Rc};
 
 type ChangeHandler = Rc<dyn Fn(&[SharedString], &mut Window, &mut App)>;
 /// A labeled toggle option with custom child content.
@@ -155,24 +155,19 @@ impl RenderOnce for ToggleGroup {
         let joined = self.joined && !segmented;
         let colors = theme.colors;
         let raised = control.segment;
+        let multiple = self.multiple;
+        let value = Rc::new(self.value);
+        let chosen: BTreeSet<_> = value.iter().collect();
         let children = self
             .items
             .into_iter()
             .enumerate()
             .map(|(index, item)| {
-                let pressed = self.value.contains(&item.value);
+                let pressed = chosen.contains(&item.value);
                 let disabled = self.disabled || item.disabled;
                 let handle = focus.handles[index].as_ref();
                 let change = self.on_change.clone();
-                let mut next = if self.multiple {
-                    self.value.clone()
-                } else {
-                    Vec::new()
-                };
-                next.retain(|value| value != &item.value);
-                if !pressed {
-                    next.push(item.value);
-                }
+                let value = value.clone();
                 let toggle = gpui_kit::base::Toggle::new(item.id)
                     .pressed(pressed)
                     .disabled(disabled)
@@ -207,10 +202,7 @@ impl RenderOnce for ToggleGroup {
                                 .text_color(colors.muted_foreground)
                         }
                     })
-                    .focus_visible({
-                        let theme = theme.clone();
-                        move |s| focus::ring(s, &theme)
-                    })
+                    .focus_visible(|s| focus::ring(s, &theme))
                     .when(!disabled && !segmented, |t| {
                         t.hover(move |s| s.bg(control.hover))
                     })
@@ -219,7 +211,14 @@ impl RenderOnce for ToggleGroup {
                     })
                     .children(item.children)
                     .when_some(change, |toggle, handler| {
-                        toggle.on_change(move |_, _, window, cx| handler(&next, window, cx))
+                        toggle.on_change(move |_, _, window, cx| {
+                            let mut next = if multiple { value.to_vec() } else { Vec::new() };
+                            next.retain(|value| value != &item.value);
+                            if !pressed {
+                                next.push(item.value.clone());
+                            }
+                            handler(&next, window, cx)
+                        })
                     });
                 apply_style(toggle, &item.style)
             })
