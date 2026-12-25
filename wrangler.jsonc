@@ -13,11 +13,6 @@
     { "pattern": "ui.imajha.com", "custom_domain": true },
     { "pattern": "ui.jha.sh", "custom_domain": true }
   ],
-  "vars": {
-    // "true": the old addresses redirect to karyalabs.dev/gpuicn. With
-    // "false" they serve the site under /gpuicn/ themselves.
-    "REDIRECT_OLD_HOSTS": "true"
-  },
   "assets": {
     // The site is in web/dist/gpuicn, so its files are under /gpuicn/.
     "directory": "./web/dist",

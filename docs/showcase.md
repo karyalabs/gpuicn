@@ -77,8 +77,8 @@ Workers Routes access to that zone. Astro builds into `web/dist/gpuicn` with
 `base: "/gpuicn"`, the previews are built with `--public-url /gpuicn/demo/`,
 and every root-relative link in `web/src` goes through `u` from
 `web/src/lib/base.ts`. The old hostnames in `wrangler.jsonc` stay
-attached to the same Worker; `web/worker.js` redirects them to the new address
-once `REDIRECT_OLD_HOSTS` is `"true"`.
+attached to the same Worker; `web/worker.js` redirects them to the new
+address.
 The `/showcase` page downloads that archive. The build architecture matches its
 host; local build validation covers Apple silicon.
 

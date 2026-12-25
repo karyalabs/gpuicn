@@ -83,7 +83,7 @@ assert.match(read("README.md"), new RegExp(`apps ${pageCount} polished`), `READM
 assert.match(read("crates/ui/README.md"), new RegExp(`gpuicn has ${pageCount} components`), `crates/ui/README.md must say the catalog has ${pageCount} components`);
 writeFileSync(`${root}web/src/generated/setup.json`, JSON.stringify({
   dependencies: read("fixtures/registry-install/Cargo.toml").split("[dependencies]\n")[1].split("\n[workspace]")[0].trim(),
-  starter: read("fixtures/registry-install/src/main.rs").replace("#![allow(dead_code)]\n\n", "").trim(),
+  starter: read("fixtures/registry-install/src/main.rs").trim(),
   theme: read("crates/ui/registry/theme/theme.rs"),
 }, null, 2));
 
@@ -156,8 +156,6 @@ for (const item of registry.items.filter((item) => item.name !== "theme")) {
 }
 
 mkdirSync(`${root}web/public/examples`, { recursive: true });
-// The downloadable showcase source: the shell plus every preview file.
-writeFileSync(`${root}web/public/examples/showcase.rs`, [read("site/src/main.rs"), ...["previews", "examples"].flatMap((folder) => readdirSync(`${root}site/src/${folder}`).sort().map((file) => `// ---- site/src/${folder}/${file} ----\n${read(`site/src/${folder}/${file}`)}`))].join("\n"));
 copyFileSync(`${root}fixtures/registry-install/src/main.rs`, `${root}web/public/examples/hello.rs`);
 mkdirSync(`${root}web/public/fonts`, { recursive: true });
 mkdirSync(`${root}fixtures/registry-install/assets/fonts`, { recursive: true });
@@ -166,6 +164,7 @@ for (const font of readdirSync(`${root}site/assets/fonts`)) {
   copyFileSync(`${root}site/assets/fonts/${font}`, `${root}fixtures/registry-install/assets/fonts/${font}`);
 }
 copyFileSync(`${root}LICENSES/Geist-OFL-1.1`, `${root}web/public/fonts/OFL.txt`);
+copyFileSync(`${root}LICENSES/Geist-OFL-1.1`, `${root}web/public/type/OFL.txt`);
 const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--locked", "--format-version", "1"], { cwd: root, maxBuffer: 8 * 1024 * 1024 }));
 const iconRoot = dirname(metadata.packages.find((item) => item.name === "gpui-icons").manifest_path);
 const iconManifest = JSON.parse(readFileSync(`${iconRoot}/RELEASE-MANIFEST.json`, "utf8"));

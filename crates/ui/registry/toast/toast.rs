@@ -17,7 +17,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled,
     Task, Window, div, px,
 };
-use std::{rc::Rc, time::Duration};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 use web_time::Instant;
 
 type ActionHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -229,6 +229,8 @@ struct Stack {
     /// While the stack is hovered or focused, until when `deadlines` have
     /// been pushed back.
     held: Option<Instant>,
+    /// The notifications in the last frame, by ID.
+    drawn: RefCell<Vec<SharedString>>,
 }
 
 impl Stack {
@@ -240,12 +242,26 @@ impl Stack {
             focus: cx.focus_handle(),
             deadlines: Vec::new(),
             held: None,
+            drawn: RefCell::default(),
         }
     }
     fn contains(&self, id: &str) -> bool {
         self.manager
             .iter()
             .any(|(other, _, phase)| other.as_ref() == id && phase != ToastTransitionStatus::Ending)
+    }
+    /// The notifications to draw: the newest three, and those on screen until
+    /// their exit ends. One that leaves from behind the three has nothing to
+    /// fade out and goes without being drawn.
+    fn draw(&self) -> Vec<(&SharedString, &Notice, ToastTransitionStatus)> {
+        let mut drawn = self.drawn.borrow_mut();
+        let draw: Vec<_> = self
+            .manager
+            .visible(3)
+            .filter(|(id, _, phase)| *phase != ToastTransitionStatus::Ending || drawn.contains(id))
+            .collect();
+        *drawn = draw.iter().map(|(id, _, _)| (*id).clone()).collect();
+        draw
     }
     fn set_deadline(&mut self, id: SharedString, at: Instant) {
         self.deadlines.retain(|(other, _)| *other != id);
@@ -549,7 +565,7 @@ impl ToastState {
             .placement(placement.anchor())
             .focus_handle(part.focus.clone())
             .w(width);
-        for (id, notice, phase) in part.manager.visible(3) {
+        for (id, notice, phase) in part.draw() {
             let dismiss = id.clone();
             let state = cx.entity().downgrade();
             let button = |key: &'static str,
@@ -1216,6 +1232,48 @@ mod tests {
         };
         let (bare, described) = (button("bare", ""), button("described", "More"));
         assert!(described > bare + px(15.), "{described} {bare}");
+    }
+
+    /// Many that end together fade out only where they could be seen: drawing
+    /// them all would build every one on each frame of the exit.
+    #[gpui_kit::test]
+    fn notices_behind_the_newest_three_leave_undrawn(cx: &mut TestAppContext) {
+        let (state, cx) = window(cx, 1280.);
+        let built = Rc::new(std::cell::Cell::new(0));
+        state.update(cx, |state, cx| {
+            for index in 0..50 {
+                let built = built.clone();
+                let notice = Notice::new("Uploaded").persistent().media(move |_, _| {
+                    built.set(built.get() + 1);
+                    div()
+                });
+                state.push(index.to_string(), notice, cx);
+            }
+        });
+        draw(cx);
+        let frame = |cx: &mut gpui_kit::VisualTestContext| {
+            built.set(0);
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            built.get()
+        };
+        assert_eq!(frame(cx), 3);
+        // One in front leaves: it fades out over the next one behind.
+        state.update(cx, |state, cx| state.dismiss(&"49".into(), cx));
+        assert_eq!(frame(cx), 4);
+        state.update(cx, |state, cx| {
+            for index in 0..49 {
+                state.dismiss(&index.to_string().into(), cx);
+            }
+        });
+        assert_eq!(frame(cx), 4, "46, 47, 48 and 49 fade out");
+        state.update(cx, |state, cx| {
+            state.advance(Instant::now() + Duration::from_secs(1), cx);
+            assert!(state.is_empty());
+        });
+        assert_eq!(frame(cx), 0);
     }
 
     /// The top's controls come before the bottom's in tab order, and each

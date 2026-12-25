@@ -12,17 +12,10 @@
 // (default 0.5) and the ones that folder lacks; the exit code is 1 when any
 // changed, so CI can gate on it.
 
-import { createServer } from "node:http";
-import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
-import { chromium } from "playwright";
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { args, browser, origin, server } from "./preview-server.mjs";
 
-const args = Object.fromEntries(
-  process.argv.slice(2).map((arg, i, all) =>
-    arg.startsWith("--") ? [arg.slice(2), all[i + 1]?.startsWith("--") || all[i + 1] === undefined ? "true" : all[i + 1]] : [],
-  ).filter((pair) => pair.length),
-);
-const dist = resolve(args.dist ?? "web/public/demo");
 const out = resolve(args.out ?? "docs/screenshots/current");
 const compare = args.compare ? resolve(args.compare) : null;
 const threshold = Number(args.threshold ?? "0.5");
@@ -31,10 +24,6 @@ const wait = Number(args.wait ?? "1500");
 // 2x for review; 1x for the sheets committed under docs/screenshots.
 const scale = Number(args.scale ?? "2");
 
-if (!existsSync(join(dist, "index.html"))) {
-  console.error(`No built site at ${dist}; run trunk build first.`);
-  process.exit(2);
-}
 mkdirSync(out, { recursive: true });
 
 // The preview list and each frame's height come from registry.toml.
@@ -44,24 +33,6 @@ const demos = Object.keys(components).map((module) => module.replaceAll("_", "-"
 const wide = new Set(["sidebar", "virtual-list", "message-list"]);
 const heightOf = (demo) => Math.min(components[demo.replaceAll("-", "_")].preview_height ?? 288, 720);
 
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".ttf": "font/ttf", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
-const server = createServer((request, response) => {
-  const url = new URL(request.url, "http://localhost");
-  let path = join(dist, url.pathname.replace(/^\/gpuicn\/demo\//, "/"));
-  if (!existsSync(path) || statSync(path).isDirectory()) path = join(dist, "index.html");
-  response.writeHead(200, {
-    "Content-Type": types[extname(path)] ?? "application/octet-stream",
-    "Cross-Origin-Embedder-Policy": "require-corp",
-    "Cross-Origin-Opener-Policy": "same-origin",
-  });
-  response.end(readFileSync(path));
-});
-await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-const origin = `http://127.0.0.1:${server.address().port}`;
-
-const browser = await chromium.launch({
-  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox", "--disable-gpu-sandbox"],
-});
 const rows = [];
 const changed = [];
 const uncompared = [];
