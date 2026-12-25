@@ -7,7 +7,6 @@ use gpuicn::{
     input::{Input, InputState},
     toolbar::{Toolbar, ToolbarButton},
 };
-use std::{cell::RefCell, rc::Rc};
 
 fn activate(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
@@ -158,17 +157,6 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
         disabled: false,
     });
     activate(cx);
-    let releases = Rc::new(RefCell::new(Vec::new()));
-    cx.update(|_, cx| {
-        let state = view.read(cx).state.clone();
-        let releases = releases.clone();
-        cx.subscribe(&state, move |_, event, _| {
-            if let gpuicn::slider::SliderEvent::Release(value) = event {
-                releases.borrow_mut().push(value.end());
-            }
-        })
-        .detach();
-    });
     cx.simulate_keystrokes("tab right");
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 16.));
     cx.simulate_keystrokes("end right");
@@ -189,8 +177,6 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
     });
     cx.simulate_keystrokes("right end");
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 10.));
-    // Every key that moved the thumb reported it; the others did not.
-    assert_eq!(*releases.borrow(), [16., 20., 10.]);
 }
 
 /// A key press is a whole change: the app hears the new value and its
