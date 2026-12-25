@@ -228,8 +228,6 @@ impl<'a> MenuTest<'a> {
         if self.is_open() {
             self.press("escape");
         }
-        // Lets a typed prefix end before the next key.
-        std::thread::sleep(std::time::Duration::from_millis(720));
         ran
     }
 

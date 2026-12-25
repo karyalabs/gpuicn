@@ -138,7 +138,7 @@ fn truncated_labels_inside_controls_keep_their_descenders(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn a_menu_row_with_a_description_stays_42px(cx: &mut TestAppContext) {
+fn a_menu_row_with_a_description_keeps_its_height(cx: &mut TestAppContext) {
     let (_view, mut cx) = open(cx);
     let label = cx.debug_bounds("menu-label").expect("label drawn");
     let description = cx

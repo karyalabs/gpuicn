@@ -36,10 +36,6 @@ all-features = false
 features = ["syntect"]
 targets = ["x86_64-unknown-linux-gnu"]
 
-[[example]]
-name = "theme_native"
-required-features = ["native-fixture"]
-
 [lints.rust]
 missing_docs = "deny"
 

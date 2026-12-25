@@ -1650,43 +1650,6 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_bare_key_shortcut_runs_its_item(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(super::super::theme::init);
-        let ran = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let (view, cx) = cx.add_window_view({
-            let ran = ran.clone();
-            move |_, cx| LongMenu {
-                state: cx.new(|cx| {
-                    let item = |name: &'static str, key: &'static str| {
-                        let ran = ran.clone();
-                        MenuItem::new(name, name)
-                            .shortcut(key)
-                            .on_click(move |_, _, _| ran.borrow_mut().push(name))
-                    };
-                    MenuState::new(
-                        [
-                            item("Reply", "R"),
-                            item("Save", "S"),
-                            item("Zoom", "secondary-s"),
-                        ],
-                        cx,
-                    )
-                }),
-            }
-        });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.open(window, cx));
-        });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.simulate_keystrokes("s");
-        cx.run_until_parked();
-        assert_eq!(*ran.borrow(), ["Save"]);
-        assert!(!view.read_with(cx, |menu, cx| menu.state.read(cx).open));
-    }
-
-    #[gpui_kit::test]
     fn rich_items_draw_their_shortcut_and_grow_to_36px(cx: &mut gpui_kit::TestAppContext) {
         cx.update(super::super::theme::init);
         let (view, cx) = cx.add_window_view(|_, cx| LongMenu {

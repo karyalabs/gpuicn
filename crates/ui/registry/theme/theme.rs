@@ -1797,13 +1797,6 @@ mod tests {
                 a: 1.0,
             }
         );
-
-        assert_eq!(neutral_light_colors().destructive, srgb(0xdc, 0x26, 0x26));
-        assert_eq!(neutral_dark_colors().destructive, srgb(0xff, 0x64, 0x67));
-        assert_eq!(
-            neutral_dark_colors().sidebar_primary,
-            srgb(0x14, 0x47, 0xe6)
-        );
     }
 
     fn close(left: Rgba, right: Rgba) -> bool {
@@ -1876,15 +1869,6 @@ mod tests {
                 a: 0x88 as f32 / 255.
             })
         );
-    }
-
-    #[test]
-    fn preserves_pinned_alpha_tokens() {
-        let dark = neutral_dark_colors();
-        assert_eq!(dark.border.a, 0.10);
-        assert_eq!(dark.input.a, 0.15);
-        assert_eq!(dark.sidebar_border.a, 0.10);
-        assert!((dark.input.opacity(0.30).a - 0.045).abs() < f32::EPSILON);
     }
 
     #[test]

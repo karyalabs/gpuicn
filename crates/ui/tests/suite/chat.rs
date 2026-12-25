@@ -168,6 +168,13 @@ fn transcript_renders_rows_and_toggles_reactions(cx: &mut TestAppContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.update(|_, cx| assert_eq!(view.read(cx).list.read(cx).item_count(), 253));
     assert!(toggled.borrow().is_empty());
+    let chips = cx.update(|window, _| {
+        use gpui_kit::test::TestQueryExt as _;
+        window.find_all_by_label("🎉 3")
+    });
+    let chip = chips.last().expect("a reaction is drawn").bounds();
+    cx.simulate_click(chip.center(), gpui_kit::Modifiers::default());
+    assert_eq!(*toggled.borrow(), ["🎉"]);
 }
 
 /// A selection from a message's name to the end of its opening copies only

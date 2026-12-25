@@ -609,16 +609,16 @@ mod audit_tests {
     #[test]
     fn every_example_renders_in_both_themes() {
         for theme in [UiTheme::neutral_light(), UiTheme::neutral_dark()] {
+            // Declared first so it is dropped after `cx`; see the Sidebar test.
+            let dispatcher = gpui_kit::TestDispatcher::new(0);
+            let mut cx = TestAppContext::build(dispatcher.clone(), None);
+            cx.update(|cx| {
+                gpuicn::init(cx);
+                UiTheme::set(cx, theme.clone());
+            });
             for &(component, example) in examples::ALL {
                 let demo = Demo::parse(component)
                     .unwrap_or_else(|| panic!("{component} examples name no component"));
-                // Declared first so it is dropped after `cx`; see the Sidebar test.
-                let dispatcher = gpui_kit::TestDispatcher::new(0);
-                let mut cx = TestAppContext::build(dispatcher.clone(), None);
-                cx.update(|cx| {
-                    gpuicn::init(cx);
-                    UiTheme::set(cx, theme.clone());
-                });
                 let window = cx.add_window(|_, _| {
                     let mut view = showcase(demo, false);
                     view.example = example.into();
@@ -637,6 +637,7 @@ mod audit_tests {
                         .unwrap();
                     cx.run_until_parked();
                 }
+                close(window.into(), &mut cx);
             }
         }
     }
@@ -705,16 +706,15 @@ mod audit_tests {
         custom.text_scale = 1.25;
         custom.colors.primary = gpui_kit::rgb(0x2563eb);
         for theme in [UiTheme::neutral_light(), UiTheme::neutral_dark(), custom] {
+            // Declared first so it is dropped after `cx`; see the Sidebar test.
+            let dispatcher = gpui_kit::TestDispatcher::new(0);
+            let mut cx = TestAppContext::build(dispatcher.clone(), None);
+            cx.update(|cx| {
+                gpuicn::init(cx);
+                UiTheme::set(cx, theme.clone());
+            });
             for active in [false, true] {
                 for name in demos {
-                    // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-                    // an app is dropped after its test scheduler.
-                    let dispatcher = gpui_kit::TestDispatcher::new(0);
-                    let mut cx = TestAppContext::build(dispatcher.clone(), None);
-                    cx.update(|cx| {
-                        gpuicn::init(cx);
-                        UiTheme::set(cx, theme.clone());
-                    });
                     let window =
                         cx.add_window(move |_, _| showcase(Demo::parse(name).unwrap(), active));
                     for _ in 0..2 {
@@ -722,9 +722,16 @@ mod audit_tests {
                             .unwrap();
                         cx.run_until_parked();
                     }
+                    close(window.into(), &mut cx);
                 }
             }
         }
+    }
+
+    fn close(window: gpui_kit::AnyWindowHandle, cx: &mut TestAppContext) {
+        cx.update_window(window, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.run_until_parked();
     }
 }
 

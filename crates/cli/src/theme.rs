@@ -715,7 +715,7 @@ mod tests {
         assert!(
             fs::read_to_string(root.join("src/ui/app_theme.rs"))?.contains("Appearance::Light")
         );
-        assert!(fs::write(root.join("bad.css"), ":root { --a: b; }").is_ok());
+        fs::write(root.join("bad.css"), ":root { --a: b; }")?;
         assert!(import(root, &root.join("gpuicn.toml"), config, "bad.css").is_err());
         Ok(())
     }

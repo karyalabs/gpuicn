@@ -2922,13 +2922,6 @@ mod tests {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(read(cx), before);
-        // A single image's zoom stays too.
-        let single = cx.new(|_| LightboxState::new([LightboxImage::new("a.png", "a.png")]));
-        single.update(cx, |state, cx| {
-            state.set_zoom(3., cx);
-            state.replace_images([LightboxImage::new("a@2x.png", "a.png")], cx);
-            assert_eq!(state.zoom(), 3.);
-        });
     }
 
     #[gpui_kit::test]

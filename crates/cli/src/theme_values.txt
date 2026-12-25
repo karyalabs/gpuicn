@@ -1,6 +1,6 @@
 # Theme CSS declarations and whether the app can read them. The CLI's theme check
 # (crates/cli/src/theme.rs) and `UiTheme::from_shadcn_css`
-# (crates/ui/tests/theme_values.rs) are both tested on these lines.
+# (crates/ui/tests/suite/theme_values.rs) are both tested on these lines.
 ok background: oklch(1 0 0)
 ok border: oklch(1 0 0 / 10%)
 ok primary: oklch(0.488 0.243 264.376)
