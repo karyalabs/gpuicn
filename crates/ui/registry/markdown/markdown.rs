@@ -20,10 +20,12 @@ use gpui_kit::component::text::{
     MarkdownPlugin, TextView, TextViewStyle, markdown_ast,
 };
 use gpui_kit::{
-    App, ClipboardItem, ElementId, FontStyle, HighlightStyle, ImageSource, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    StrikethroughStyle, StyleRefinement, Styled, StyledImage as _, StyledText, Window, div,
-    prelude::FluentBuilder as _, px, relative, rems,
+    App, Bounds, ClipboardItem, CursorStyle, Element, ElementId, FontStyle, GlobalElementId,
+    HighlightStyle, Hitbox, HitboxBehavior, ImageSource, InspectorElementId,
+    InteractiveElement as _, IntoElement, LayoutId, ObjectFit, ParentElement as _, Pixels, Role,
+    SharedString, StatefulInteractiveElement as _, StrikethroughStyle, StyleRefinement, Styled,
+    StyledImage as _, StyledText, TextAlign, Window, accesskit, div, point,
+    prelude::FluentBuilder as _, px, relative, rems, size,
 };
 
 pub use gpui_kit::component::text::TextView as MarkdownView;
@@ -832,6 +834,8 @@ pub struct MarkdownBlocks {
     inline: Option<InlineView>,
     /// `false` shows raw HTML as the text it is written as.
     text_html: bool,
+    /// Plain cells and headings are drawn without the `inline` renderer.
+    plain_text_directly: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -874,10 +878,8 @@ struct SimpleInline {
 }
 
 impl SimpleInline {
-    fn render(&self) -> gpui_kit::AnyElement {
-        if self.highlights.is_empty() {
-            return self.text.clone().into_any_element();
-        }
+    /// `id` gives a name to the text when assistive technology reads it.
+    fn render(&self, id: impl FnOnce() -> ElementId, window: &Window) -> PlainText {
         let highlights = self.highlights.iter().map(|(range, flags)| {
             let mut style = HighlightStyle::default();
             if flags & SIMPLE_BOLD != 0 {
@@ -894,9 +896,110 @@ impl SimpleInline {
             }
             (range.clone(), style)
         });
-        StyledText::new(self.text.clone())
-            .with_highlights(highlights)
-            .into_any_element()
+        PlainText {
+            // GPUI only reports named elements, and a name costs every cell
+            // an element path in every frame.
+            id: window.is_a11y_active().then(id),
+            text: self.text.clone(),
+            styled: StyledText::new(self.text.clone()).with_highlights(highlights),
+        }
+    }
+}
+
+/// The text of a plain cell or heading. Like the Markdown view it stands in
+/// for, it is read by assistive technology and shows the text cursor over
+/// its text, not over the blank space beside it.
+struct PlainText {
+    id: Option<ElementId>,
+    text: SharedString,
+    styled: StyledText,
+}
+
+impl PlainText {
+    /// The box around the laid out lines, where the text cursor shows.
+    fn text_bounds(&self, align: TextAlign) -> Bounds<Pixels> {
+        let layout = self.styled.layout();
+        let bounds = layout.bounds();
+        let width = layout
+            .line_layouts()
+            .iter()
+            .map(|line| line.width())
+            .fold(px(0.), Pixels::max)
+            .min(bounds.size.width);
+        let left = match align {
+            TextAlign::Left => px(0.),
+            TextAlign::Center => (bounds.size.width - width) / 2.,
+            TextAlign::Right => bounds.size.width - width,
+        };
+        Bounds::new(
+            bounds.origin + point(left, px(0.)),
+            size(width, bounds.size.height),
+        )
+    }
+}
+
+impl Element for PlainText {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        self.id.clone()
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        Some(Role::Label)
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        node.set_value(self.text.to_string());
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        self.styled.request_layout(None, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Hitbox> {
+        self.styled
+            .prepaint(None, inspector_id, bounds, &mut (), window, cx);
+        bounds.intersects(&window.content_mask().bounds).then(|| {
+            let text = self.text_bounds(window.text_style().text_align);
+            window.insert_hitbox(text, HitboxBehavior::Normal)
+        })
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Option<Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(hitbox) = hitbox {
+            window.set_cursor_style(CursorStyle::IBeam, hitbox);
+            self.styled
+                .paint(None, inspector_id, bounds, &mut (), &mut (), window, cx);
+        }
     }
 }
 
@@ -919,7 +1022,8 @@ impl MarkdownBlocks {
     /// Markdown, already escaped so that it parses as one paragraph. Return
     /// the application's Markdown view for it, such as [`markdown_with`] with
     /// its plugins and link handler; keep `id`. When set, it renders every
-    /// non-empty cell and heading. Without it, gpuicn draws a cell or heading
+    /// non-empty cell and heading, unless [`Self::plain_text_directly`] leaves
+    /// it the ones that need it. Without it, gpuicn draws a cell or heading
     /// that holds only plain, bold, italic or struck-through text as styled
     /// text directly, without a nested Markdown view.
     pub fn inline(
@@ -933,6 +1037,19 @@ impl MarkdownBlocks {
         self
     }
 
+    /// Draws a cell or heading that holds only plain, bold, italic or
+    /// struck-through text as styled text also when [`Self::inline`] is set,
+    /// which then renders only the ones with a link, an image, code or other
+    /// rich content. A Markdown view for each cell makes a table of a few
+    /// hundred cells slow to scroll.
+    ///
+    /// For a renderer that leaves such text as [`markdown_with`] draws it: its
+    /// plugins act on links, images or code and it sets no text style.
+    pub fn plain_text_directly(mut self) -> Self {
+        self.plain_text_directly = true;
+        self
+    }
+
     /// Shows raw HTML in the Markdown, such as `<b>`, as the text it is
     /// written as instead of rendering it, as Mattermost shows a message.
     /// Applies to the table cells and headings too.
@@ -942,10 +1059,13 @@ impl MarkdownBlocks {
     }
 
     /// The plain styled text for `content` when it has only text, bold,
-    /// italic and strikethrough, and the app set no [`Self::inline`]
-    /// renderer, which then draws every cell and heading itself.
+    /// italic and strikethrough, and the app's [`Self::inline`] renderer, if
+    /// any, does not draw such text itself.
     fn simple<'a>(&self, content: &'a InlineSource) -> Option<&'a SimpleInline> {
-        content.simple.as_ref().filter(|_| self.inline.is_none())
+        content
+            .simple
+            .as_ref()
+            .filter(|_| self.inline.is_none() || self.plain_text_directly)
     }
 
     fn inline_view(
@@ -959,8 +1079,8 @@ impl MarkdownBlocks {
             Some(view) => view(id, source.clone(), window, cx),
             None => {
                 let blocks = MarkdownBlocks {
-                    inline: None,
                     text_html: self.text_html,
+                    ..Self::default()
                 };
                 markdown_with(id, source.clone(), blocks, cx)
             }
@@ -1058,22 +1178,19 @@ impl MarkdownBlocks {
                                 .simple(content)
                                 .is_none_or(|simple| !simple.text.is_empty())
                     }) {
-                        Some(content) => match self.simple(content) {
-                            Some(simple) => cell.child(simple.render()),
-                            None => cell.child(
-                                self.inline_view(
-                                    ElementId::Name(
-                                        format!("md-cell-{start}-{row_ix}-{ix}").into(),
-                                    ),
-                                    &content.source,
-                                    window,
-                                    cx,
-                                )
-                                .when(header, |view| {
-                                    view.font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                }),
-                            ),
-                        },
+                        Some(content) => {
+                            let id =
+                                || ElementId::Name(format!("md-cell-{start}-{row_ix}-{ix}").into());
+                            match self.simple(content) {
+                                Some(simple) => cell.child(simple.render(id, window)),
+                                None => cell.child(
+                                    self.inline_view(id(), &content.source, window, cx)
+                                        .when(header, |view| {
+                                            view.font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                        }),
+                                ),
+                            }
+                        }
                         None => cell,
                     }
                 }))
@@ -1115,6 +1232,7 @@ impl MarkdownBlocks {
         };
         let size = theme.text(14.) * scale;
         let start = node.source_range().map_or(0, |range| range.start);
+        let id = || ElementId::Name(format!("md-heading-{start}").into());
         div()
             .pt(size * 0.35)
             .font_family(theme.fonts.body.clone())
@@ -1125,14 +1243,9 @@ impl MarkdownBlocks {
                 el.text_color(theme.colors.muted_foreground)
             })
             .child(match self.simple(&heading.content) {
-                Some(simple) => simple.render(),
+                Some(simple) => simple.render(id, window).into_any_element(),
                 None => self
-                    .inline_view(
-                        ElementId::Name(format!("md-heading-{start}").into()),
-                        &heading.content.source,
-                        window,
-                        cx,
-                    )
+                    .inline_view(id(), &heading.content.source, window, cx)
                     .text_size(size)
                     .line_height(relative(line_height))
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -1794,38 +1907,45 @@ mod image_tests {
         );
     }
 
-    /// Renders `source` with an `inline` renderer that records the sources
-    /// it is called with.
-    fn inline_calls(source: &'static str, cx: &mut TestAppContext) -> Vec<SharedString> {
+    /// Renders `source` with `blocks` and an `inline` renderer that records
+    /// the sources it is called with.
+    fn inline_calls(
+        source: &'static str,
+        blocks: MarkdownBlocks,
+        cx: &mut TestAppContext,
+    ) -> (Vec<SharedString>, VisualTestContext) {
         use std::sync::Mutex;
         cx.update(super::super::theme::init);
         let calls = Arc::new(Mutex::new(Vec::new()));
         struct Recorded {
             source: &'static str,
+            blocks: MarkdownBlocks,
             calls: Arc<Mutex<Vec<SharedString>>>,
         }
         impl Render for Recorded {
             fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 let calls = self.calls.clone();
-                div().w(px(600.)).child(markdown_with(
+                selection_root("root").child(div().w(px(600.)).child(markdown_with(
                     "recorded-md",
                     self.source,
-                    MarkdownBlocks::new().inline(move |id, src, _, cx| {
+                    self.blocks.clone().inline(move |id, src, _, cx| {
                         calls.lock().unwrap().push(src.clone());
                         markdown(id, src, cx)
                     }),
                     cx,
-                ))
+                )))
             }
         }
         let recorded = calls.clone();
         let window = cx.add_window(move |_, _| Recorded {
             source,
+            blocks,
             calls: recorded,
         });
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        calls.lock().map(|calls| calls.clone()).unwrap()
+        let calls = calls.lock().map(|calls| calls.clone()).unwrap();
+        (calls, cx)
     }
 
     #[test]
@@ -1853,18 +1973,141 @@ mod image_tests {
             custom.simple(&simple).is_none(),
             "an app's inline renderer draws every cell and heading"
         );
+        let direct = custom.plain_text_directly();
+        assert!(direct.simple(&simple).is_some());
+        assert!(direct.simple(&rich).is_none());
     }
 
     #[gpui_kit::test]
     fn inline_renderer_is_called_for_simple_cells_and_headings(cx: &mut TestAppContext) {
-        let calls = inline_calls(
+        let (calls, _) = inline_calls(
             "# 1. Intro\n\n| Col | Val |\n| --- | --- |\n| plain | **bold** *it* ~~del~~ |\n",
+            MarkdownBlocks::new(),
             cx,
         );
         for expected in ["1\\. Intro", "Col", "Val", "plain", "**bold** *it* ~~del~~"] {
             assert!(
                 calls.iter().any(|src| src.as_ref() == expected),
                 "inline called with {expected:?}: {calls:?}"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn plain_text_directly_leaves_the_renderer_rich_cells_and_headings(cx: &mut TestAppContext) {
+        let (calls, _) = inline_calls(
+            "# Intro\n\n## See [docs](https://a.dev)\n\n\
+             | Col | Val |\n| --- | --- |\n| **bold** | `code` |\n| [run](https://b.dev) | |\n",
+            MarkdownBlocks::new().plain_text_directly(),
+            cx,
+        );
+        let rich = [
+            "See [docs](https://a.dev)",
+            "`code`",
+            "[run](https://b.dev)",
+        ];
+        assert!(!calls.is_empty());
+        for call in &calls {
+            assert!(rich.contains(&call.as_ref()), "{call:?}");
+        }
+        for source in rich {
+            assert!(calls.iter().any(|call| call == source), "{source:?}");
+        }
+    }
+
+    /// A plain cell takes the same room, is read the same and shows the same
+    /// cursor whether or not a Markdown view draws it.
+    #[gpui_kit::test]
+    fn plain_cells_match_the_views_they_stand_in_for(cx: &mut TestAppContext) {
+        let source = "| A longer column | Middle | Right |\n| --- | :-: | --: |\n\
+                      | short | gamma | delta |\n\
+                      | a **cell** with *enough* words in it to wrap over more than one line \
+                      | another cell with enough words in it to wrap | 1 |\n";
+        let [view, plain] = [
+            MarkdownBlocks::new(),
+            MarkdownBlocks::new().plain_text_directly(),
+        ]
+        .map(|blocks| {
+            let (_, mut cx) = inline_calls(source, blocks, cx);
+            cx.simulate_accessibility_activation();
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let table = cx.debug_bounds("markdown-table").expect("a table");
+            let tree = cx
+                .update(|window, _| window.debug_a11y_tree_json())
+                .expect("an accessibility tree");
+            // Across the first body row's short cell, from its text to the
+            // blank space beside it.
+            let cursors: Vec<_> = (0..40)
+                .map(|step| {
+                    let at = table.origin + point(px(2. + step as f32 * 3.), px(50.));
+                    cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::default());
+                    let state = TestAppContext::update(&mut cx, |cx| cx.debug_state());
+                    let windows = state["windows"].as_array().expect("windows");
+                    if step < 12 {
+                        println!(
+                            "DBG {at:?} {:?} {}",
+                            table,
+                            windows
+                                .iter()
+                                .map(|w| format!(
+                                    "{} {} {} h{}",
+                                    w["id"], w["mouse_position"], w["cursor_style"], w["hovered"]
+                                ))
+                                .collect::<Vec<_>>()
+                                .join(";")
+                        );
+                    }
+                    windows.last().expect("a window")["cursor_style"].clone()
+                })
+                .collect();
+            (table, tree, cursors)
+        });
+        assert_eq!(view.0, plain.0, "the table's box");
+        for text in [
+            "A longer column",
+            "short",
+            "gamma",
+            "a cell with enough words in it to wrap over more than one line",
+        ] {
+            assert!(
+                view.1.contains(&format!("\"value\": \"{text}\\n\"")),
+                "{text}"
+            );
+            assert!(
+                plain.1.contains(&format!("\"value\": \"{text}\"")),
+                "{text}"
+            );
+        }
+        assert_eq!(view.2, plain.2, "the cursor along a cell");
+        assert!(plain.2.contains(&"IBeam".into()), "{:?}", plain.2);
+        assert_ne!(plain.2.first(), plain.2.get(10), "{:?}", plain.2);
+        assert_ne!(plain.2.last(), plain.2.get(10), "{:?}", plain.2);
+    }
+
+    /// A table is selected and copied whole, also when its cells are not
+    /// Markdown views of their own.
+    #[gpui_kit::test]
+    fn a_selection_over_plain_cells_copies_the_table(cx: &mut TestAppContext) {
+        let source = "Above\n\n| Name | Value |\n| --- | --- |\n| **a** | 1 |\n\nBelow";
+        for blocks in [
+            MarkdownBlocks::new(),
+            MarkdownBlocks::new().plain_text_directly(),
+        ] {
+            let (_, mut cx) = inline_calls(source, blocks, cx);
+            let table = cx.debug_bounds("markdown-table").expect("a table");
+            let (left, none) = (gpui_kit::MouseButton::Left, gpui_kit::Modifiers::default());
+            let above = point(px(1.), px(5.));
+            let below = table.bottom_left() + point(px(200.), px(20.));
+            cx.simulate_mouse_down(above, left, none);
+            cx.simulate_mouse_move(table.center(), Some(left), none);
+            cx.simulate_mouse_move(below, Some(left), none);
+            cx.simulate_mouse_up(below, left, none);
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(cx.update(copy_selection));
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()),
+                Some("Above\nName\tValue\na\t1\nBelow".to_string())
             );
         }
     }

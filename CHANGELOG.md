@@ -6,6 +6,14 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Added
+
+- Markdown: `MarkdownBlocks::plain_text_directly()` draws table cells and headings that hold only plain, bold, italic or struck-through text as styled text also when the app sets an `inline` renderer, which then draws only the ones with a link, an image, code or other rich content. For a renderer that leaves plain text as `markdown_with` draws it, a table of 100 plain rows takes about a seventh of the time per frame.
+
+### Fixed
+
+- Markdown: a table cell or heading drawn as styled text is read by screen readers and shows the text cursor over its text, as one drawn by a Markdown view does.
+
 ## 0.17.0
 
 ### Added

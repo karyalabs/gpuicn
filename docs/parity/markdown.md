@@ -13,7 +13,10 @@ bold, muted header row; a table wider than the view wraps its cells.
 Tables and headings are drawn by the `MarkdownBlocks` plugin. Pass one with
 `MarkdownBlocks::inline` to `markdown_with` so the text in cells and headings
 is rendered by the application's own Markdown view, with its link handler and
-plugins; `markdown` uses plain views. Links use the primary color.
+plugins; `markdown` uses plain views. When the plugins leave plain text alone,
+add `MarkdownBlocks::plain_text_directly` so only cells and headings with a
+link, an image, code or other rich content get a view of their own; a view for
+every cell makes a large table slow to scroll. Links use the primary color.
 `UiTheme::set` passes these colors and the light or dark highlight theme to GPUI
 Kit, so a theme switch restyles rendered Markdown. Text is selectable.
 
