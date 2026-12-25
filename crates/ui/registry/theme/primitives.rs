@@ -351,24 +351,15 @@ pub mod control {
             .text_color(theme.colors.foreground)
     }
 
-    /// Styles `element` as the 16px check box with its mark, for checkboxes and
-    /// grouped checkboxes. The element is the interactive root of the control.
-    pub fn checkbox_box<T: Styled + ParentElement>(
-        element: T,
-        theme: &UiTheme,
-        checked: bool,
-        indeterminate: bool,
-    ) -> T {
+    fn choice_frame<T: Styled>(element: T, theme: &UiTheme, selected: bool) -> T {
         let colors = theme.colors;
         let control = theme.control();
-        let selected = checked || indeterminate;
-        let element = element
+        element
             .flex()
             .flex_shrink_0()
             .items_center()
             .justify_center()
             .size(theme.space(4.))
-            .rounded(box_radius(theme))
             .border_1()
             .border_color(if selected {
                 colors.primary
@@ -379,7 +370,20 @@ pub mod control {
                 colors.primary
             } else {
                 control.background
-            });
+            })
+    }
+
+    /// Styles `element` as the 16px check box with its mark, for checkboxes and
+    /// grouped checkboxes. The element is the interactive root of the control.
+    pub fn checkbox_box<T: Styled + ParentElement>(
+        element: T,
+        theme: &UiTheme,
+        checked: bool,
+        indeterminate: bool,
+    ) -> T {
+        let colors = theme.colors;
+        let selected = checked || indeterminate;
+        let element = choice_frame(element, theme, selected).rounded(box_radius(theme));
         if selected {
             element.child(
                 lucide(if indeterminate {
@@ -398,25 +402,7 @@ pub mod control {
     /// Styles `element` as the 16px radio circle with its dot.
     pub fn radio_dot<T: Styled + ParentElement>(element: T, theme: &UiTheme, checked: bool) -> T {
         let colors = theme.colors;
-        let control = theme.control();
-        let element = element
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .size(theme.space(4.))
-            .rounded_full()
-            .border_1()
-            .border_color(if checked {
-                colors.primary
-            } else {
-                control.border
-            })
-            .bg(if checked {
-                colors.primary
-            } else {
-                control.background
-            });
+        let element = choice_frame(element, theme, checked).rounded_full();
         if checked {
             element.child(
                 div()
@@ -524,25 +510,11 @@ pub fn window_content(window: &Window) -> gpui_kit::Bounds<Pixels> {
 
 /// The element id [`image`] gives a picture of `source`.
 pub fn image_id(source: &ImageSource) -> gpui_kit::ElementId {
-    use std::hash::Hash as _;
-    struct Fnv1a(u64);
-    impl std::hash::Hasher for Fnv1a {
-        fn finish(&self) -> u64 {
-            self.0
-        }
-        fn write(&mut self, bytes: &[u8]) {
-            for &byte in bytes {
-                self.0 ^= u64::from(byte);
-                self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-        }
-    }
     match source {
-        ImageSource::Resource(resource) => {
-            let mut hasher = Fnv1a(0xcbf2_9ce4_8422_2325);
-            resource.hash(&mut hasher);
-            gpui_kit::ElementId::NamedInteger("gpuicn-image-resource".into(), hasher.0)
-        }
+        ImageSource::Resource(resource) => gpui_kit::ElementId::NamedInteger(
+            "gpuicn-image-resource".into(),
+            gpui_kit::hash(resource),
+        ),
         ImageSource::Render(render) => {
             gpui_kit::ElementId::NamedInteger("gpuicn-image-render".into(), render.id.0 as u64)
         }

@@ -32,6 +32,13 @@ impl Direction {
         self == Self::Rtl
     }
 
+    fn flipped(self) -> Self {
+        match self {
+            Self::Ltr => Self::Rtl,
+            Self::Rtl => Self::Ltr,
+        }
+    }
+
     /// The text alignment of the reading start edge.
     pub fn start_align(self) -> TextAlign {
         match self {
@@ -173,6 +180,15 @@ pub fn isolate(text: impl AsRef<str>) -> SharedString {
     format!("\u{2068}{text}\u{2069}").into()
 }
 
+fn border_start<T: Styled>(mut element: T, direction: Direction, width: gpui_kit::Pixels) -> T {
+    let border = &mut element.style().border_widths;
+    match direction {
+        Direction::Ltr => border.left = Some(width.into()),
+        Direction::Rtl => border.right = Some(width.into()),
+    }
+    element
+}
+
 /// Logical inline-direction styles: start and end are left and right in
 /// left-to-right layouts and swap in right-to-left ones.
 pub trait DirectionalStyled: Styled + Sized {
@@ -205,13 +221,8 @@ pub trait DirectionalStyled: Styled + Sized {
     }
 
     /// Padding on the reading end edge.
-    fn padding_end(mut self, direction: Direction, value: gpui_kit::Pixels) -> Self {
-        let padding = &mut self.style().padding;
-        match direction {
-            Direction::Ltr => padding.right = Some(value.into()),
-            Direction::Rtl => padding.left = Some(value.into()),
-        }
-        self
+    fn padding_end(self, direction: Direction, value: gpui_kit::Pixels) -> Self {
+        self.padding_start(direction.flipped(), value)
     }
 
     /// Margin on the reading start edge.
@@ -225,13 +236,8 @@ pub trait DirectionalStyled: Styled + Sized {
     }
 
     /// Margin on the reading end edge.
-    fn margin_end(mut self, direction: Direction, value: gpui_kit::Pixels) -> Self {
-        let margin = &mut self.style().margin;
-        match direction {
-            Direction::Ltr => margin.right = Some(value.into()),
-            Direction::Rtl => margin.left = Some(value.into()),
-        }
-        self
+    fn margin_end(self, direction: Direction, value: gpui_kit::Pixels) -> Self {
+        self.margin_start(direction.flipped(), value)
     }
 
     /// Distance of a positioned element from the reading start edge.
@@ -245,33 +251,18 @@ pub trait DirectionalStyled: Styled + Sized {
     }
 
     /// Distance of a positioned element from the reading end edge.
-    fn inset_end(mut self, direction: Direction, value: gpui_kit::Pixels) -> Self {
-        let inset = &mut self.style().inset;
-        match direction {
-            Direction::Ltr => inset.right = Some(value.into()),
-            Direction::Rtl => inset.left = Some(value.into()),
-        }
-        self
+    fn inset_end(self, direction: Direction, value: gpui_kit::Pixels) -> Self {
+        self.inset_start(direction.flipped(), value)
     }
 
     /// A one-pixel border on the reading start edge.
-    fn border_start_1(mut self, direction: Direction) -> Self {
-        let border = &mut self.style().border_widths;
-        match direction {
-            Direction::Ltr => border.left = Some(px(1.).into()),
-            Direction::Rtl => border.right = Some(px(1.).into()),
-        }
-        self
+    fn border_start_1(self, direction: Direction) -> Self {
+        border_start(self, direction, px(1.))
     }
 
     /// A one-pixel border on the reading end edge.
-    fn border_end_1(mut self, direction: Direction) -> Self {
-        let border = &mut self.style().border_widths;
-        match direction {
-            Direction::Ltr => border.right = Some(px(1.).into()),
-            Direction::Rtl => border.left = Some(px(1.).into()),
-        }
-        self
+    fn border_end_1(self, direction: Direction) -> Self {
+        border_start(self, direction.flipped(), px(1.))
     }
 
     /// Rounds the two corners on the reading start edge.
@@ -286,34 +277,18 @@ pub trait DirectionalStyled: Styled + Sized {
     }
 
     /// Rounds the two corners on the reading end edge.
-    fn rounded_end(mut self, direction: Direction, radius: gpui_kit::Pixels) -> Self {
-        let corners = &mut self.style().corner_radii;
-        let radius = Some(radius.into());
-        match direction {
-            Direction::Ltr => (corners.top_right, corners.bottom_right) = (radius, radius),
-            Direction::Rtl => (corners.top_left, corners.bottom_left) = (radius, radius),
-        }
-        self
+    fn rounded_end(self, direction: Direction, radius: gpui_kit::Pixels) -> Self {
+        self.rounded_start(direction.flipped(), radius)
     }
 
     /// A two-pixel border on the reading start edge, as on a highlighted row.
-    fn border_start_2(mut self, direction: Direction) -> Self {
-        let border = &mut self.style().border_widths;
-        match direction {
-            Direction::Ltr => border.left = Some(px(2.).into()),
-            Direction::Rtl => border.right = Some(px(2.).into()),
-        }
-        self
+    fn border_start_2(self, direction: Direction) -> Self {
+        border_start(self, direction, px(2.))
     }
 
     /// Removes the border on the reading start edge.
-    fn border_start_0(mut self, direction: Direction) -> Self {
-        let border = &mut self.style().border_widths;
-        match direction {
-            Direction::Ltr => border.left = Some(px(0.).into()),
-            Direction::Rtl => border.right = Some(px(0.).into()),
-        }
-        self
+    fn border_start_0(self, direction: Direction) -> Self {
+        border_start(self, direction, px(0.))
     }
 
     /// Text aligned to the reading start edge.

@@ -296,14 +296,11 @@ pub fn dialog_popup(
 /// Medium-weight dialog title.
 pub fn dialog_title(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let t = UiTheme::read(cx);
-    div()
-        .id(id)
+    text::control(div().id(id), t, t.text(16.))
         .role(gpui_kit::Role::Heading)
         .aria_level(2)
         .font_family(t.fonts.heading.clone())
         .font_weight(FontWeight::MEDIUM)
-        .text_size(t.text(16.))
-        .line_height(text::line_height(t, t.text(16.)))
         .text_color(t.colors.popover_foreground)
 }
 /// Muted dialog description.

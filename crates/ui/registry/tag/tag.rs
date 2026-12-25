@@ -97,8 +97,7 @@ impl RenderOnce for Tag {
             ),
         };
         let remove_label = locale::text(cx, UiText::Remove(self.label.clone()));
-        let root = div()
-            .id(self.id.clone())
+        let root = text::control(div().id(self.id.clone()), &theme, theme.text(12.))
             .flex_row_in(theme.direction)
             .flex_shrink_0()
             .items_center()
@@ -115,8 +114,6 @@ impl RenderOnce for Tag {
             .text_color(foreground)
             .font_family(theme.fonts.body.clone())
             .font_weight(FontWeight::MEDIUM)
-            .text_size(theme.text(12.))
-            .line_height(text::line_height(&theme, theme.text(12.)))
             .whitespace_nowrap()
             .when_some(self.dot, |root, color| {
                 root.child(

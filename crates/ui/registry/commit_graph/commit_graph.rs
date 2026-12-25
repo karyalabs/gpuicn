@@ -467,7 +467,6 @@ impl CommitGraph {
     }
 }
 
-/// Lane colors in the palette.
 const PALETTE_SIZE: usize = 8;
 
 /// The lane palette: eight evenly spaced hues at the saturation and lightness
