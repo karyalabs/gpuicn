@@ -144,7 +144,7 @@ impl RenderOnce for Sidebar {
                 .use_keyed_state(part(&self.id, "roving"), cx, |_, _| RovingModel::default())
                 .read(cx)
                 .clone();
-            model.start_frame(window, cx);
+            model.0.borrow_mut().start_frame(window, cx);
             model
         });
         if let (Some(model), Some(handle)) = (roving.as_ref(), self.scroll.as_ref()) {
@@ -236,15 +236,15 @@ impl RenderOnce for Sidebar {
 /// One navigation row registered with a roving sidebar this frame.
 struct RovingRow {
     id: ElementId,
-    focus: FocusHandle,
-    /// Where the row was painted, for scrolling it into view.
-    bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
+    slot: RowSlot,
     selected: bool,
     disabled: bool,
 }
 
+#[derive(Clone)]
 struct RowSlot {
     focus: FocusHandle,
+    /// Where the row was painted, for scrolling it into view.
     bounds: Rc<std::cell::Cell<Bounds<Pixels>>>,
 }
 
@@ -259,37 +259,27 @@ struct Roving {
     target_seen: bool,
     first_selected: Option<ElementId>,
     first_enabled: Option<ElementId>,
-    any_enabled: bool,
-    last_row_count: usize,
     scroll: gpui_kit::ScrollHandle,
 }
 
 impl Roving {
-    fn slot(
-        &mut self,
-        id: &ElementId,
-        cx: &mut App,
-    ) -> (FocusHandle, Rc<std::cell::Cell<Bounds<Pixels>>>) {
+    fn slot(&mut self, id: &ElementId, cx: &mut App) -> RowSlot {
         if let Some(slot) = self.handles.get(id) {
-            return (slot.focus.clone(), slot.bounds.clone());
+            return slot.clone();
         }
-        let focus = cx.focus_handle();
-        let bounds = Rc::new(std::cell::Cell::new(Bounds::default()));
-        self.by_focus.insert(ElementId::from(&focus), id.clone());
-        self.handles.insert(
-            id.clone(),
-            RowSlot {
-                focus: focus.clone(),
-                bounds: bounds.clone(),
-            },
-        );
-        (focus, bounds)
+        let slot = RowSlot {
+            focus: cx.focus_handle(),
+            bounds: Rc::default(),
+        };
+        self.by_focus
+            .insert(ElementId::from(&slot.focus), id.clone());
+        self.handles.insert(id.clone(), slot.clone());
+        slot
     }
 
     /// Picks this frame's tab stop from last frame's rows: the focused row,
     /// else the last one focused, else the selected one, else the first.
     fn start_frame(&mut self, window: &Window, cx: &App) {
-        self.last_row_count = self.rows.len();
         let focused = window
             .focused(cx)
             .and_then(|handle| self.by_focus.get(&ElementId::from(&handle)))
@@ -303,8 +293,7 @@ impl Roving {
         self.target_seen = false;
         self.first_selected = None;
         self.first_enabled = None;
-        self.any_enabled = false;
-        if self.handles.len() > self.last_row_count * 2 + 32 {
+        if self.handles.len() > self.rows.len() * 2 + 32 {
             let live: HashSet<ElementId> = self.rows.iter().map(|row| row.id.clone()).collect();
             self.handles.retain(|id, _| live.contains(id));
             self.by_focus.retain(|_, id| live.contains(id));
@@ -315,9 +304,7 @@ impl Roving {
     /// Records a row and returns whether it is the tab stop.
     fn register(&mut self, row: RovingRow) -> bool {
         if !row.disabled {
-            if !self.any_enabled {
-                self.first_enabled = Some(row.id.clone());
-            }
+            self.first_enabled.get_or_insert_with(|| row.id.clone());
             if row.selected && self.first_selected.is_none() {
                 self.first_selected = Some(row.id.clone());
             }
@@ -329,11 +316,8 @@ impl Roving {
             Some(target) => *target == row.id,
             // The first frame has no history: the selected row and the first
             // enabled row take the stop until the next frame settles on one.
-            None => !row.disabled && (row.selected || !self.any_enabled),
+            None => !row.disabled && (row.selected || self.first_enabled.as_ref() == Some(&row.id)),
         };
-        if !row.disabled {
-            self.any_enabled = true;
-        }
         self.rows.push(row);
         tab_stop
     }
@@ -343,50 +327,23 @@ impl Roving {
         let focused_id = window
             .focused(cx)
             .and_then(|handle| self.by_focus.get(&ElementId::from(&handle)));
-        let mut enabled_count = 0usize;
-        let mut current = None;
-        let mut first = None;
-        let mut last = None;
-        for row in &self.rows {
-            if row.disabled {
-                continue;
-            }
-            if first.is_none() {
-                first = Some(row);
-            }
-            if focused_id.is_some_and(|id| *id == row.id) {
-                current = Some(enabled_count);
-            }
-            last = Some(row);
-            enabled_count += 1;
-        }
-        let last_ix = enabled_count.checked_sub(1)?;
-        let target_ix = match (key, current) {
-            ("home", _) => return first,
-            ("end", _) => return last,
-            ("down", Some(index)) => {
-                if index == last_ix {
-                    0
-                } else {
-                    index + 1
-                }
-            }
-            ("up", Some(index)) => {
-                if index == 0 {
-                    last_ix
-                } else {
-                    index - 1
-                }
-            }
+        let enabled: Vec<_> = self.rows.iter().filter(|row| !row.disabled).collect();
+        let last = enabled.len().checked_sub(1)?;
+        let current = focused_id.and_then(|id| enabled.iter().rposition(|row| row.id == *id));
+        let target = match (key, current) {
+            ("home", _) => 0,
+            ("end", _) => last,
+            ("down", Some(index)) => (index + 1) % enabled.len(),
+            ("up", Some(index)) => (index + last) % enabled.len(),
             _ => return None,
         };
-        self.rows.iter().filter(|row| !row.disabled).nth(target_ix)
+        Some(enabled[target])
     }
 
     /// Scrolls the navigation so `row` and its focus ring are fully visible.
     fn reveal(&self, row: &RovingRow) {
         let viewport = self.scroll.bounds();
-        let bounds = row.bounds.get();
+        let bounds = row.slot.bounds.get();
         if viewport.size.height <= px(0.) || bounds.size.height <= px(0.) {
             return;
         }
@@ -410,10 +367,6 @@ impl Roving {
 struct RovingModel(Rc<RefCell<Roving>>);
 
 impl RovingModel {
-    fn start_frame(&self, window: &Window, cx: &App) {
-        self.0.borrow_mut().start_frame(window, cx);
-    }
-
     fn handle_key(&self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
         let modifiers = event.keystroke.modifiers;
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.shift {
@@ -425,7 +378,7 @@ impl RovingModel {
                 return false;
             };
             roving.reveal(row);
-            (row.focus.clone(), row.id.clone())
+            (row.slot.focus.clone(), row.id.clone())
         };
         self.0.borrow_mut().target = Some(target_id);
         focus.focus(window, cx);
@@ -644,15 +597,14 @@ impl RenderOnce for SidebarItem {
             .with(|scopes| scopes.borrow().last().cloned())
             .map(|model| {
                 let mut roving = model.0.borrow_mut();
-                let (focus, bounds) = roving.slot(&self.id, cx);
+                let slot = roving.slot(&self.id, cx);
                 let tab_stop = roving.register(RovingRow {
                     id: self.id.clone(),
-                    focus: focus.clone(),
-                    bounds: bounds.clone(),
+                    slot: slot.clone(),
                     selected: self.selected,
                     disabled: self.disabled,
                 });
-                (focus, tab_stop, bounds)
+                (slot, tab_stop)
             });
         let theme = UiTheme::read(cx).clone();
         let spacing = theme.spacing.unit;
@@ -660,7 +612,6 @@ impl RenderOnce for SidebarItem {
         let size = self.size;
         let outline = self.outline;
         let c = &theme.colors;
-        // (rest, foreground, active, active foreground, border, ring)
         let (rest, fg, active, active_fg, border, ring) = if self.surface {
             (
                 c.muted,
@@ -713,81 +664,78 @@ impl RenderOnce for SidebarItem {
                     .into_any_element()
             })
         });
-        let tooltip_label = self.label.clone();
         BaseButton::new(part(&self.id, "button"))
             .accessibility_label(accessible)
             .disabled(self.disabled)
-            .when_some(roving, |base, (focus, tab_stop, bounds)| {
-                base.track_focus(&focus).tab_stop(tab_stop).child(
-                    gpui_kit::canvas(move |row, _, _| bounds.set(row), |_, _, _, _| {})
+            .when_some(roving, |base, (slot, tab_stop)| {
+                base.track_focus(&slot.focus).tab_stop(tab_stop).child(
+                    gpui_kit::canvas(move |row, _, _| slot.bounds.set(row), |_, _, _, _| {})
                         .absolute()
                         .size_full(),
                 )
             })
             .map(|base| {
-                let base = {
-                    let mut base = base;
-                    let label = tooltip_label.clone();
-                    if collapsed {
-                        base = base.anchored_tooltip(move |_, cx| text_tooltip(label.clone(), cx));
-                    }
-                    base.relative()
-                        .flex_row_in(theme.direction)
-                        .w_full()
-                        .h(spacing
-                            * if collapsed {
-                                8_f32
-                            } else {
-                                match size {
-                                    SidebarItemSize::Small => 7.,
-                                    SidebarItemSize::Default => 8.,
-                                    SidebarItemSize::Large => 12.,
-                                }
-                            })
-                        .text_size(
-                            px(if size == SidebarItemSize::Small {
-                                12.
-                            } else {
-                                14.
-                            }) * theme.text_scale,
-                        )
-                        .line_height(
-                            px(if size == SidebarItemSize::Small {
-                                16.
-                            } else {
-                                20.
-                            }) * theme.text_scale,
-                        )
-                        .font_family(theme.fonts.body.clone())
-                        .font_weight(FontWeight::NORMAL)
-                        .border_1()
-                        .border_color(if outline { border } else { rest.opacity(0.) })
-                        .min_w_0()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap(spacing * 2_f32)
-                        .px(spacing * 2_f32)
-                        .rounded(theme.radius.md)
-                        .text_color(if selected { active_fg } else { fg })
-                        .bg(if selected {
-                            active
-                        } else if outline {
-                            theme.colors.background
+                let base = base
+                    .when(collapsed, |el| {
+                        let label = self.label.clone();
+                        el.anchored_tooltip(move |_, cx| text_tooltip(label.clone(), cx))
+                    })
+                    .relative()
+                    .flex_row_in(theme.direction)
+                    .w_full()
+                    .h(spacing
+                        * if collapsed {
+                            8_f32
                         } else {
-                            rest
+                            match size {
+                                SidebarItemSize::Small => 7.,
+                                SidebarItemSize::Default => 8.,
+                                SidebarItemSize::Large => 12.,
+                            }
                         })
-                        .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
-                        .when(collapsed, |el| el.w(spacing * 8_f32).justify_center())
-                        .when(self.disabled, disabled::style)
-                        // The selected item is already in its active
-                        // colors; hovering it changes nothing, so an app's
-                        // own selected colors stay put too.
-                        .when(!self.disabled, |el| el.cursor_pointer())
-                        .when(!self.disabled && !selected, |el| {
-                            el.hover(|style| style.bg(active).text_color(active_fg))
-                        })
-                        .focus_visible(|style| style.border_color(ring))
-                };
+                    .text_size(
+                        px(if size == SidebarItemSize::Small {
+                            12.
+                        } else {
+                            14.
+                        }) * theme.text_scale,
+                    )
+                    .line_height(
+                        px(if size == SidebarItemSize::Small {
+                            16.
+                        } else {
+                            20.
+                        }) * theme.text_scale,
+                    )
+                    .font_family(theme.fonts.body.clone())
+                    .font_weight(FontWeight::NORMAL)
+                    .border_1()
+                    .border_color(if outline { border } else { rest.opacity(0.) })
+                    .min_w_0()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(spacing * 2_f32)
+                    .px(spacing * 2_f32)
+                    .rounded(theme.radius.md)
+                    .text_color(if selected { active_fg } else { fg })
+                    .bg(if selected {
+                        active
+                    } else if outline {
+                        theme.colors.background
+                    } else {
+                        rest
+                    })
+                    .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
+                    .when(collapsed, |el| el.w(spacing * 8_f32).justify_center())
+                    .when(self.disabled, disabled::style)
+                    // The selected item is already in its active
+                    // colors; hovering it changes nothing, so an app's
+                    // own selected colors stay put too.
+                    .when(!self.disabled, |el| el.cursor_pointer())
+                    .when(!self.disabled && !selected, |el| {
+                        el.hover(|style| style.bg(active).text_color(active_fg))
+                    })
+                    .focus_visible(|style| style.border_color(ring));
                 super::theme::apply_style(base, &self.style)
             })
             .on_click(move |event, window, cx| {
@@ -1568,11 +1516,11 @@ mod sidebar_tests {
         state.toggle(true);
         assert!(!state.open && !state.mobile_open);
     }
-    #[test]
-    fn controlled_sheet_takes_focus_wraps_tabs_and_restores_the_opener() {
-        use gpui_kit::{
-            AppContext as _, Context, FocusHandle, Render, TestAppContext, VisualTestContext,
-        };
+    #[gpui_kit::test]
+    fn controlled_sheet_takes_focus_wraps_tabs_and_restores_the_opener(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{AppContext as _, Context, FocusHandle, Render, VisualTestContext};
         struct View {
             state: SidebarState,
             opener: FocusHandle,
@@ -1608,21 +1556,14 @@ mod sidebar_tests {
                     }))
             }
         }
-        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-        // an app is dropped after its test scheduler.
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| {
-            super::super::theme::init(cx);
-            UiTheme::set(cx, UiTheme::neutral_light());
-        });
+        cx.update(super::super::theme::init);
         let window = cx.add_window(|_, cx| View {
             state: SidebarState::default(),
             opener: cx.focus_handle(),
             first: cx.focus_handle(),
             last: cx.focus_handle(),
         });
-        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
         cx.update_window(window.into(), |view, window, cx| {
             let view = view.downcast::<View>().unwrap();
             window.draw(cx).clear(cx);
@@ -1669,8 +1610,8 @@ mod sidebar_tests {
     /// A roving sidebar is one tab stop that lands on the selected (later the
     /// last focused) row, and the arrows, Home and End move between rows,
     /// skipping disabled ones (karyalabs/gpuicn#100).
-    #[test]
-    fn roving_rows_are_one_tab_stop_moved_with_the_arrows() {
+    #[gpui_kit::test]
+    fn roving_rows_are_one_tab_stop_moved_with_the_arrows(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::{
             AppContext as _, Context, FocusHandle, Render, TestAppContext, VisualTestContext,
         };
@@ -1714,12 +1655,7 @@ mod sidebar_tests {
                     )
             }
         }
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| {
-            super::super::theme::init(cx);
-            UiTheme::set(cx, UiTheme::neutral_light());
-        });
+        cx.update(super::super::theme::init);
         let activated = Rc::new(RefCell::new(Vec::new()));
         let log = activated.clone();
         let window = cx.add_window(move |window, cx| {
@@ -1730,18 +1666,18 @@ mod sidebar_tests {
                 activated: log,
             }
         });
-        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
         let draw = |cx: &mut TestAppContext| {
             cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                 .unwrap();
         };
-        draw(&mut cx);
+        draw(cx);
         cx.update_window(window.into(), |view, window, cx| {
             let view = view.downcast::<View>().unwrap();
             view.read(cx).before.clone().focus(window, cx);
         })
         .unwrap();
-        draw(&mut cx);
+        draw(cx);
         let focused_is = |cx: &mut TestAppContext, which: &str| {
             cx.update_window(window.into(), |view, window, cx| {
                 let view = view.downcast::<View>().unwrap();
@@ -1781,7 +1717,7 @@ mod sidebar_tests {
             ("tab", Some("d")),
         ] {
             visual.simulate_keystrokes(key);
-            draw(&mut cx);
+            draw(cx);
             match expected {
                 Some(label) => {
                     // The focused row is scrolled into the 80px sidebar.
@@ -1792,10 +1728,10 @@ mod sidebar_tests {
                         bounds.top() >= px(-0.5) && bounds.bottom() <= px(80.5),
                         "{key}: {label} at {bounds:?}"
                     );
-                    assert_eq!(row(&mut visual, &mut cx), Some(label), "after {key}")
+                    assert_eq!(row(&mut visual, cx), Some(label), "after {key}")
                 }
                 None => assert!(
-                    focused_is(&mut cx, "after") || focused_is(&mut cx, "before"),
+                    focused_is(cx, "after") || focused_is(cx, "before"),
                     "{key} should leave the rows"
                 ),
             }
