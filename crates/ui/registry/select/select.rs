@@ -501,6 +501,7 @@ impl SelectState {
 impl EventEmitter<SelectEvent> for SelectState {}
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 
