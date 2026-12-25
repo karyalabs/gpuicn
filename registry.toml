@@ -98,6 +98,7 @@ description = "A keyboard-driven month grid for picking a date, with limits and 
 category = "forms"
 since = "0.9.6"
 preview_height = 432
+dependencies = ["button"]
 
 [components.checkbox]
 description = "A control that toggles between checked and unchecked."
@@ -128,14 +129,14 @@ description = "A trigger that opens a Calendar popover and shows the chosen date
 category = "forms"
 since = "0.9.6"
 preview_height = 520
-dependencies = ["calendar", "button", "field"]
+dependencies = ["calendar", "button", "field", "popover"]
 
 [components.date_time_picker]
 description = "A date and time picker: a Calendar popover with an hour and minute field, 12- or 24-hour."
 category = "forms"
 since = "0.9.6"
 preview_height = 520
-dependencies = ["date_picker", "calendar", "button", "input", "field"]
+dependencies = ["date_picker", "calendar", "button", "input", "field", "popover"]
 
 [components.field]
 description = "Composes a control with its label, description, and errors."
@@ -250,7 +251,7 @@ dependencies = ["button", "dialog"]
 description = "A full-window image viewer with zoom, pan and previous and next."
 category = "overlays"
 since = "0.7.0"
-dependencies = ["button", "dialog", "menu", "title_bar"]
+dependencies = ["button", "dialog", "menu", "title_bar", "tooltip"]
 
 [components.menu]
 title = "Dropdown Menu"
@@ -499,4 +500,4 @@ description = "A chat transcript that only renders visible rows and follows new 
 category = "chat"
 since = "0.6.0"
 preview_height = 520
-dependencies = ["button"]
+dependencies = ["button", "scroll_area"]

@@ -1677,6 +1677,50 @@ fn dependencies(
     result.push(name.to_owned());
     Ok(())
 }
+
+/// The sibling modules `source` names as `super::name::…` or in a
+/// `use super::{…}`, outside its tests, which are not needed to compile it.
+fn sibling_modules(source: &str) -> BTreeSet<&str> {
+    let source = source
+        .split_once("#[cfg(test)]\nmod ")
+        .map_or(source, |(code, _)| code);
+    let ident = |text: &'_ str| {
+        text.find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(text.len())
+    };
+    let mut modules = BTreeSet::new();
+    for (at, path) in source.match_indices("super::") {
+        let rest = &source[at + path.len()..];
+        if source[..at].ends_with("super::") {
+            continue;
+        }
+        let Some(group) = rest.strip_prefix('{') else {
+            let (name, after) = rest.split_at(ident(rest));
+            if after.starts_with("::") {
+                modules.insert(name);
+            }
+            continue;
+        };
+        // The first name of each part at the group's own level.
+        let (mut depth, mut starts) = (0, true);
+        for (at, c) in group.char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 0 => break,
+                '}' => depth -= 1,
+                ',' if depth == 0 => starts = true,
+                c if starts && (c.is_alphabetic() || c == '_') => {
+                    starts = false;
+                    let part = &group[at..];
+                    modules.insert(&part[..ident(part)]);
+                }
+                _ => {}
+            }
+        }
+    }
+    modules
+}
+
 /// True for `1.2.3`, the only form a released `since` takes.
 fn semver_like(version: &str) -> bool {
     let parts: Vec<_> = version.split('.').collect();
@@ -1752,6 +1796,16 @@ fn build(source: &Path, output: &Path) -> Result<()> {
                     target: format!("~/src/ui/{filename}"),
                     content: Some(fs::read_to_string(path)?),
                 });
+            }
+        }
+        for file in &files {
+            let source = file.content.as_deref().unwrap_or_default();
+            for needed in sibling_modules(source) {
+                ensure!(
+                    names.contains(needed) || !available.contains(needed),
+                    "{} uses `super::{needed}`, which adding {name} does not install: add it to a `dependencies` list in registry.toml",
+                    file.path
+                );
             }
         }
         let metadata = manifest.components.get(name);
@@ -2306,6 +2360,14 @@ mod tests {
             "// mine\n#![allow(dead_code, unused_imports)]\n"
         );
         Ok(())
+    }
+    #[test]
+    fn a_file_names_the_siblings_it_needs() {
+        let source = "use super::button::{Button, Size};\nuse super::{kbd, menu::{self, Menu}, theme::UiTheme};\nfn a() { super::popover::open(super::helper()) }\n#[cfg(test)]\nmod tests { use super::input::Input; }";
+        assert_eq!(
+            sibling_modules(source).into_iter().collect::<Vec<_>>(),
+            ["button", "kbd", "menu", "popover", "theme"]
+        );
     }
     #[test]
     fn dependency_order_is_shared_once_and_cycles_fail() -> Result<()> {
