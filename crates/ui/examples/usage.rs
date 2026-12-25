@@ -459,6 +459,21 @@ mod scroll_area {
             .h(gpui_kit::px(200.))
             .children((0..50).map(|i| gpui_kit::div().child(format!("Tag {i}"))))
     }
+
+    // Thousands of rows under a heading: only those in view are built.
+    fn long_list() -> impl IntoElement {
+        ScrollArea::new("history")
+            .aria_label("History")
+            .h(gpui_kit::px(200.))
+            .child(gpui_kit::div().child("History"))
+            .child(RowsInView::new(
+                "history.rows",
+                5000,
+                gpui_kit::px(24.),
+                |index, _| ("entry", index).into(),
+                |index, _, _| gpui_kit::div().child(format!("Entry {index}")),
+            ))
+    }
 }
 
 mod select {

@@ -13,12 +13,13 @@ use std::{collections::HashMap, rc::Rc};
 
 use gpui_kit::base::{ElementExt as _, TestSupportExt as _};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, EntityId, FontWeight,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, EntityId, FontWeight,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
+use super::scroll_area::RowsInView;
 use super::theme::{
     Direction, UiText, UiTheme, apply_style, locale,
     locale::DirectionalStyled as _,
@@ -28,6 +29,7 @@ use super::theme::{
 type RowRender = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 type MoveHandler = Rc<dyn Fn(&SortableMove, &mut Window, &mut App)>;
 type GroupMoveHandler = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
+type RowBuild = Rc<dyn Fn(usize, &mut App) -> SortableRow>;
 
 /// A row's place: its group, then its index within the group.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -106,6 +108,15 @@ pub struct SortableGroup {
     header: Option<RowRender>,
     collapsed: bool,
     rows: Vec<SortableRow>,
+    in_view: Option<InViewRows>,
+}
+
+/// What [`SortableGroup::rows_in_view`] was given.
+struct InViewRows {
+    count: usize,
+    row_height: Pixels,
+    keep: Vec<usize>,
+    build: RowBuild,
 }
 
 impl SortableGroup {
@@ -118,6 +129,7 @@ impl SortableGroup {
             header: None,
             collapsed: false,
             rows: Vec::new(),
+            in_view: None,
         }
     }
     /// Replaces the header, for example with a `Collapsible` trigger. Group
@@ -145,6 +157,35 @@ impl SortableGroup {
     pub fn rows(mut self, rows: impl IntoIterator<Item = SortableRow>) -> Self {
         self.rows.extend(rows);
         self
+    }
+    /// Gives the group `count` rows, each `row_height` tall, and calls
+    /// `build` only for those the surrounding scroll viewport shows, so a
+    /// list of thousands draws as fast as a short one. Use it instead of
+    /// [`SortableGroup::rows`]; a horizontal list still builds every row.
+    ///
+    /// `keep` names rows to draw even out of view, such as the selected one,
+    /// which Tab goes to. The row with the keyboard is always drawn; see
+    /// [`RowsInView`] for the rest.
+    pub fn rows_in_view(
+        mut self,
+        count: usize,
+        row_height: Pixels,
+        keep: impl IntoIterator<Item = usize>,
+        build: impl Fn(usize, &mut App) -> SortableRow + 'static,
+    ) -> Self {
+        self.in_view = Some(InViewRows {
+            count,
+            row_height,
+            keep: keep.into_iter().collect(),
+            build: Rc::new(build),
+        });
+        self
+    }
+    /// How many rows the group has, drawn or not.
+    fn len(&self) -> usize {
+        self.in_view
+            .as_ref()
+            .map_or(self.rows.len(), |rows| rows.count)
     }
 }
 
@@ -384,6 +425,155 @@ fn drop_line(before: bool, horizontal: bool, gap: Pixels, theme: &UiTheme) -> gp
     }
 }
 
+/// What the rows of one group share.
+struct GroupRows {
+    state: Entity<SortableState>,
+    list: EntityId,
+    group_index: usize,
+    row_count: usize,
+    row_target: Option<Target>,
+    dragging_row: Option<SortablePosition>,
+    on_reorder: Option<MoveHandler>,
+    lens: Rc<Vec<usize>>,
+    collapsed: Rc<Vec<bool>>,
+    group_labels: Rc<Vec<SharedString>>,
+    horizontal: bool,
+    direction: Direction,
+    gap: Pixels,
+}
+
+impl GroupRows {
+    /// The row at `index`: draggable, a drop target, and moved by keyboard.
+    fn row(
+        &self,
+        index: usize,
+        row: SortableRow,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let Self {
+            ref state,
+            list,
+            group_index,
+            row_count,
+            row_target,
+            dragging_row,
+            ref on_reorder,
+            ref lens,
+            ref collapsed,
+            ref group_labels,
+            horizontal,
+            direction,
+            gap,
+        } = *self;
+        let position = SortablePosition::new(group_index, index);
+        let line_before = row_target
+            == Some(Target::Slot {
+                group: group_index,
+                slot: index,
+            });
+        let line_after = index + 1 == row_count
+            && row_target
+                == Some(Target::Slot {
+                    group: group_index,
+                    slot: row_count,
+                });
+        let measured = state.clone();
+        let started = state.clone();
+        let moved = state.clone();
+        let keyed = state.clone();
+        let render = row.render.clone();
+        let on_reorder = on_reorder.clone();
+        let lens_for_keys = lens.clone();
+        let collapsed_for_keys = collapsed.clone();
+        let labels = group_labels.clone();
+        let label = row.label;
+        let content = (row.render)(window, cx);
+        let theme = UiTheme::read(cx);
+        div()
+            .id(row.id)
+            .relative()
+            .role(Role::ListItem)
+            .when(dragging_row == Some(position), |row| row.opacity(0.4))
+            .on_prepaint(move |bounds, _, cx| {
+                measured.update(cx, |state, _| {
+                    state.widths.insert(position, bounds.size.width);
+                })
+            })
+            .on_drag(
+                DraggedRow {
+                    list,
+                    from: position,
+                },
+                move |drag, _, _, cx| {
+                    let width = started.update(cx, |state, _| {
+                        state.dragging_row = Some(drag.from);
+                        state.row_target = None;
+                        state.widths.get(&drag.from).copied().unwrap_or(px(240.))
+                    });
+                    let render = render.clone();
+                    cx.new(|_| DragPreview { render, width })
+                },
+            )
+            .on_drag_move(move |event: &gpui_kit::DragMoveEvent<DraggedRow>, _, cx| {
+                if !event.bounds.contains(&event.event.position) || event.drag(cx).list != list {
+                    return;
+                }
+                let after = if horizontal {
+                    (event.event.position.x > event.bounds.center().x) != direction.is_rtl()
+                } else {
+                    event.event.position.y > event.bounds.center().y
+                };
+                let target = Target::Slot {
+                    group: group_index,
+                    slot: index + usize::from(after),
+                };
+                if moved.read(cx).row_target != Some(target) {
+                    moved.update(cx, |state, cx| {
+                        state.row_target = Some(target);
+                        cx.notify();
+                    });
+                }
+            })
+            .on_key_down(move |event, window, cx| {
+                let (Some(up), Some(handler)) =
+                    (move_key(event, horizontal, direction), &on_reorder)
+                else {
+                    return;
+                };
+                cx.stop_propagation();
+                let Some(to) = keyboard_target(position, up, &lens_for_keys, &collapsed_for_keys)
+                else {
+                    return;
+                };
+                let movement = SortableMove { from: position, to };
+                let len = if to.group == position.group {
+                    lens_for_keys[to.group]
+                } else {
+                    lens_for_keys[to.group] + 1
+                };
+                let text = locale::text(
+                    cx,
+                    UiText::Moved {
+                        label: label.clone(),
+                        position: to.index + 1,
+                        count: len,
+                        group: Some(labels[to.group].clone()),
+                    },
+                );
+                keyed.update(cx, |state, _| state.announcement = text);
+                handler(&movement, window, cx);
+            })
+            .child(content)
+            .when(line_before, |row| {
+                row.child(drop_line(true, horizontal, gap, theme))
+            })
+            .when(line_after, |row| {
+                row.child(drop_line(false, horizontal, gap, theme))
+            })
+    }
+}
+
 impl RenderOnce for Sortable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
@@ -407,7 +597,7 @@ impl RenderOnce for Sortable {
                 state.announcement.clone(),
             )
         };
-        let lens: Rc<Vec<usize>> = Rc::new(self.groups.iter().map(|g| g.rows.len()).collect());
+        let lens: Rc<Vec<usize>> = Rc::new(self.groups.iter().map(SortableGroup::len).collect());
         let collapsed: Rc<Vec<bool>> = Rc::new(self.groups.iter().map(|g| g.collapsed).collect());
         let group_labels: Rc<Vec<SharedString>> =
             Rc::new(self.groups.iter().map(|g| g.label.clone()).collect());
@@ -495,7 +685,7 @@ impl RenderOnce for Sortable {
         }
 
         for (group_index, group) in self.groups.into_iter().enumerate() {
-            let empty = group.rows.is_empty();
+            let empty = group.len() == 0;
             let drop_into = group.collapsed || empty;
             let highlighted = row_target == Some(Target::Into { group: group_index });
             let header_render = group.header.clone().unwrap_or_else(|| {
@@ -646,116 +836,47 @@ impl RenderOnce for Sortable {
                 })
                 .when(!horizontal, |rows| rows.flex_col());
             if !group.collapsed {
-                let row_count = group.rows.len();
-                for (index, row) in group.rows.into_iter().enumerate() {
-                    let position = SortablePosition::new(group_index, index);
-                    let line_before = row_target
-                        == Some(Target::Slot {
-                            group: group_index,
-                            slot: index,
-                        });
-                    let line_after = index + 1 == row_count
-                        && row_target
-                            == Some(Target::Slot {
-                                group: group_index,
-                                slot: row_count,
-                            });
-                    let measured = state.clone();
-                    let started = state.clone();
-                    let moved = state.clone();
-                    let keyed = state.clone();
-                    let render = row.render.clone();
-                    let on_reorder = on_reorder.clone();
-                    let lens_for_keys = lens.clone();
-                    let collapsed_for_keys = collapsed.clone();
-                    let labels = group_labels.clone();
-                    let label = row.label.clone();
-                    let element = div()
-                        .id(row.id.clone())
-                        .relative()
-                        .role(Role::ListItem)
-                        .when(dragging_row == Some(position), |row| row.opacity(0.4))
-                        .on_prepaint(move |bounds, _, cx| {
-                            measured.update(cx, |state, _| {
-                                state.widths.insert(position, bounds.size.width);
-                            })
-                        })
-                        .on_drag(
-                            DraggedRow {
-                                list,
-                                from: position,
-                            },
-                            move |drag, _, _, cx| {
-                                let width = started.update(cx, |state, _| {
-                                    state.dragging_row = Some(drag.from);
-                                    state.row_target = None;
-                                    state.widths.get(&drag.from).copied().unwrap_or(px(240.))
-                                });
-                                let render = render.clone();
-                                cx.new(|_| DragPreview { render, width })
-                            },
-                        )
-                        .on_drag_move(move |event: &gpui_kit::DragMoveEvent<DraggedRow>, _, cx| {
-                            if !event.bounds.contains(&event.event.position)
-                                || event.drag(cx).list != list
-                            {
-                                return;
-                            }
-                            let after = if horizontal {
-                                (event.event.position.x > event.bounds.center().x)
-                                    != direction.is_rtl()
-                            } else {
-                                event.event.position.y > event.bounds.center().y
-                            };
-                            let target = Target::Slot {
-                                group: group_index,
-                                slot: index + usize::from(after),
-                            };
-                            if moved.read(cx).row_target != Some(target) {
-                                moved.update(cx, |state, cx| {
-                                    state.row_target = Some(target);
-                                    cx.notify();
-                                });
-                            }
-                        })
-                        .on_key_down(move |event, window, cx| {
-                            let (Some(up), Some(handler)) =
-                                (move_key(event, horizontal, direction), &on_reorder)
-                            else {
-                                return;
-                            };
-                            cx.stop_propagation();
-                            let Some(to) =
-                                keyboard_target(position, up, &lens_for_keys, &collapsed_for_keys)
-                            else {
-                                return;
-                            };
-                            let movement = SortableMove { from: position, to };
-                            let len = if to.group == position.group {
-                                lens_for_keys[to.group]
-                            } else {
-                                lens_for_keys[to.group] + 1
-                            };
-                            let text = locale::text(
-                                cx,
-                                UiText::Moved {
-                                    label: label.clone(),
-                                    position: to.index + 1,
-                                    count: len,
-                                    group: Some(labels[to.group].clone()),
+                let shared = GroupRows {
+                    state: state.clone(),
+                    list,
+                    group_index,
+                    row_count: group.len(),
+                    row_target,
+                    dragging_row,
+                    on_reorder: on_reorder.clone(),
+                    lens: lens.clone(),
+                    collapsed: collapsed.clone(),
+                    group_labels: group_labels.clone(),
+                    horizontal,
+                    direction,
+                    gap,
+                };
+                match group.in_view {
+                    Some(in_view) if !horizontal => {
+                        let (build, build_id) = (in_view.build.clone(), in_view.build);
+                        rows = rows.child(
+                            RowsInView::new(
+                                (group.id.clone(), "rows"),
+                                in_view.count,
+                                in_view.row_height,
+                                move |index, cx| build_id(index, cx).id,
+                                move |index, window, cx| {
+                                    let row = build(index, cx);
+                                    shared.row(index, row, window, cx).size_full()
                                 },
-                            );
-                            keyed.update(cx, |state, _| state.announcement = text);
-                            handler(&movement, window, cx);
-                        })
-                        .child((row.render)(window, cx))
-                        .when(line_before, |row| {
-                            row.child(drop_line(true, horizontal, gap, &theme))
-                        })
-                        .when(line_after, |row| {
-                            row.child(drop_line(false, horizontal, gap, &theme))
-                        });
-                    rows = rows.child(element);
+                            )
+                            .keep(in_view.keep),
+                        );
+                    }
+                    in_view => {
+                        let mut all = group.rows;
+                        if let Some(rows) = in_view {
+                            all.extend((0..rows.count).map(|index| (rows.build)(index, cx)));
+                        }
+                        for (index, row) in all.into_iter().enumerate() {
+                            rows = rows.child(shared.row(index, row, window, cx));
+                        }
+                    }
                 }
             }
 
@@ -1263,5 +1384,84 @@ mod tests {
         let right = point(next.right() - px(2.), next.center().y);
         drag(cx, now.center(), right);
         cx.update(|_, cx| assert_eq!(view.read(cx).0, ["Now", "Next", "Later"]));
+    }
+
+    /// A long group whose rows are built only while in view, in a 200px
+    /// viewport.
+    struct Long {
+        rows: Vec<Vec<usize>>,
+        scroll: gpui_kit::ScrollHandle,
+        built: Rc<std::cell::RefCell<Vec<usize>>>,
+    }
+
+    impl Render for Long {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let rows = self.rows[0].clone();
+            let built = self.built.clone();
+            built.borrow_mut().clear();
+            let view = cx.entity();
+            super::super::scroll_area::ScrollArea::new("area")
+                .track_scroll(&self.scroll)
+                .w(px(240.))
+                .h(px(200.))
+                .child(
+                    Sortable::new("long", "Long")
+                        .group(
+                            SortableGroup::new("rows", "Rows")
+                                .header(|_, _| div())
+                                .rows_in_view(rows.len(), px(20.), [], move |index, _| {
+                                    let row = rows[index];
+                                    built.borrow_mut().push(row);
+                                    SortableRow::new(("row", row), format!("{row}"), move |_, _| {
+                                        div()
+                                            .size_full()
+                                            .debug_selector(move || format!("long-{row}"))
+                                    })
+                                }),
+                        )
+                        .on_reorder(move |movement, _, cx| {
+                            view.update(cx, |this, cx| {
+                                movement.apply(&mut this.rows);
+                                cx.notify();
+                            })
+                        }),
+                )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_row_drags_to_one_that_was_scrolled_into_view(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|_, _| Long {
+            rows: vec![(0..500).collect()],
+            scroll: Default::default(),
+            built: Default::default(),
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("long-300").is_none());
+        let left = gpui_kit::MouseButton::Left;
+        let from = cx.debug_bounds("long-3").expect("drawn").center();
+        cx.simulate_mouse_down(from, left, Modifiers::none());
+        cx.simulate_mouse_move(from + point(px(0.), px(10.)), left, Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // The wheel turns while the row is held, and takes it out of view.
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: from,
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-5900.))),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        view.read_with(cx, |view, _| {
+            let built = view.built.borrow();
+            assert!(!built.contains(&3) && built.contains(&300));
+        });
+        let to = cx.debug_bounds("long-300").expect("drawn");
+        let to = point(to.center().x, to.bottom() - px(4.));
+        cx.simulate_mouse_move(to, left, Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_up(to, left, Modifiers::none());
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.rows[0][299..302], [300, 3, 301]);
+        });
     }
 }

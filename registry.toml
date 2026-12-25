@@ -412,6 +412,7 @@ description = "Rows people drag, or move with the keyboard, to reorder them and 
 category = "display"
 since = "0.9.4"
 preview_height = 520
+dependencies = ["scroll_area"]
 
 [components.spinner]
 description = "An animated indicator that shows work in progress."
