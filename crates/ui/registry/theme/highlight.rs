@@ -588,19 +588,11 @@ impl Syntax {
         })
     }
 
-    fn is_keyword(&self, word: &str) -> bool {
+    fn lists(&self, words: &[&str], word: &str) -> bool {
         if self.any_case {
-            self.keywords.iter().any(|k| k.eq_ignore_ascii_case(word))
+            words.iter().any(|w| w.eq_ignore_ascii_case(word))
         } else {
-            self.keywords.contains(&word)
-        }
-    }
-
-    fn is_constant(&self, word: &str) -> bool {
-        if self.any_case {
-            self.constants.iter().any(|k| k.eq_ignore_ascii_case(word))
-        } else {
-            self.constants.contains(&word)
+            words.contains(&word)
         }
     }
 }
@@ -637,7 +629,6 @@ fn tokens(code: &str, syntax: &Syntax) -> Vec<(Range<usize>, &'static str)> {
     let mut i = 0;
     while i < bytes.len() {
         let rest = &code[i..];
-        // Comments.
         if let Some((open, close)) = syntax.block_comment
             && rest.starts_with(open)
         {
@@ -745,9 +736,9 @@ fn tokens(code: &str, syntax: &Syntax) -> Vec<(Range<usize>, &'static str)> {
                 && (sep != b':' || starts_line(bytes, i) || syntax.block_comment.is_some())
             {
                 Some("property")
-            } else if syntax.is_constant(word) {
+            } else if syntax.lists(syntax.constants, word) {
                 Some("boolean")
-            } else if syntax.is_keyword(word) {
+            } else if syntax.lists(syntax.keywords, word) {
                 Some("keyword")
             } else if next == Some(b'(') || (next == Some(b'!') && syntax.keywords == RUST) {
                 Some("function")

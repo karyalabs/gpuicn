@@ -88,7 +88,7 @@ impl RenderOnce for Badge {
             ),
             BadgeVariant::Ghost => (colors.background.opacity(0.), colors.foreground, None),
         };
-        let root = div()
+        let root = text::control(div(), theme, theme.text(12.))
             .flex_row_in(theme.direction)
             .flex_shrink_0()
             .items_center()
@@ -104,8 +104,6 @@ impl RenderOnce for Badge {
             .text_color(foreground)
             .font_family(theme.fonts.body.clone())
             .font_weight(FontWeight::MEDIUM)
-            .text_size(theme.text(12.))
-            .line_height(text::line_height(theme, theme.text(12.)))
             .whitespace_nowrap()
             .overflow_hidden()
             .when_some(self.icon, |root, icon| {
