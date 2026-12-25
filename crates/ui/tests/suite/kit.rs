@@ -7,6 +7,7 @@ use gpuicn::{
     input::{Input, InputState},
     toolbar::{Toolbar, ToolbarButton},
 };
+use std::{cell::RefCell, rc::Rc};
 
 fn activate(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
@@ -157,6 +158,17 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
         disabled: false,
     });
     activate(cx);
+    let releases = Rc::new(RefCell::new(Vec::new()));
+    cx.update(|_, cx| {
+        let state = view.read(cx).state.clone();
+        let releases = releases.clone();
+        cx.subscribe(&state, move |_, event, _| {
+            if let gpuicn::slider::SliderEvent::Release(value) = event {
+                releases.borrow_mut().push(value.end());
+            }
+        })
+        .detach();
+    });
     cx.simulate_keystrokes("tab right");
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 16.));
     cx.simulate_keystrokes("end right");
@@ -167,9 +179,18 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
         this.disabled = true;
         cx.notify();
     });
-    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let slider = gpui_kit::base::test_support::snapshots(window)
+            .into_iter()
+            .find(|node| node.role() == Some(gpui_kit::Role::Slider))
+            .unwrap();
+        assert_eq!(slider.disabled(), Some(true));
+    });
     cx.simulate_keystrokes("right end");
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 10.));
+    // Every key that moved the thumb reported it; the others did not.
+    assert_eq!(*releases.borrow(), [16., 20., 10.]);
 }
 
 struct ModalView {
