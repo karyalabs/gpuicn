@@ -184,14 +184,8 @@ impl Render for Gallery {
         if query.is_empty() {
             // Browsing: one labelled group per category, in registry.toml order.
             for (id, title) in CATEGORIES {
-                let group: Vec<_> = entries()
-                    .filter(|(_, entry)| entry.category == *id)
-                    .collect();
-                if group.is_empty() {
-                    continue;
-                }
                 sidebar = sidebar.child(sidebar_group_label(*title, cx));
-                for (index, entry) in group {
+                for (index, entry) in entries().filter(|(_, entry)| entry.category == *id) {
                     matches += 1;
                     sidebar = sidebar.child(item(index, entry, cx));
                 }
@@ -387,7 +381,8 @@ fn open_docs(slug: &str, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, point};
+    use crate::audit_tests::test_app;
+    use gpui_kit::{Modifiers, VisualTestContext, point};
 
     #[test]
     fn gallery_navigates_the_full_catalog_and_searches_without_reborrowing() {
@@ -414,14 +409,7 @@ mod tests {
                 demo.slug()
             );
         }
-        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-        // an app is dropped after its test scheduler.
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| {
-            gpuicn::init(cx);
-            UiTheme::set(cx, UiTheme::neutral_light());
-        });
+        let (_dispatcher, mut cx) = test_app(UiTheme::neutral_light());
         let window = cx.add_window(|_, cx| Gallery::new(cx));
         let mut visual = VisualTestContext::from_window(window.into(), &cx);
         visual.simulate_resize(size(px(1180.), px(780.)));

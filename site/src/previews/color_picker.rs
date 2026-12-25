@@ -1,5 +1,3 @@
-//! The color picker catalog preview.
-
 use crate::*;
 use gpuicn::color_picker::{ColorPicker, ColorPickerState, ColorSwatch, Oklch};
 
@@ -36,12 +34,4 @@ impl Showcase {
                 ColorSwatch::new("Violet", Oklch::new(0.55, 0.2, 300.)),
             ]))
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.color_picker_preview(window, cx).into_any_element()
 }

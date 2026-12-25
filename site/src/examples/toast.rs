@@ -1,5 +1,3 @@
-//! Toast examples.
-
 use crate::*;
 use std::time::Duration;
 

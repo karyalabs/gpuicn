@@ -1,5 +1,3 @@
-//! The command catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -128,8 +126,4 @@ fn command_items() -> Vec<gpuicn::command::CommandItem> {
             .icon(LucideIcon::Archive)
             .disabled(true),
     ]
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.command_preview(window, cx).into_any_element()
 }

@@ -1,5 +1,3 @@
-//! Title bar examples.
-
 use crate::*;
 
 fn frame(cx: &App) -> gpui_kit::Div {

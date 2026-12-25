@@ -1,7 +1,10 @@
 //! Nova drawers with composable content, retained presence and directional swipes.
 use super::{
     button::{Button, ButtonVariant},
-    dialog::{dialog_backdrop, dialog_description, dialog_title, modal_focus},
+    dialog::{
+        dialog_action, dialog_backdrop, dialog_description, dialog_title, dialog_trigger,
+        modal_focus,
+    },
     theme::{
         Direction, UiEasing, UiTheme, apply_style, presence_with, primitives::surface,
         transition_with,
@@ -140,17 +143,11 @@ impl ParentElement for DrawerContent {
 
 /// A keyboard-accessible trigger opening the caller's drawer.
 pub fn drawer_trigger(id: impl Into<ElementId>, handle: &DrawerHandle) -> Button {
-    let handle = handle.clone();
-    Button::new(id)
-        .variant(ButtonVariant::Outline)
-        .on_click(move |_, window, cx| handle.open(window, cx))
+    dialog_trigger(id, handle)
 }
 /// An explicit close action, with an outline appearance by default.
 pub fn drawer_close(id: impl Into<ElementId>, handle: &DrawerHandle) -> Button {
-    let handle = handle.clone();
-    Button::new(id)
-        .variant(ButtonVariant::Outline)
-        .on_click(move |_, window, cx| handle.close(window, cx))
+    dialog_action(id, handle).variant(ButtonVariant::Outline)
 }
 /// Inset heading region; vertical drawers center their headings, side drawers align left.
 pub fn drawer_header(side: DrawerSide, cx: &App) -> Div {

@@ -671,6 +671,7 @@ impl MenuState {
         let key = direction.logical_key(event.keystroke.key.as_str());
         let modified = event.keystroke.modifiers.modified();
         let os = cx.platform_info().os;
+        let click = ClickEvent::Keyboard(Default::default());
         if key == "escape" {
             self.close(true, window, cx);
         } else if key == "tab" {
@@ -684,38 +685,20 @@ impl MenuState {
             if let Some(index) = self.highlighted[depth]
                 && (key != "right" || !self.level(depth)[index].children.is_empty())
             {
-                self.activate(
-                    depth,
-                    index,
-                    &ClickEvent::Keyboard(Default::default()),
-                    window,
-                    cx,
-                );
+                self.activate(depth, index, &click, window, cx);
             }
         } else if let Some(index) = self.accelerator(depth, &event.keystroke, os) {
             // An item runs when the keys it shows are pressed, as native
             // menus do with their hints. Keys bound in the app's keymap run
             // there and never get here, so nothing runs twice.
-            self.activate(
-                depth,
-                index,
-                &ClickEvent::Keyboard(Default::default()),
-                window,
-                cx,
-            );
+            self.activate(depth, index, &click, window, cx);
         } else if let Some(mut path) = (modified || !self.types_ahead(depth, key))
             .then(|| Self::nested_accelerator(self.level(depth), &event.keystroke, os))
             .flatten()
             && let Some(index) = path.pop()
         {
             self.path.extend(path);
-            self.activate(
-                self.path.len(),
-                index,
-                &ClickEvent::Keyboard(Default::default()),
-                window,
-                cx,
-            );
+            self.activate(self.path.len(), index, &click, window, cx);
         } else if modified {
             return;
         } else {
@@ -807,6 +790,8 @@ impl Render for MenuState {
                 self.row_bounds[depth - 1][self.path[depth - 1]]
             };
             let beside = depth > 0 || self.pointer;
+            let max_height =
+                menu_max_height(anchor, viewport, beside, t.space(1.)).min(self.height_cap(&t));
             // The rows scroll inside the panel's padding, so a row half
             // scrolled away never shows in the panel's rounded corners,
             // which a clip, being square, would leave open.
@@ -823,9 +808,7 @@ impl Render for MenuState {
                 .when_some(self.width.filter(|_| depth == 0), |popup, width| {
                     popup.w(width)
                 })
-                .max_h(
-                    menu_max_height(anchor, viewport, beside, t.space(1.)).min(self.height_cap(&t)),
-                )
+                .max_h(max_height)
                 .flex()
                 .flex_col()
                 .debug_selector(move || format!("menu-popup-{depth}"))
@@ -1029,8 +1012,6 @@ impl Render for MenuState {
             // frame laid them out, or, on the first frame, from their known
             // heights, so a fade is right the moment the menu shows.
             let offset = -self.scroll[depth].offset().y;
-            let max_height =
-                menu_max_height(anchor, viewport, beside, t.space(1.)).min(self.height_cap(&t));
             // The panel's border and padding stay put around the rows.
             let chrome = gpui_kit::px(2.) + t.space(2.);
             let rows = self.row_bounds[depth]
@@ -1294,24 +1275,32 @@ mod tests {
         }
     }
 
-    #[gpui_kit::test]
-    fn a_long_menu_does_not_scroll_in_a_tall_window(cx: &mut gpui_kit::TestAppContext) {
+    /// A menu in a window 800 wide and `height` high, open and drawn once.
+    fn opened(
+        cx: &mut gpui_kit::TestAppContext,
+        height: f32,
+        menu: impl FnOnce(&mut Context<MenuState>) -> MenuState,
+    ) -> (Entity<MenuState>, &mut gpui_kit::VisualTestContext) {
         cx.update(super::super::theme::init);
         let (view, cx) = cx.add_window_view(|_, cx| LongMenu {
-            state: cx.new(|cx| {
-                MenuState::new(
-                    (0..12).map(|i| MenuItem::new(("item", i as u64), format!("Action {i}"))),
-                    cx,
-                )
-            }),
+            state: cx.new(menu),
         });
-        cx.simulate_resize(size(px(800.), px(800.)));
+        cx.simulate_resize(size(px(800.), px(height)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.open(window, cx));
+        let state = view.read_with(cx, |view, _| view.state.clone());
+        cx.update(|window, cx| state.update(cx, |menu, cx| menu.open(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        (state, cx)
+    }
+
+    #[gpui_kit::test]
+    fn a_long_menu_does_not_scroll_in_a_tall_window(cx: &mut gpui_kit::TestAppContext) {
+        let (_, cx) = opened(cx, 800., |cx| {
+            MenuState::new(
+                (0..12).map(|i| MenuItem::new(("item", i as u64), format!("Action {i}"))),
+                cx,
+            )
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let popup = cx.debug_bounds("menu-popup-0").expect("the menu is open");
         // Twelve 32px rows plus padding: taller than the old 288px cap.
@@ -1368,27 +1357,16 @@ mod tests {
     #[gpui_kit::test]
     fn a_compact_menu_is_dense_and_fades_from_its_first_frame(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestQueryExt as _;
-        cx.update(super::super::theme::init);
-        let (view, cx) = cx.add_window_view(|_, cx| LongMenu {
-            state: cx.new(|cx| {
-                MenuState::new(
-                    (0..40).map(|i| {
-                        MenuItem::new(("item", i as u64), format!("Action {i}"))
-                            .icon(LucideIcon::Copy)
-                    }),
-                    cx,
-                )
-                .compact()
-            }),
-        });
-        cx.simulate_resize(size(px(800.), px(1000.)));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.open(window, cx));
-        });
         // One frame only.
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (_, cx) = opened(cx, 1000., |cx| {
+            MenuState::new(
+                (0..40).map(|i| {
+                    MenuItem::new(("item", i as u64), format!("Action {i}")).icon(LucideIcon::Copy)
+                }),
+                cx,
+            )
+            .compact()
+        });
         assert!(cx.debug_bounds("menu-fade-bottom-0").is_some());
         assert!(cx.debug_bounds("menu-fade-top-0").is_none());
         let row = cx.update(|window, _| window.find_by_label("Action 0").bounds());
@@ -1400,7 +1378,6 @@ mod tests {
     /// is open. Where it overflows a short window, its fade shows.
     #[gpui_kit::test]
     fn a_rebuilt_menu_keeps_its_fade(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(super::super::theme::init);
         let items = || {
             std::iter::once(
                 MenuItem::new("server", "Server")
@@ -1414,16 +1391,7 @@ mod tests {
             }))
             .collect::<Vec<_>>()
         };
-        let (view, cx) = cx.add_window_view(|_, cx| LongMenu {
-            state: cx.new(|cx| MenuState::new(items(), cx).compact()),
-        });
-        cx.simulate_resize(size(px(800.), px(400.)));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.open(window, cx));
-        });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (state, cx) = opened(cx, 400., |cx| MenuState::new(items(), cx).compact());
         assert!(
             cx.debug_bounds("menu-fade-bottom-0").is_some(),
             "first frame"
@@ -1433,10 +1401,7 @@ mod tests {
             cx.debug_bounds("menu-fade-bottom-0").is_some(),
             "second frame"
         );
-        cx.update(|_, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.set_items(items(), cx));
-        });
+        state.update(cx, |menu, cx| menu.set_items(items(), cx));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(
             cx.debug_bounds("menu-fade-bottom-0").is_some(),
@@ -1579,25 +1544,16 @@ mod tests {
     #[gpui_kit::test]
     fn a_very_long_menu_scrolls_within_its_cap(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::test::TestQueryExt as _;
-        cx.update(super::super::theme::init);
-        let (view, cx) = cx.add_window_view(|_, cx| LongMenu {
-            state: cx.new(|cx| {
-                MenuState::new(
-                    (0..40).map(|i| MenuItem::new(("item", i as u64), format!("Action {i}"))),
-                    cx,
-                )
-            }),
+        let (_, cx) = opened(cx, 1000., |cx| {
+            MenuState::new(
+                (0..40).map(|i| MenuItem::new(("item", i as u64), format!("Action {i}"))),
+                cx,
+            )
         });
-        cx.simulate_resize(size(px(800.), px(1000.)));
         let draw = |cx: &mut gpui_kit::VisualTestContext| {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.update(|window, cx| window.draw(cx).clear(cx));
         };
-        draw(cx);
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.open(window, cx));
-        });
         draw(cx);
         let popup = cx.debug_bounds("menu-popup-0").expect("the menu is open");
         assert!(popup.size.height <= px(MENU_MAX_HEIGHT), "{popup:?}");
@@ -1651,31 +1607,21 @@ mod tests {
 
     #[gpui_kit::test]
     fn rich_items_draw_their_shortcut_and_grow_to_36px(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(super::super::theme::init);
-        let (view, cx) = cx.add_window_view(|_, cx| LongMenu {
-            state: cx.new(|cx| {
-                MenuState::new(
-                    [
-                        MenuItem::new("tech", "Tech")
-                            .icon(LucideIcon::Users)
-                            .description("karya.team")
-                            .trailing(|_, _| div().child("3").into_any_element())
-                            .shortcut("secondary-alt-1")
-                            .radio(true),
-                        MenuItem::new("join", "Join another team…").icon(LucideIcon::Plus),
-                    ],
-                    cx,
-                )
-                .width(px(300.))
-            }),
+        let (_, cx) = opened(cx, 800., |cx| {
+            MenuState::new(
+                [
+                    MenuItem::new("tech", "Tech")
+                        .icon(LucideIcon::Users)
+                        .description("karya.team")
+                        .trailing(|_, _| div().child("3").into_any_element())
+                        .shortcut("secondary-alt-1")
+                        .radio(true),
+                    MenuItem::new("join", "Join another team…").icon(LucideIcon::Plus),
+                ],
+                cx,
+            )
+            .width(px(300.))
         });
-        cx.simulate_resize(size(px(800.), px(800.)));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |menu, cx| menu.open(window, cx));
-        });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let popup = cx.debug_bounds("menu-popup-0").expect("the menu is open");
         assert_eq!(popup.size.width, px(300.));

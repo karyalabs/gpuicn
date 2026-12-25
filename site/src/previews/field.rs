@@ -1,5 +1,3 @@
-//! The field catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -39,8 +37,4 @@ impl Showcase {
                 .description("Posts a message when the dialog is submitted."),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.field_preview(window, cx).into_any_element()
 }

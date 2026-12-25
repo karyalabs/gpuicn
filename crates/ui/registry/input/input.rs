@@ -7,9 +7,11 @@ use std::rc::Rc;
 use super::menu::MenuItem;
 use super::menu::MenuState;
 use super::theme::{
-    UiText, UiTheme, locale,
+    UiText, UiTheme,
+    locale::{self, DirectionalStyled as _},
     primitives::{control, disabled, focus},
 };
+use gpui_icons::{LucideIcon, lucide};
 pub use gpui_kit::base::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::base::{
     InputBase, RoleOverride,
@@ -18,10 +20,10 @@ use gpui_kit::base::{
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
-    App, ClipboardItem, ContentMask, Context, ElementId, Entity, EventEmitter, FocusHandle,
+    App, ClipboardItem, ContentMask, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    UnderlineStyle, Window, canvas, point, prelude::FluentBuilder as _, px,
+    UnderlineStyle, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
 type PasteHandler = Rc<dyn Fn(&ClipboardItem, &mut Window, &mut App) -> bool>;
@@ -37,12 +39,7 @@ type PasteHandler = Rc<dyn Fn(&ClipboardItem, &mut Window, &mut App) -> bool>;
 pub struct Input {
     state: Entity<InputState>,
     style: gpui_kit::StyleRefinement,
-    label: Option<SharedString>,
-    disabled: bool,
-    read_only: bool,
-    invalid: bool,
-    bordered: bool,
-    paste_handler: Option<PasteHandler>,
+    core: InputCore,
 }
 
 /// Nova presentation for GPUI Kit's ordinary multi-line editing state.
@@ -57,14 +54,8 @@ pub struct Input {
 pub struct Textarea {
     state: Entity<TextareaState>,
     style: gpui_kit::StyleRefinement,
-    label: Option<SharedString>,
-    disabled: bool,
-    read_only: bool,
-    invalid: bool,
-    bordered: bool,
-    paste_handler: Option<PasteHandler>,
+    core: InputCore,
     misspellings: Option<Entity<Misspellings>>,
-    placeholder_color: Option<Rgba>,
 }
 
 /// Replaces a misspelled range with a suggestion in one undoable edit.
@@ -458,21 +449,15 @@ impl Textarea {
         Self {
             state: state.clone(),
             style: Default::default(),
-            label: None,
-            disabled: false,
-            read_only: false,
-            invalid: false,
-            bordered: true,
-            paste_handler: None,
+            core: InputCore::default(),
             misspellings: None,
-            placeholder_color: None,
         }
     }
     /// Draws the placeholder in `color` instead of the theme's muted
     /// foreground, for a field whose hint should recede further, such as a
     /// chat composer's.
     pub fn placeholder_color(mut self, color: impl Into<Rgba>) -> Self {
-        self.placeholder_color = Some(color.into());
+        self.core.placeholder_color = Some(color.into());
         self
     }
     /// Underlines the ranges in `misspellings` with a wavy destructive line
@@ -484,27 +469,27 @@ impl Textarea {
     }
     /// Sets the accessible name of the control.
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
+        self.core.label = Some(label.into());
         self
     }
     /// Disables interaction and applies the disabled appearance.
     pub fn disabled(mut self, value: bool) -> Self {
-        self.disabled = value;
+        self.core.disabled = value;
         self
     }
     /// Prevents user changes while preserving focus and reading.
     pub fn read_only(mut self, value: bool) -> Self {
-        self.read_only = value;
+        self.core.read_only = value;
         self
     }
     /// Applies validation error colors and an invalid accessibility description.
     pub fn invalid(mut self, value: bool) -> Self {
-        self.invalid = value;
+        self.core.invalid = value;
         self
     }
     /// Controls the Nova textarea border and background.
     pub fn bordered(mut self, value: bool) -> Self {
-        self.bordered = value;
+        self.core.bordered = value;
         self
     }
     /// Intercepts native clipboard payloads before the default text insertion.
@@ -515,20 +500,20 @@ impl Textarea {
         mut self,
         handler: impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static,
     ) -> Self {
-        self.paste_handler = Some(Rc::new(handler));
+        self.core.paste_handler = Some(Rc::new(handler));
         self
     }
     #[doc(hidden)]
     pub fn is_disabled(&self) -> bool {
-        self.disabled
+        self.core.disabled
     }
     #[doc(hidden)]
     pub fn is_read_only(&self) -> bool {
-        self.read_only
+        self.core.read_only
     }
     #[doc(hidden)]
     pub fn is_invalid(&self) -> bool {
-        self.invalid
+        self.core.invalid
     }
     #[doc(hidden)]
     pub fn field_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -547,37 +532,32 @@ impl Input {
         Self {
             state: state.clone(),
             style: Default::default(),
-            label: None,
-            disabled: false,
-            read_only: false,
-            invalid: false,
-            bordered: true,
-            paste_handler: None,
+            core: InputCore::default(),
         }
     }
     /// Sets the accessible name of the control.
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
+        self.core.label = Some(label.into());
         self
     }
     /// Disables interaction and applies the disabled appearance.
     pub fn disabled(mut self, value: bool) -> Self {
-        self.disabled = value;
+        self.core.disabled = value;
         self
     }
     /// Prevents user changes while preserving focus and reading.
     pub fn read_only(mut self, value: bool) -> Self {
-        self.read_only = value;
+        self.core.read_only = value;
         self
     }
     /// Applies validation error colors and an invalid accessibility description.
     pub fn invalid(mut self, value: bool) -> Self {
-        self.invalid = value;
+        self.core.invalid = value;
         self
     }
     /// Controls the Nova input border and background.
     pub fn bordered(mut self, value: bool) -> Self {
-        self.bordered = value;
+        self.core.bordered = value;
         self
     }
     /// Intercepts native clipboard payloads before the default text insertion.
@@ -588,20 +568,20 @@ impl Input {
         mut self,
         handler: impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static,
     ) -> Self {
-        self.paste_handler = Some(Rc::new(handler));
+        self.core.paste_handler = Some(Rc::new(handler));
         self
     }
     #[doc(hidden)]
     pub fn is_disabled(&self) -> bool {
-        self.disabled
+        self.core.disabled
     }
     #[doc(hidden)]
     pub fn is_read_only(&self) -> bool {
-        self.read_only
+        self.core.read_only
     }
     #[doc(hidden)]
     pub fn is_invalid(&self) -> bool {
-        self.invalid
+        self.core.invalid
     }
     #[doc(hidden)]
     pub fn field_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -616,16 +596,8 @@ impl Styled for Input {
 impl RenderOnce for Input {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let core = InputCore {
-            label: self.label,
-            disabled: self.disabled,
-            read_only: self.read_only,
-            invalid: self.invalid,
-            bordered: self.bordered,
-            paste_handler: self.paste_handler,
-            placeholder_color: None,
-        };
-        let root = core
+        let root = self
+            .core
             .render("input", self.state, &theme, window, cx)
             .h(theme.space(8.))
             .items_center();
@@ -636,19 +608,11 @@ impl RenderOnce for Input {
 impl RenderOnce for Textarea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let core = InputCore {
-            label: self.label,
-            disabled: self.disabled,
-            read_only: self.read_only,
-            invalid: self.invalid,
-            bordered: self.bordered,
-            paste_handler: self.paste_handler,
-            placeholder_color: self.placeholder_color,
-        };
         let input = self.state.clone();
-        let editable = !self.disabled && !self.read_only;
+        let editable = !self.core.disabled && !self.core.read_only;
         let has_spelling = self.misspellings.is_some();
-        let root = core
+        let root = self
+            .core
             .render_with_menu("textarea", self.state, has_spelling, &theme, window, cx)
             .min_h(theme.space(16.))
             .items_start()
@@ -755,6 +719,20 @@ pub struct InputCore {
     pub paste_handler: Option<PasteHandler>,
     /// Overrides the placeholder's color, the editor's muted foreground.
     pub placeholder_color: Option<Rgba>,
+}
+
+impl Default for InputCore {
+    fn default() -> Self {
+        Self {
+            label: None,
+            disabled: false,
+            read_only: false,
+            invalid: false,
+            bordered: true,
+            paste_handler: None,
+            placeholder_color: None,
+        }
+    }
 }
 
 impl InputCore {
@@ -871,23 +849,20 @@ impl InputCore {
             },
         );
         if needs_sync {
-            let menu_for_handler = menu.clone();
+            let drawn = menu.clone();
             let input_focus = state.read(cx).focus_handle(cx);
             state.update(cx, |state, cx| {
                 if !has_custom_menu {
-                    let drawn = menu_for_handler.clone();
-                    let edit_menu: ContextMenuHandler =
-                        Rc::new(move |_, capabilities, position, window, cx| {
-                            let mut entries = Vec::new();
-                            edit_entries(
-                                &mut entries,
-                                capabilities.is_copyable(),
-                                editable && !capabilities.is_readonly(),
-                                cx,
-                            );
-                            show_menu(entries, position, drawn.as_ref(), &input_focus, window, cx);
-                        });
-                    state.on_context_menu(edit_menu);
+                    state.on_context_menu(Rc::new(move |_, capabilities, position, window, cx| {
+                        let mut entries = Vec::new();
+                        edit_entries(
+                            &mut entries,
+                            capabilities.is_copyable(),
+                            editable && !capabilities.is_readonly(),
+                            cx,
+                        );
+                        show_menu(entries, position, drawn.as_ref(), &input_focus, window, cx);
+                    }));
                 }
                 state.set_disabled(self.disabled, cx);
                 state.set_readonly(self.read_only, cx);
@@ -967,15 +942,31 @@ impl InputCore {
     }
 }
 
-type ContextMenuHandler = Rc<
-    dyn Fn(
-        gpui_kit::base::input::NativeMenu,
-        gpui_kit::base::input::InputContextMenuCapabilities,
-        gpui_kit::Point<gpui_kit::Pixels>,
-        &mut Window,
-        &mut App,
-    ),
->;
+/// The search row at the top of a picker: an icon, then a borderless field.
+#[doc(hidden)]
+pub fn search_row(input: &Entity<InputState>, label: UiText, cx: &App) -> Div {
+    let theme = UiTheme::read(cx);
+    div()
+        .flex_row_in(theme.direction)
+        .items_center()
+        .gap(theme.space(2.))
+        .h(theme.space(9.))
+        .px(theme.space(3.))
+        .border_b_1()
+        .border_color(theme.colors.border)
+        .child(
+            lucide(LucideIcon::Search)
+                .size(theme.space(4.))
+                .flex_shrink_0()
+                .text_color(theme.colors.muted_foreground),
+        )
+        .child(
+            Input::new(input)
+                .aria_label(locale::text(cx, label))
+                .bordered(false)
+                .px_0(),
+        )
+}
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,5 @@
 ---
-import { previewHeight } from "../lib/catalog"
+import { findComponent } from "../lib/catalog"
 
 interface Props {
   slug: string
@@ -10,7 +10,7 @@ interface Props {
   id?: string
 }
 
-const { slug, name, icon, example, id, height = previewHeight(slug) } = Astro.props
+const { slug, name, icon, example, id, height = findComponent(slug)!.previewHeight } = Astro.props
 ---
 
 <div
@@ -34,14 +34,3 @@ const { slug, name, icon, example, id, height = previewHeight(slug) } = Astro.pr
     <button class="btn" type="button" data-retry>Try again</button>
   </div>
 </div>
-
-<style>
-  .gpu [data-when] {
-    display: none;
-  }
-  .gpu[data-status="loading"] [data-when="loading"],
-  .gpu[data-status="unsupported"] [data-when="unsupported"],
-  .gpu[data-status="failed"] [data-when="failed"] {
-    display: inline;
-  }
-</style>

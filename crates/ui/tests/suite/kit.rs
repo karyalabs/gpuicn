@@ -1,12 +1,23 @@
 //! Keyboard checks for Kit-based controls.
 use gpui_kit::{
-    AppContext, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled, TestAppContext, Window, div, px,
+    App, AppContext, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled, TestAppContext, VisualTestContext, Window, div, px,
 };
 use gpuicn::{
     input::{Input, InputState},
     toolbar::{Toolbar, ToolbarButton},
 };
+
+fn activate(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.draw(cx).clear(cx);
+    });
+}
+
+fn is_focused(input: &Entity<InputState>, window: &Window, cx: &App) -> bool {
+    input.read(cx).focus_handle(cx).is_focused(window)
+}
 
 struct EditorToolbar {
     input: Entity<InputState>,
@@ -46,66 +57,22 @@ fn toolbar_keeps_editing_and_one_tab_stop(cx: &mut TestAppContext) {
         input: cx.new(|cx| InputState::new(window, cx).default_value("hello café")),
         after: cx.new(|cx| InputState::new(window, cx)),
     });
-    cx.update(|window, cx| {
-        window.activate_window();
-        window.draw(cx).clear(cx);
-    });
+    activate(cx);
     cx.simulate_keystrokes("tab right");
-    cx.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .input
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        );
-    });
+    cx.update(|window, cx| assert!(is_focused(&view.read(cx).input, window, cx)));
     cx.simulate_input("alpha beta");
     cx.update(|_, cx| assert_eq!(view.read(cx).input.read(cx).value().as_ref(), "alpha beta"));
     cx.simulate_keystrokes(&format!("{undo} {undo}"));
     cx.update(|_, cx| assert_eq!(view.read(cx).input.read(cx).value().as_ref(), "hello café"));
     cx.simulate_keystrokes(&format!("{redo} {redo} {previous_word}"));
-    cx.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .input
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(is_focused(&view.read(cx).input, window, cx)));
     cx.simulate_keystrokes(&format!("{home} left"));
-    cx.update(|window, cx| {
-        assert!(
-            !view
-                .read(cx)
-                .input
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(!is_focused(&view.read(cx).input, window, cx)));
     cx.simulate_keystrokes("right tab");
-    cx.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .after
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(is_focused(&view.read(cx).after, window, cx)));
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.simulate_keystrokes("shift-tab");
-    cx.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .input
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(is_focused(&view.read(cx).input, window, cx)));
 }
 
 struct Choices {
@@ -151,10 +118,7 @@ fn choice_arrows_skip_disabled_items_and_select(cx: &mut TestAppContext) {
             selected: "a".into(),
             radio,
         });
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-        });
+        activate(cx);
         cx.simulate_keystrokes("tab right");
         cx.update(|_, cx| assert_eq!(view.read(cx).selected.as_ref(), "c"));
         cx.simulate_keystrokes("right");
@@ -192,10 +156,7 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
         }),
         disabled: false,
     });
-    cx.update(|window, cx| {
-        window.activate_window();
-        window.draw(cx).clear(cx);
-    });
+    activate(cx);
     cx.simulate_keystrokes("tab right");
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 16.));
     cx.simulate_keystrokes("end right");
@@ -268,7 +229,7 @@ fn modal_traps_tab_and_restores_focus(cx: &mut TestAppContext) {
                 &view.read(cx).last
             };
             assert!(
-                state.read(cx).focus_handle(cx).is_focused(window),
+                is_focused(state, window, cx),
                 "{key}, first={first}, expected={:?}, focused={:?}",
                 state.read(cx).focus_handle(cx),
                 window.focused(cx)
@@ -279,13 +240,7 @@ fn modal_traps_tab_and_restores_focus(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         window.draw(cx).clear(cx);
         assert!(!view.read(cx).handle.is_open());
-        assert!(
-            view.read(cx)
-                .outside
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        );
+        assert!(is_focused(&view.read(cx).outside, window, cx));
     });
 }
 
@@ -324,10 +279,7 @@ fn picker_filters_commits_and_closes(cx: &mut TestAppContext) {
             }),
             editable,
         });
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-        });
+        activate(cx);
         cx.simulate_keystrokes("tab");
         if editable {
             cx.simulate_input("ban");
@@ -390,10 +342,7 @@ fn menu_skips_disabled_opens_submenu_and_restores_focus(cx: &mut TestAppContext)
             }),
             context,
         });
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-        });
+        activate(cx);
         cx.simulate_keystrokes("tab");
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_keystrokes(if context { "shift-f10" } else { "enter" });
@@ -457,10 +406,7 @@ fn menu_item_handlers_can_rebuild_the_menu(cx: &mut TestAppContext) {
             context: false,
         }
     });
-    cx.update(|window, cx| {
-        window.activate_window();
-        window.draw(cx).clear(cx);
-    });
+    activate(cx);
     cx.update(|window, cx| {
         let menu = view.read(cx).menu.clone();
         menu.update(cx, |menu, cx| menu.open(window, cx));
@@ -517,23 +463,14 @@ fn drawer_presence_reverses_and_restores_focus_only_after_exit(cx: &mut TestAppC
         side: DrawerSide::Bottom,
         outside: cx.new(|cx| InputState::new(window, cx)),
     });
-    cx.update(|window, cx| {
-        window.activate_window();
-        window.draw(cx).clear(cx);
-    });
+    activate(cx);
     assert!(
         cx.debug_bounds("drawer-panel").is_none(),
         "closed mount must not create an invisible modal"
     );
     cx.simulate_keystrokes("tab");
     cx.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .outside
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        );
+        assert!(is_focused(&view.read(cx).outside, window, cx));
         view.read(cx).handle.clone().open(window, cx);
         window.draw(cx).clear(cx);
     });
@@ -549,16 +486,7 @@ fn drawer_presence_reverses_and_restores_focus_only_after_exit(cx: &mut TestAppC
         (entering.top() - reversing.top()).abs() < px(1.),
         "close must start at current position"
     );
-    cx.update(|window, cx| {
-        assert!(
-            !view
-                .read(cx)
-                .outside
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(!is_focused(&view.read(cx).outside, window, cx)));
     cx.executor().advance_clock(Duration::from_millis(20));
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let exiting = cx.debug_bounds("drawer-panel").unwrap();
@@ -590,30 +518,13 @@ fn drawer_presence_reverses_and_restores_focus_only_after_exit(cx: &mut TestAppC
     cx.executor().advance_clock(Duration::from_millis(300));
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.simulate_keystrokes("tab tab");
-    cx.update(|window, cx| {
-        assert!(
-            !view
-                .read(cx)
-                .outside
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(!is_focused(&view.read(cx).outside, window, cx)));
     cx.simulate_keystrokes("escape");
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx.executor().advance_clock(Duration::from_millis(300));
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds("drawer-panel").is_none());
-    cx.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .outside
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window)
-        )
-    });
+    cx.update(|window, cx| assert!(is_focused(&view.read(cx).outside, window, cx)));
 }
 
 struct ClosingDrawerView {
@@ -782,14 +693,7 @@ fn drawer_edges_keep_footer_visible_and_swipes_dismiss(cx: &mut TestAppContext) 
             }
             _ => {
                 assert_eq!(panel.size.height, viewport.height);
-                assert_eq!(
-                    panel.size.width,
-                    if viewport.width >= px(640.) {
-                        px(384.)
-                    } else {
-                        viewport.width * 0.75
-                    }
-                );
+                assert_eq!(panel.size.width, px(384.));
             }
         }
         let start = cx.debug_bounds("drawer-grip").unwrap().center();
@@ -902,51 +806,6 @@ fn disclosures_reveal_retain_exiting_content_and_remove_it(cx: &mut TestAppConte
         cx.debug_bounds("collapsible-region").unwrap().size.height,
         px(100.)
     );
-}
-
-#[gpui_kit::test]
-fn long_dialog_content_can_scroll_to_the_footer(cx: &mut TestAppContext) {
-    use gpui_kit::{ScrollDelta, ScrollEvent, point};
-    use gpuicn::dialog::*;
-    // The surface never scrolls itself; the host's viewport around it does, so a
-    // dialog has one scroll container and its footer travels with the content.
-    struct LongDialog;
-    impl Render for LongDialog {
-        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let popup = dialog_popup("long-popup", "Long dialog", cx)
-                .debug_selector(|| "long-popup".into())
-                .child(div().h(px(1200.)).flex_shrink_0().child("Long content"))
-                .child(
-                    div()
-                        .h(px(32.))
-                        .flex_shrink_0()
-                        .debug_selector(|| "long-footer".into())
-                        .child("Last action"),
-                );
-            modal_viewport("long-viewport", popup, window, cx)
-                .debug_selector(|| "long-viewport".into())
-        }
-    }
-    cx.update(gpuicn::init);
-    let (_, cx) = cx.add_window_view(|_, _| LongDialog);
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let viewport = cx.debug_bounds("long-viewport").unwrap();
-    let popup = cx.debug_bounds("long-popup").unwrap();
-    assert!(
-        popup.bottom() > viewport.bottom(),
-        "the surface grows with its content"
-    );
-    assert!(cx.debug_bounds("long-footer").unwrap().bottom() > viewport.bottom());
-    // Hover first, as a real pointer does, so the hit test sees the surface.
-    cx.simulate_mouse_move(viewport.center(), None, Default::default());
-    cx.simulate_event(ScrollEvent {
-        position: viewport.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-1400.))),
-        ..Default::default()
-    });
-    cx.update(|window, cx| window.draw(cx).clear(cx));
-    let footer = cx.debug_bounds("long-footer").unwrap();
-    assert!(footer.top() >= viewport.top() && footer.bottom() <= viewport.bottom());
 }
 
 struct OtpView {

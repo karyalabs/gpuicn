@@ -1,5 +1,3 @@
-//! Avatar examples.
-
 use crate::*;
 
 /// Sizes

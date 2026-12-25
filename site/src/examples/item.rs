@@ -1,5 +1,3 @@
-//! Item examples.
-
 use crate::*;
 use gpuicn::item::{Item, ItemVariant};
 

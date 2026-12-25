@@ -1,5 +1,3 @@
-//! Resizable examples.
-
 use crate::*;
 use gpuicn::resizable::{PaneLimits, Resizable};
 

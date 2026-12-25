@@ -9,7 +9,7 @@ use super::{
     },
 };
 use gpui_icons::{LucideIcon, lucide};
-use gpui_kit::base::{NumberInput, input::InputState};
+use gpui_kit::base::{Button, NumberInput, input::InputState};
 pub use gpui_kit::base::{NumberInputEvent, NumberStep, StepAction};
 use gpui_kit::{
     AnyElement, App, Entity, FocusHandle, Focusable as _, IntoElement, ParentElement as _,
@@ -64,6 +64,20 @@ impl Styled for NumberField {
         &mut self.style
     }
 }
+/// Styles one of the field's two step buttons.
+fn stepper(label: SharedString, icon: LucideIcon, t: UiTheme) -> impl FnOnce(Button) -> Button {
+    move |button| {
+        button
+            .accessibility_label(label)
+            .size(t.space(8.))
+            .cursor_pointer()
+            .child(
+                lucide(icon)
+                    .size(t.space(3.5))
+                    .text_color(t.colors.foreground),
+            )
+    }
+}
 impl RenderOnce for NumberField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = UiTheme::read(cx).clone();
@@ -91,34 +105,8 @@ impl RenderOnce for NumberField {
                 )
             })
             .when(self.disabled, disabled::style)
-            .decrement_button({
-                let t = t.clone();
-                move |button| {
-                    button
-                        .accessibility_label(decrease_label)
-                        .size(t.space(8.))
-                        .cursor_pointer()
-                        .child(
-                            lucide(LucideIcon::Minus)
-                                .size(t.space(3.5))
-                                .text_color(t.colors.foreground),
-                        )
-                }
-            })
-            .increment_button({
-                let t = t.clone();
-                move |button| {
-                    button
-                        .accessibility_label(increase_label)
-                        .size(t.space(8.))
-                        .cursor_pointer()
-                        .child(
-                            lucide(LucideIcon::Plus)
-                                .size(t.space(3.5))
-                                .text_color(t.colors.foreground),
-                        )
-                }
-            })
+            .decrement_button(stepper(decrease_label, LucideIcon::Minus, t.clone()))
+            .increment_button(stepper(increase_label, LucideIcon::Plus, t))
             .input(input);
         if self.read_only {
             root = root.on_step(|_, _, _| {});

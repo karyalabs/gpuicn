@@ -1,5 +1,3 @@
-//! Kbd examples.
-
 use crate::*;
 
 /// Shortcuts

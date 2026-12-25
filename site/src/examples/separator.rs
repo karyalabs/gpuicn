@@ -1,5 +1,3 @@
-//! Separator examples.
-
 use crate::*;
 
 /// Vertical

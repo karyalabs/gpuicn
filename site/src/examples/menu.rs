@@ -1,5 +1,3 @@
-//! Menu examples.
-
 use crate::*;
 
 /// Checked items

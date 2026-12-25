@@ -7,7 +7,7 @@
 use super::theme::UiTheme;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::{
-    AccessibleAction, AnyElement, App, Bounds, DispatchPhase, ElementId, FocusHandle,
+    AccessibleAction, Along, AnyElement, App, Axis, Bounds, DispatchPhase, ElementId, FocusHandle,
     InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, Orientation,
     ParentElement as _, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     Styled, Window, accesskit::ActionData, canvas, div, prelude::FluentBuilder as _, px,
@@ -46,8 +46,8 @@ impl Default for PaneLimits {
 }
 
 struct State {
-    bounds: Bounds<Pixels>,
-    measured: bool,
+    /// The group's bounds, once it has measured itself.
+    bounds: Option<Bounds<Pixels>>,
     focus: FocusHandle,
     drag: Option<(f32, f32)>,
 }
@@ -58,7 +58,7 @@ pub struct Resizable {
     style: gpui_kit::StyleRefinement,
     id: ElementId,
     label: SharedString,
-    axis: Orientation,
+    axis: Axis,
     size: f32,
     first_limits: PaneLimits,
     second_limits: PaneLimits,
@@ -75,7 +75,7 @@ impl Resizable {
             style: gpui_kit::StyleRefinement::default(),
             id: id.into(),
             label: label.into(),
-            axis: Orientation::Horizontal,
+            axis: Axis::Horizontal,
             size: f32::from(size),
             first_limits: PaneLimits::default(),
             second_limits: PaneLimits::default(),
@@ -104,7 +104,7 @@ impl Resizable {
     }
     /// Uses a top/bottom split. Arrow Up/Down resize its horizontal separator.
     pub fn vertical(mut self) -> Self {
-        self.axis = Orientation::Vertical;
+        self.axis = Axis::Vertical;
         self
     }
     /// Sets minimum/maximum sizes for the first pane.
@@ -138,28 +138,13 @@ fn geometry(
     };
     (size, available - size, low, high)
 }
-fn coordinate(axis: Orientation, point: gpui_kit::Point<Pixels>) -> f32 {
-    f32::from(if axis == Orientation::Horizontal {
-        point.x
-    } else {
-        point.y
-    })
-}
-fn extent(axis: Orientation, bounds: Bounds<Pixels>) -> f32 {
-    f32::from(if axis == Orientation::Horizontal {
-        bounds.size.width
-    } else {
-        bounds.size.height
-    })
-}
 
 impl RenderOnce for Resizable {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let axis = self.axis;
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "resize-state".into());
         let state = window.use_keyed_state(key, cx, |_, cx| State {
-            bounds: Bounds::default(),
-            measured: false,
+            bounds: None,
             focus: cx.focus_handle(),
             drag: None,
         });
@@ -173,10 +158,9 @@ impl RenderOnce for Resizable {
         // the rest of the space the group really has, so neither is drawn
         // at a size it gives up a frame later.
         // A collapsed group can have a measured extent of zero.
-        let measured = state.read(cx).measured;
-        let (first_size, _, low, high) = if measured {
+        let (first_size, _, low, high) = if let Some(bounds) = state.read(cx).bounds {
             geometry(
-                extent(axis, state.read(cx).bounds),
+                f32::from(bounds.size.along(axis)),
                 preferred,
                 first_limits,
                 second_limits,
@@ -200,7 +184,7 @@ impl RenderOnce for Resizable {
         let resize = self.on_resize.clone();
         let keyboard_resize = self.on_resize.clone();
         let accessibility_resize = self.on_resize;
-        let horizontal = axis == Orientation::Horizontal;
+        let horizontal = axis == Axis::Horizontal;
         let handle_id = ElementId::NamedChild(Arc::new(self.id.clone()), "handle".into());
         let handle = div()
             .id(handle_id)
@@ -251,7 +235,7 @@ impl RenderOnce for Resizable {
                 }
                 down_state.update(cx, |state, cx| {
                     state.focus.focus(window, cx);
-                    state.drag = Some((coordinate(axis, event.position), first_size));
+                    state.drag = Some((f32::from(event.position.along(axis)), first_size));
                 });
                 cx.stop_propagation();
             })
@@ -377,11 +361,14 @@ impl RenderOnce for Resizable {
                         // first pane's size, or the limits the handle moves
                         // within, which before the first measure are the
                         // asked size alone and leave the handle still.
-                        let (first, _, measured_low, measured_high) =
-                            geometry(extent(axis, bounds), preferred, first_limits, second_limits);
+                        let (first, _, measured_low, measured_high) = geometry(
+                            f32::from(bounds.size.along(axis)),
+                            preferred,
+                            first_limits,
+                            second_limits,
+                        );
                         measure_state.update(cx, |state, cx| {
-                            state.bounds = bounds;
-                            state.measured = true;
+                            state.bounds = Some(bounds);
                             if (first, measured_low, measured_high) != (first_size, low, high) {
                                 cx.notify();
                             }
@@ -393,7 +380,8 @@ impl RenderOnce for Resizable {
                             if phase != DispatchPhase::Capture {
                                 return;
                             }
-                            let Some((start, size)) = move_state.read(cx).drag else {
+                            let state = move_state.read(cx);
+                            let Some(((start, size), bounds)) = state.drag.zip(state.bounds) else {
                                 return;
                             };
                             if event.pressed_button != Some(MouseButton::Left) {
@@ -401,13 +389,13 @@ impl RenderOnce for Resizable {
                                 return;
                             }
                             let (_, _, low, high) = geometry(
-                                extent(axis, move_state.read(cx).bounds),
+                                f32::from(bounds.size.along(axis)),
                                 size,
                                 first_limits,
                                 second_limits,
                             );
-                            let next =
-                                (size + coordinate(axis, event.position) - start).clamp(low, high);
+                            let next = (size + f32::from(event.position.along(axis)) - start)
+                                .clamp(low, high);
                             resize(&px(next), window, cx);
                             cx.stop_propagation();
                         });
@@ -482,6 +470,10 @@ mod interaction_tests {
                 )
         }
     }
+    fn size(cx: &TestAppContext, window: &gpui_kit::WindowHandle<View>) -> Pixels {
+        cx.read_window(window, |view, cx| view.read(cx).size)
+            .unwrap()
+    }
     /// Notes each pane's width, frame by frame.
     struct Recorded {
         width: Pixels,
@@ -519,10 +511,8 @@ mod interaction_tests {
     /// Every frame splits the group as asked: the one it first shows in,
     /// before it has measured itself, and the one after the window grows,
     /// before it has measured itself again.
-    #[test]
-    fn every_frame_splits_at_the_asked_size() {
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
+    #[gpui_kit::test]
+    fn every_frame_splits_at_the_asked_size(cx: &mut TestAppContext) {
         cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
         let widths = Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = widths.clone();
@@ -535,7 +525,7 @@ mod interaction_tests {
                 .unwrap();
         };
         for _ in 0..2 {
-            draw(&mut cx);
+            draw(cx);
         }
         assert!(!widths.borrow().is_empty());
         assert!(
@@ -548,12 +538,12 @@ mod interaction_tests {
         );
         widths.borrow_mut().clear();
         window
-            .update(&mut cx, |view, _, cx| {
+            .update(cx, |view, _, cx| {
                 view.width = px(900.);
                 cx.notify();
             })
             .unwrap();
-        draw(&mut cx);
+        draw(cx);
         assert!(!widths.borrow().is_empty());
         assert!(
             widths
@@ -591,11 +581,9 @@ mod interaction_tests {
     /// nothing. Once the group has measured itself it draws again with the
     /// real limits, though the first pane keeps its width, rather than
     /// leaving the handle still until something else draws.
-    #[test]
-    fn the_group_draws_again_once_it_knows_its_limits() {
+    #[gpui_kit::test]
+    fn the_group_draws_again_once_it_knows_its_limits(cx: &mut TestAppContext) {
         for width in [px(700.), px(0.)] {
-            let dispatcher = gpui_kit::TestDispatcher::new(0);
-            let mut cx = TestAppContext::build(dispatcher.clone(), None);
             cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
             let frames = Rc::new(std::cell::Cell::new(0));
             let counted = frames.clone();
@@ -644,16 +632,14 @@ mod interaction_tests {
     /// zero for "not measured yet", it laid the pane out at the asked 200px
     /// every frame while the measure clamped it to 80px, and so asked for
     /// another frame every frame.
-    #[test]
-    fn a_collapsed_group_settles() {
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
+    #[gpui_kit::test]
+    fn a_collapsed_group_settles(cx: &mut TestAppContext) {
         cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
         let widths = Rc::new(std::cell::RefCell::new(Vec::new()));
         let noted = widths.clone();
         let window = cx.add_window(move |_, _| Collapsed { widths: noted });
         cx.run_until_parked();
-        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
         for _ in 0..3 {
             visual.update(|window, cx| window.draw(cx).clear(cx));
         }
@@ -699,11 +685,9 @@ mod interaction_tests {
     /// In a group with more room than both panes' maximums, the second
     /// pane stops at its maximum, across and down, in the first frame and
     /// after.
-    #[test]
-    fn the_second_pane_never_passes_its_maximum() {
+    #[gpui_kit::test]
+    fn the_second_pane_never_passes_its_maximum(cx: &mut TestAppContext) {
         for vertical in [false, true] {
-            let dispatcher = gpui_kit::TestDispatcher::new(0);
-            let mut cx = TestAppContext::build(dispatcher.clone(), None);
             cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
             let bounds = Rc::new(std::cell::RefCell::new([Bounds::default(); 2]));
             let noted = bounds.clone();
@@ -732,10 +716,8 @@ mod interaction_tests {
         }
     }
 
-    #[test]
-    fn the_handle_is_a_line_with_a_wider_hit_area_over_the_panes() {
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
+    #[gpui_kit::test]
+    fn the_handle_is_a_line_with_a_wider_hit_area_over_the_panes(cx: &mut TestAppContext) {
         cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
         let window = cx.add_window(|_, _| View {
             size: px(200.),
@@ -745,7 +727,7 @@ mod interaction_tests {
             cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                 .unwrap();
         }
-        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
         // The line is the 1px from 200 to 201; the hit area spreads 3.5px
         // over each pane's edge.
         let hit = visual.debug_bounds("resizable-handle").unwrap();
@@ -764,19 +746,11 @@ mod interaction_tests {
             MouseButton::Left,
             Modifiers::default(),
         );
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(240.)
-        );
+        assert_eq!(size(cx, &window), px(240.));
     }
 
-    #[test]
-    fn pointer_and_keyboard_share_bounds_and_release_ends_drag() {
-        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-        // an app is dropped after its test scheduler.
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
+    #[gpui_kit::test]
+    fn pointer_and_keyboard_share_bounds_and_release_ends_drag(cx: &mut TestAppContext) {
         cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
         let window = cx.add_window(|_, _| View {
             size: px(200.),
@@ -786,7 +760,7 @@ mod interaction_tests {
             cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                 .unwrap();
         }
-        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
         let handle = visual.debug_bounds("resizable-handle").unwrap().center();
         visual.simulate_mouse_down(handle, MouseButton::Left, Modifiers::default());
         visual.simulate_mouse_move(
@@ -799,17 +773,9 @@ mod interaction_tests {
             MouseButton::Left,
             Modifiers::default(),
         );
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(280.)
-        );
+        assert_eq!(size(cx, &window), px(280.));
         visual.simulate_mouse_move(point(px(600.), handle.y), None, Modifiers::default());
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(280.)
-        );
+        assert_eq!(size(cx, &window), px(280.));
         let handle = visual.debug_bounds("resizable-handle").unwrap().center();
         visual.simulate_mouse_down(handle, MouseButton::Left, Modifiers::default());
         visual.simulate_keystrokes("escape");
@@ -822,11 +788,7 @@ mod interaction_tests {
             Some(MouseButton::Left),
             Modifiers::default(),
         );
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(280.)
-        );
+        assert_eq!(size(cx, &window), px(280.));
         visual.simulate_mouse_up(handle, MouseButton::Left, Modifiers::default());
         visual.simulate_keystrokes("escape");
         assert!(
@@ -834,23 +796,11 @@ mod interaction_tests {
                 .unwrap()
         );
         visual.simulate_keystrokes("right");
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(288.)
-        );
+        assert_eq!(size(cx, &window), px(288.));
         visual.simulate_keystrokes("home");
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(160.)
-        );
+        assert_eq!(size(cx, &window), px(160.));
         visual.simulate_keystrokes("end");
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(400.)
-        );
+        assert_eq!(size(cx, &window), px(400.));
     }
 }
 

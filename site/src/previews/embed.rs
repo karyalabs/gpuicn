@@ -1,5 +1,3 @@
-//! The embed catalog preview.
-
 use crate::*;
 use gpuicn::embed::{ImagePlaceholder, LinkPreview, MessageEmbed, QuotedMessage};
 
@@ -107,8 +105,4 @@ impl Showcase {
                     })),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.embed_preview(window, cx).into_any_element()
 }

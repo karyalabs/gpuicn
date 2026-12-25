@@ -1,5 +1,3 @@
-//! Emoji picker examples.
-
 use crate::*;
 
 /// Small set

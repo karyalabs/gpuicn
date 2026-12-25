@@ -1,5 +1,3 @@
-//! The select catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -22,8 +20,4 @@ impl Showcase {
             .w_full()
             .max_w(px(240.))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.select_preview(window, cx).into_any_element()
 }

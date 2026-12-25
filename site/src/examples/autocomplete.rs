@@ -1,5 +1,3 @@
-//! Autocomplete examples.
-
 use crate::*;
 use gpuicn::autocomplete::autocomplete;
 

@@ -1,5 +1,3 @@
-//! Combobox examples.
-
 use crate::*;
 use gpuicn::combobox::combobox;
 

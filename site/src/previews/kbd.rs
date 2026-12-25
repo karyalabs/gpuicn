@@ -1,5 +1,3 @@
-//! The kbd catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -40,8 +38,4 @@ impl Showcase {
             ))
             .child(row("Close", kbd_group([Kbd::new("Esc")], cx)))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.kbd_preview(window, cx).into_any_element()
 }

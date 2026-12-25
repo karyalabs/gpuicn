@@ -83,7 +83,7 @@ use crate::Showcase;
 use gpui_kit::{Context, IntoElement, Window};
 
 macro_rules! previews {
-    ($($module:ident => $variant:ident,)*) => {
+    ($($module:ident => $variant:ident, $method:ident;)*) => {
         $(pub(crate) mod $module;)*
 
         /// The catalog entry the showcase renders.
@@ -130,10 +130,10 @@ macro_rules! previews {
                     }
                 }
                 match self.demo {
-                    Demo::Board => board::preview(self, window, cx),
+                    Demo::Board => self.board_preview(window, cx).into_any_element(),
                     Demo::Icons => self.icons_preview(cx).into_any_element(),
-                    Demo::Button => button::preview(self, window, cx),
-                    $(Demo::$variant => $module::preview(self, window, cx),)*
+                    Demo::Button => self.button_preview(window, cx).into_any_element(),
+                    $(Demo::$variant => self.$method(window, cx).into_any_element(),)*
                 }
             }
         }
@@ -153,75 +153,75 @@ impl Demo {
 }
 
 previews! {
-    accordion => Accordion,
-    alert => Alert,
-    alert_dialog => AlertDialog,
-    app => App,
-    attachment => Attachment,
-    autocomplete => Autocomplete,
-    avatar => Avatar,
-    avatar_group => AvatarGroup,
-    badge => Badge,
-    calendar => Calendar,
-    carousel => Carousel,
-    checkbox => Checkbox,
-    checkbox_group => CheckboxGroup,
-    collapsible => Collapsible,
-    color_picker => ColorPicker,
-    combobox => Combobox,
-    command => Command,
-    commit_graph => CommitGraph,
-    composer => Composer,
-    context_menu => ContextMenu,
-    date_picker => DatePicker,
-    date_time_picker => DateTimePicker,
-    dialog => Dialog,
-    diff => Diff,
-    drawer => Drawer,
-    embed => Embed,
-    emoji_picker => EmojiPicker,
-    empty => Empty,
-    field => Field,
-    fieldset => Fieldset,
-    form => Form,
-    gif_picker => GifPicker,
-    input => Input,
-    input_group => InputGroup,
-    item => Item,
-    kbd => Kbd,
-    lightbox => Lightbox,
-    markdown => Markdown,
-    menu => Menu,
-    menubar => Menubar,
-    message => Message,
-    message_list => MessageList,
-    meter => Meter,
-    navigation_menu => NavigationMenu,
-    number_field => NumberField,
-    otp_field => OtpField,
-    popover => Popover,
-    preview_card => PreviewCard,
-    progress => Progress,
-    radio_group => RadioGroup,
-    resizable => Resizable,
-    scroll_area => ScrollArea,
-    select => Select,
-    separator => Separator,
-    sidebar => Sidebar,
-    skeleton => Skeleton,
-    slider => Slider,
-    sortable => Sortable,
-    spinner => Spinner,
-    switch => Switch,
-    tabs => Tabs,
-    tag => Tag,
-    textarea => Textarea,
-    title_bar => TitleBar,
-    toast => Toast,
-    toggle => Toggle,
-    toggle_group => ToggleGroup,
-    toolbar => Toolbar,
-    tooltip => Tooltip,
-    tree => Tree,
-    virtual_list => VirtualList,
+    accordion => Accordion, accordion_preview;
+    alert => Alert, alert_preview;
+    alert_dialog => AlertDialog, alert_dialog_preview;
+    app => App, app_preview;
+    attachment => Attachment, attachment_preview;
+    autocomplete => Autocomplete, autocomplete_preview;
+    avatar => Avatar, avatar_preview;
+    avatar_group => AvatarGroup, avatar_group_preview;
+    badge => Badge, badge_preview;
+    calendar => Calendar, calendar_preview;
+    carousel => Carousel, carousel_preview;
+    checkbox => Checkbox, checkbox_preview;
+    checkbox_group => CheckboxGroup, checkbox_group_preview;
+    collapsible => Collapsible, collapsible_preview;
+    color_picker => ColorPicker, color_picker_preview;
+    combobox => Combobox, combobox_preview;
+    command => Command, command_preview;
+    commit_graph => CommitGraph, commit_graph_preview;
+    composer => Composer, composer_preview;
+    context_menu => ContextMenu, context_menu_preview;
+    date_picker => DatePicker, date_picker_preview;
+    date_time_picker => DateTimePicker, date_time_picker_preview;
+    dialog => Dialog, dialog_preview;
+    diff => Diff, diff_preview;
+    drawer => Drawer, drawer_preview;
+    embed => Embed, embed_preview;
+    emoji_picker => EmojiPicker, emoji_picker_preview;
+    empty => Empty, empty_preview;
+    field => Field, field_preview;
+    fieldset => Fieldset, fieldset_preview;
+    form => Form, form_preview;
+    gif_picker => GifPicker, gif_picker_preview;
+    input => Input, input_preview;
+    input_group => InputGroup, input_group_preview;
+    item => Item, item_preview;
+    kbd => Kbd, kbd_preview;
+    lightbox => Lightbox, lightbox_preview;
+    markdown => Markdown, markdown_preview;
+    menu => Menu, menu_preview;
+    menubar => Menubar, menubar_preview;
+    message => Message, message_preview;
+    message_list => MessageList, message_list_preview;
+    meter => Meter, meter_preview;
+    navigation_menu => NavigationMenu, navigation_menu_preview;
+    number_field => NumberField, number_field_preview;
+    otp_field => OtpField, otp_field_preview;
+    popover => Popover, popover_preview;
+    preview_card => PreviewCard, preview_card_preview;
+    progress => Progress, progress_preview;
+    radio_group => RadioGroup, radio_group_preview;
+    resizable => Resizable, resizable_preview;
+    scroll_area => ScrollArea, scroll_area_preview;
+    select => Select, select_preview;
+    separator => Separator, separator_preview;
+    sidebar => Sidebar, sidebar_preview;
+    skeleton => Skeleton, skeleton_preview;
+    slider => Slider, slider_preview;
+    sortable => Sortable, sortable_preview;
+    spinner => Spinner, spinner_preview;
+    switch => Switch, switch_preview;
+    tabs => Tabs, tabs_preview;
+    tag => Tag, tag_preview;
+    textarea => Textarea, textarea_preview;
+    title_bar => TitleBar, title_bar_preview;
+    toast => Toast, toast_preview;
+    toggle => Toggle, toggle_preview;
+    toggle_group => ToggleGroup, toggle_group_preview;
+    toolbar => Toolbar, toolbar_preview;
+    tooltip => Tooltip, tooltip_preview;
+    tree => Tree, tree_preview;
+    virtual_list => VirtualList, virtual_list_preview;
 }

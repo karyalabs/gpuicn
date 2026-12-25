@@ -68,8 +68,6 @@ assert.match(read("README.md"), new RegExp(`apps ${pageCount} polished`), `READM
 assert.match(read("crates/ui/README.md"), new RegExp(`gpuicn has ${pageCount} components`), `crates/ui/README.md must say the catalog has ${pageCount} components`);
 writeFileSync(`${root}web/src/generated/setup.json`, JSON.stringify({
   dependencies: read("fixtures/registry-install/Cargo.toml").split("[dependencies]\n")[1].split("\n[workspace]")[0].trim(),
-  config: read("fixtures/registry-install/components.json").trim(),
-  aliases: read("fixtures/registry-install/tsconfig.json").trim(),
   starter: read("fixtures/registry-install/src/main.rs").replace("#![allow(dead_code)]\n\n", "").trim(),
   theme: read("crates/ui/registry/theme/theme.rs"),
 }, null, 2));

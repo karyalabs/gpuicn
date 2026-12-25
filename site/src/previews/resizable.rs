@@ -1,5 +1,3 @@
-//! The resizable catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -17,8 +15,4 @@ impl Showcase {
                 .second_limits(PaneLimits::new(px(80.), px(300.))),
         )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.resizable_preview(window, cx).into_any_element()
 }

@@ -1,5 +1,3 @@
-//! The sortable catalog preview.
-
 use crate::*;
 
 /// The demo's channel categories and their channels, in the current order.
@@ -107,8 +105,4 @@ impl Showcase {
             )
             .child(sidebar)
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.sortable_preview(window, cx).into_any_element()
 }

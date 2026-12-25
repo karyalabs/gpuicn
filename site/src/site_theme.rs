@@ -6,37 +6,18 @@
 use gpui_kit::{Rgba, px, rgb};
 use gpuicn::{ThemeMode, UiRadius, UiTheme};
 
+macro_rules! base_colors {
+    ($($name:literal)*) => {
+        &[$((
+            $name,
+            include_str!(concat!("../../crates/cli/templates/base-colors/", $name, ".css")),
+        )),*]
+    };
+}
+
 /// The base colors `gpuicn theme set --base-color` accepts.
-const BASE_COLORS: &[(&str, &str)] = &[
-    (
-        "neutral",
-        include_str!("../../crates/cli/templates/base-colors/neutral.css"),
-    ),
-    (
-        "stone",
-        include_str!("../../crates/cli/templates/base-colors/stone.css"),
-    ),
-    (
-        "zinc",
-        include_str!("../../crates/cli/templates/base-colors/zinc.css"),
-    ),
-    (
-        "mauve",
-        include_str!("../../crates/cli/templates/base-colors/mauve.css"),
-    ),
-    (
-        "olive",
-        include_str!("../../crates/cli/templates/base-colors/olive.css"),
-    ),
-    (
-        "mist",
-        include_str!("../../crates/cli/templates/base-colors/mist.css"),
-    ),
-    (
-        "taupe",
-        include_str!("../../crates/cli/templates/base-colors/taupe.css"),
-    ),
-];
+const BASE_COLORS: &[(&str, &str)] =
+    base_colors!("neutral" "stone" "zinc" "mauve" "olive" "mist" "taupe");
 
 /// Accent name, then the primary color in light and in dark mode. Keep in step
 /// with `accents` in `web/src/lib/theme.ts`.

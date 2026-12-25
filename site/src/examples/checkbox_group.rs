@@ -1,5 +1,3 @@
-//! Checkbox Group examples.
-
 use crate::*;
 
 /// Several checked

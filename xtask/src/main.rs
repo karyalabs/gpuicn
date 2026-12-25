@@ -103,11 +103,6 @@ impl Component {
             category: category.to_owned(),
         })
     }
-
-    /// The registry name, such as `date-picker`.
-    pub fn slug(&self) -> String {
-        self.module.replace('_', "-")
-    }
 }
 
 fn parse_new_component(args: &[String]) -> Result<Component, String> {
@@ -248,12 +243,7 @@ pub fn declare_in_registry(text: &str, component: &Component) -> Result<String, 
             known.join(", ")
         ));
     }
-    let default_title: String = component
-        .module
-        .split('_')
-        .map(|word| format!("{}{}", word[..1].to_uppercase(), &word[1..]))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let default_title = Component::new(&component.module, None, None, category)?.title;
     let mut entry = format!("{header}\n");
     if component.title != default_title {
         entry.push_str(&format!(
@@ -298,7 +288,10 @@ pub fn add_usage_example(text: &str, component: &Component) -> Result<String, St
 /// Adds the preview to the `previews!` list in alphabetical order.
 pub fn list_preview(text: &str, component: &Component) -> Result<String, String> {
     let module = &component.module;
-    let entry = format!("    {module} => {},\n", component.type_name);
+    let entry = format!(
+        "    {module} => {}, {module}_preview;\n",
+        component.type_name
+    );
     if text.contains(&format!("    {module} => ")) {
         return Err(format!("already lists {module}"));
     }
@@ -326,7 +319,6 @@ pub fn list_preview(text: &str, component: &Component) -> Result<String, String>
 
 pub fn component_source(component: &Component) -> String {
     let Component {
-        module,
         type_name,
         title,
         description,
@@ -407,13 +399,12 @@ mod tests {{
 }}
 "#
     )
-    .replace("{module}", module)
 }
 
 pub fn parity_doc(component: &Component) -> String {
     let Component { module, title, .. } = component;
     format!(
-        "# {title} parity\n\nVisual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:\n`crates/ui/registry/{module}/{module}.rs`, using GPUI Kit 0.9.0.\n\nDescribe which parts GPUI Kit supplies, what gpuicn adds (Nova borders,\nspacing, typography) and what the application owns.\n\nThe Rust source and Usage example define the supported API.\n"
+        "# {title} parity\n\nVisual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:\n`crates/ui/registry/{module}/{module}.rs`, using GPUI Kit 0.9.0.\n\nDescribe which parts GPUI Kit supplies, what gpuicn adds (Nova borders,\nspacing, typography) and what the application owns.\n"
     )
 }
 
@@ -422,8 +413,7 @@ pub fn preview_source(component: &Component) -> String {
         module, type_name, ..
     } = component;
     format!(
-        "//! The {name} catalog preview.\n\nuse crate::*;\n\nimpl Showcase {{\n    pub(crate) fn {module}_preview(\n        &self,\n        _window: &mut Window,\n        _cx: &mut Context<Self>,\n    ) -> impl IntoElement {{\n        gpuicn::{module}::{type_name}::new()\n    }}\n}}\n\npub(crate) fn preview(\n    view: &Showcase,\n    window: &mut Window,\n    cx: &mut Context<Showcase>,\n) -> gpui_kit::AnyElement {{\n    view.{module}_preview(window, cx).into_any_element()\n}}\n",
-        name = module.replace('_', " ")
+        "use crate::*;\n\nimpl Showcase {{\n    pub(crate) fn {module}_preview(\n        &self,\n        _window: &mut Window,\n        _cx: &mut Context<Self>,\n    ) -> impl IntoElement {{\n        gpuicn::{module}::{type_name}::new()\n    }}\n}}\n"
     )
 }
 
@@ -440,7 +430,6 @@ mod tests {
         let component = component();
         assert_eq!(component.type_name, "DatePicker");
         assert_eq!(component.title, "Date Picker");
-        assert_eq!(component.slug(), "date-picker");
         assert!(Component::new("DatePicker", None, None, "forms").is_err());
         assert!(Component::new("date-picker", None, None, "forms").is_err());
         assert!(Component::new("_x", None, None, "forms").is_err());
@@ -494,11 +483,11 @@ mod tests {
         assert!(edited.contains("fn example("));
         assert!(add_usage_example(&edited, &component).is_err());
 
-        let previews = "previews! {\n    button => Button,\n    dialog => Dialog,\n}\n";
+        let previews = "previews! {\n    button => Button, button_preview;\n    dialog => Dialog, dialog_preview;\n}\n";
         let edited = list_preview(previews, &component).unwrap();
         assert_eq!(
             edited,
-            "previews! {\n    button => Button,\n    date_picker => DatePicker,\n    dialog => Dialog,\n}\n"
+            "previews! {\n    button => Button, button_preview;\n    date_picker => DatePicker, date_picker_preview;\n    dialog => Dialog, dialog_preview;\n}\n"
         );
         assert!(list_preview(&edited, &component).is_err());
 

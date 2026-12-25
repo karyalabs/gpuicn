@@ -1,5 +1,3 @@
-//! The toolbar catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -19,8 +17,4 @@ impl Showcase {
             .input(&input, "Find text", false)
             .button(ToolbarButton::new("more", "More options", cx).child("More"))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.toolbar_preview(window, cx).into_any_element()
 }

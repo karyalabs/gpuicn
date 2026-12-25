@@ -1,5 +1,3 @@
-//! Meter examples.
-
 use crate::*;
 
 /// Levels

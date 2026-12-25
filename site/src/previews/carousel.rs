@@ -1,5 +1,3 @@
-//! The carousel catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -16,7 +14,7 @@ impl Showcase {
             theme.colors.chart_2,
             theme.colors.chart_3,
         ];
-        let card = move |index: usize| {
+        let card = |label: String, color: gpui_kit::Rgba| {
             div()
                 .size_full()
                 .flex()
@@ -25,30 +23,15 @@ impl Showcase {
                 .rounded(theme.radius.xl)
                 .border_1()
                 .border_color(theme.colors.border)
-                .bg(colors[index].opacity(0.16))
+                .bg(color.opacity(0.16))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_size(theme.text(24.))
-                .child(format!("Slide {}", index + 1))
+                .child(label)
         };
-        let vertical_theme = UiTheme::read(cx).clone();
         let vertical_colors = [
-            vertical_theme.colors.chart_3,
-            vertical_theme.colors.chart_4,
-            vertical_theme.colors.chart_5,
+            theme.colors.chart_3,
+            theme.colors.chart_4,
+            theme.colors.chart_5,
         ];
-        let vertical_card = move |index: usize| {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(vertical_theme.radius.xl)
-                .border_1()
-                .border_color(vertical_theme.colors.border)
-                .bg(vertical_colors[index].opacity(0.16))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .child(format!("{} / 3", index + 1))
-        };
 
         div()
             .flex()
@@ -67,7 +50,10 @@ impl Showcase {
                                     index,
                                     &horizontal,
                                 )
-                                .child(card(index))
+                                .child(
+                                    card(format!("Slide {}", index + 1), colors[index])
+                                        .text_size(theme.text(24.)),
+                                )
                             })),
                     )
                     .child(CarouselPrevious::new(&horizontal))
@@ -93,15 +79,11 @@ impl Showcase {
                                     index,
                                     &vertical,
                                 )
-                                .child(vertical_card(index))
+                                .child(card(format!("{} / 3", index + 1), vertical_colors[index]))
                             })),
                     )
                     .child(CarouselPrevious::new(&vertical))
                     .child(CarouselNext::new(&vertical)),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.carousel_preview(window, cx).into_any_element()
 }

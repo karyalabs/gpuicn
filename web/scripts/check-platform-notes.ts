@@ -11,16 +11,9 @@ for (const name of files) {
   const html: string = docs.parityHtml
   assert.equal(html, renderPlatformNotes(docs.parity), `${name}: parityHtml is stale; run bun run sync:static`)
   assert.match(html, /<p>/, name)
-  assert.doesNotMatch(html, /<h1>|\[migration qualification\]\(/, name)
+  assert.doesNotMatch(html, /<h1>/, name)
   for (const [, code] of docs.parity.matchAll(/`([^`\n]+)`/g)) {
     assert.ok(html.includes(`<code>${escape(code)}</code>`), `${name}: ${code}`)
-  }
-  if (docs.parity.includes("[migration qualification]")) {
-    assert.match(
-      html,
-      /<a href="https:\/\/github\.com\/karyalabs\/gpuicn\/blob\/main\/docs\/internal\/validation\/gpui-kit-migration\.md">migration qualification<\/a>/,
-      name
-    )
   }
   if (name === "sidebar.json") {
     assert.match(html, /<table>[\s\S]*<th>Capability<\/th>[\s\S]*<td>Shared open state<\/td>/)

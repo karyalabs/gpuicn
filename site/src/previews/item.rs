@@ -1,11 +1,8 @@
-//! The item catalog preview.
-
 use crate::*;
 use gpuicn::item::{Item, ItemGroup, ItemSize, ItemVariant};
 
 impl Showcase {
     pub(crate) fn item_preview(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let switch_view = cx.entity().downgrade();
         div()
             .flex()
             .flex_col()
@@ -22,14 +19,10 @@ impl Showcase {
                                 Switch::new("preview.item.motion.switch")
                                     .checked(self.checked)
                                     .aria_label("Reduce motion")
-                                    .on_change(move |checked, _, cx| {
-                                        switch_view
-                                            .update(cx, |this, cx| {
-                                                this.checked = *checked;
-                                                cx.notify();
-                                            })
-                                            .ok();
-                                    }),
+                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.checked = *checked;
+                                        cx.notify();
+                                    })),
                             ),
                     )
                     .child(
@@ -69,12 +62,4 @@ impl Showcase {
                     .on_click(|_, _, _| {}),
             )
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.item_preview(window, cx).into_any_element()
 }

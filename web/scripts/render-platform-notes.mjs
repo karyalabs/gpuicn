@@ -1,19 +1,19 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 
+/** Resolves links against `base` and unwraps any that are not web or mail links. */
+export const safeLinks = (base) => ({
+  element(element) {
+    const url = new URL(element.getAttribute("href"), base);
+    if (["https:", "http:", "mailto:"].includes(url.protocol)) element.setAttribute("href", url.href);
+    else element.removeAndKeepContent();
+  },
+});
+
 export function renderPlatformNotes(markdown) {
   const html = Bun.markdown.html(markdown, { noHtmlBlocks: true, noHtmlSpans: true });
   return new HTMLRewriter()
     .on("h1", { element: (element) => element.remove() })
-    .on("a", {
-      element(element) {
-        const url = new URL(element.getAttribute("href"), "https://github.com/karyalabs/gpuicn/blob/main/docs/parity/");
-        if (["https:", "http:", "mailto:"].includes(url.protocol)) {
-          element.setAttribute("href", url.href);
-        } else {
-          element.removeAndKeepContent();
-        }
-      },
-    })
+    .on("a", safeLinks("https://github.com/karyalabs/gpuicn/blob/main/docs/parity/"))
     .on("table", {
       element(element) {
         element.before('<div class="overflow-x-auto">', { html: true });

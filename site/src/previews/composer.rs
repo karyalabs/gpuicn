@@ -1,5 +1,3 @@
-//! The composer catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -204,8 +202,4 @@ fn composer_suggestions(trigger: char, query: &str) -> Vec<ComposerSuggestion> {
         .collect(),
         _ => Vec::new(),
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.composer_preview(window, cx).into_any_element()
 }

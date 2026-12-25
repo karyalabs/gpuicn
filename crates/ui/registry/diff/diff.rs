@@ -12,9 +12,8 @@ use std::rc::Rc;
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
-    App, ElementId, Entity, IntoElement, ParentElement as _, Refineable as _, RenderOnce,
-    SharedString, StatefulInteractiveElement as _, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    App, ElementId, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _,
 };
 
 pub use gpui_kit::component::diff::{
@@ -24,7 +23,7 @@ pub use gpui_kit::component::diff::{
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
-use super::theme::UiTheme;
+use super::theme::{UiTheme, apply_style};
 
 /// An action offered on a selection of lines or on a whole file, such as
 /// "Stage lines" or "Discard file".
@@ -368,7 +367,7 @@ impl RenderOnce for DiffView {
             });
         }
 
-        let mut root = div()
+        let root = div()
             .size_full()
             .min_w_0()
             .min_h_0()
@@ -378,8 +377,7 @@ impl RenderOnce for DiffView {
             .border_color(theme.colors.border)
             .bg(theme.colors.background)
             .child(diff.size_full());
-        root.style().refine(&self.style);
-        root
+        apply_style(root, &self.style)
     }
 }
 

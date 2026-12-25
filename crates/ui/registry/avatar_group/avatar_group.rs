@@ -107,17 +107,7 @@ impl AvatarGroup {
 
 /// "Ana", "Ana and Ben", "Ana, Ben and Cy".
 pub fn list_names(names: &[SharedString]) -> String {
-    match names {
-        [] => String::new(),
-        [only] => only.to_string(),
-        [rest @ .., last] => format!(
-            "{} and {last}",
-            rest.iter()
-                .map(SharedString::as_ref)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
+    UiText::Names(names.to_vec()).english().to_string()
 }
 
 impl Styled for AvatarGroup {

@@ -7,7 +7,3 @@ Visual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:
 and description in a stable order; `EmptyContent` holds application-owned
 actions or other supporting content. `EmptyMediaVariant::Icon` adds the compact
 muted icon frame while the default variant leaves custom media unframed.
-
-The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
-exact responsive breakpoints and cross-platform screen-reader parity are not implied by
-the native component.

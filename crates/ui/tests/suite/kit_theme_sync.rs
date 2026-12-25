@@ -3,39 +3,23 @@
 
 use gpuicn::{ThemeMode, UiTheme};
 
-/// Kit colors that gpuicn leaves at Kit's value for the mode, each with the reason.
-const KIT_INHERITED: &[(&str, &str)] = &[
-    ("tab", "transparent in both palettes"),
-    ("red", "syntax and terminal palette, not a shadcn token"),
-    (
-        "red_light",
-        "syntax and terminal palette, not a shadcn token",
-    ),
-    ("green", "syntax and terminal palette, not a shadcn token"),
-    (
-        "green_light",
-        "syntax and terminal palette, not a shadcn token",
-    ),
-    ("blue", "syntax and terminal palette, not a shadcn token"),
-    (
-        "blue_light",
-        "syntax and terminal palette, not a shadcn token",
-    ),
-    ("yellow", "syntax and terminal palette, not a shadcn token"),
-    (
-        "yellow_light",
-        "syntax and terminal palette, not a shadcn token",
-    ),
-    ("magenta", "syntax and terminal palette, not a shadcn token"),
-    (
-        "magenta_light",
-        "syntax and terminal palette, not a shadcn token",
-    ),
-    ("cyan", "syntax and terminal palette, not a shadcn token"),
-    (
-        "cyan_light",
-        "syntax and terminal palette, not a shadcn token",
-    ),
+/// Kit colors that gpuicn leaves at Kit's value for the mode.
+const KIT_INHERITED: &[&str] = &[
+    // Transparent in both palettes.
+    "tab",
+    // Syntax and terminal palette, not shadcn tokens.
+    "red",
+    "red_light",
+    "green",
+    "green_light",
+    "blue",
+    "blue_light",
+    "yellow",
+    "yellow_light",
+    "magenta",
+    "magenta_light",
+    "cyan",
+    "cyan_light",
 ];
 
 /// Every `UiColors` slot, so a theme can be built where each one is distinct.
@@ -116,8 +100,7 @@ fn maps_every_component_color(cx: &mut gpui_kit::TestAppContext) {
                 .unwrap()
                 .iter()
                 .filter(|(field, value)| {
-                    defaults[field.as_str()] == **value
-                        && !KIT_INHERITED.iter().any(|(name, _)| name == field)
+                    defaults[field.as_str()] == **value && !KIT_INHERITED.contains(&field.as_str())
                 })
                 .map(|(field, _)| field)
                 .collect();
@@ -127,7 +110,6 @@ fn maps_every_component_color(cx: &mut gpui_kit::TestAppContext) {
             );
             let stale: Vec<&&str> = KIT_INHERITED
                 .iter()
-                .map(|(name, _)| name)
                 .filter(|name| synced[**name] != defaults[**name])
                 .collect();
             assert!(

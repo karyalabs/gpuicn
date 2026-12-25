@@ -1,5 +1,3 @@
-//! The menu catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -78,8 +76,4 @@ impl Showcase {
             .child(Menu::new(&menu, "My account"))
             .child(Menu::new(&teams, "Switch team"))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.menu_preview(window, cx).into_any_element()
 }

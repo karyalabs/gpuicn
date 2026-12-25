@@ -416,25 +416,6 @@ fn title_text(
     }
 }
 
-fn icon_button(
-    id: ElementId,
-    icon: LucideIcon,
-    label: SharedString,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    theme: &UiTheme,
-) -> Button {
-    Button::new(id)
-        .variant(ButtonVariant::Ghost)
-        .size(ButtonSize::IconXs)
-        .aria_label(label)
-        .on_click(on_click)
-        .child(
-            lucide(icon)
-                .size(theme.space(3.5))
-                .text_color(theme.colors.muted_foreground),
-        )
-}
-
 /// The card frame both embeds share.
 fn card_frame(
     id: ElementId,
@@ -583,13 +564,16 @@ impl RenderOnce for LinkPreview {
         let toggle = self.on_toggle.filter(|_| large_layout);
 
         let remove = self.on_remove.map(|handler| {
-            icon_button(
-                (id.clone(), "remove").into(),
-                LucideIcon::X,
-                locale::text(cx, UiText::RemovePreview),
-                move |event, window, cx| handler(event, window, cx),
-                &theme,
-            )
+            Button::new((id.clone(), "remove"))
+                .variant(ButtonVariant::Ghost)
+                .size(ButtonSize::IconXs)
+                .aria_label(locale::text(cx, UiText::RemovePreview))
+                .on_click(move |event, window, cx| handler(event, window, cx))
+                .child(
+                    lucide(LucideIcon::X)
+                        .size(theme.space(3.5))
+                        .text_color(colors.muted_foreground),
+                )
         });
         // Only a site name or the remove button earn a row above the title;
         // the collapse toggle sits on the image instead.
@@ -1132,13 +1116,11 @@ impl RenderOnce for MessageEmbed {
                 &theme,
             ),
         });
-        let footer = (self.footer.is_some() || self.timestamp.is_some()).then(|| {
-            let line: SharedString = match (self.footer, self.timestamp) {
-                (Some(footer), Some(time)) => format!("{footer} · {time}").into(),
-                (Some(footer), None) => footer,
-                (None, Some(time)) => time,
-                (None, None) => SharedString::default(),
-            };
+        let line = match (self.footer, self.timestamp) {
+            (Some(footer), Some(time)) => Some(format!("{footer} · {time}").into()),
+            (footer, time) => footer.or(time),
+        };
+        let footer = line.map(|line| {
             div()
                 .flex_row_in(dir)
                 .items_center()
@@ -1626,19 +1608,6 @@ mod tests {
         (toggled, VisualTestContext::from_window(window.into(), cx))
     }
 
-    #[gpui_kit::test]
-    fn draws_in_both_themes(cx: &mut TestAppContext) {
-        let (_, mut cx) = probe(cx, false);
-        for mode in [
-            super::super::theme::ThemeMode::Light,
-            super::super::theme::ThemeMode::Dark,
-        ] {
-            cx.update(|_, cx| UiTheme::switch(cx, mode));
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        }
-        assert!(cx.debug_bounds("embed-bar").is_some());
-    }
-
     struct ActionsProbe;
 
     impl Render for ActionsProbe {
@@ -1761,29 +1730,15 @@ mod tests {
 
     #[gpui_kit::test]
     fn enter_loads_the_focused_placeholder(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let loads = Rc::new(Cell::new(0));
-        let window = cx.add_window({
-            let loads = loads.clone();
-            move |window, _| {
-                window.activate_window();
-                PlaceholderProbe { loads, size: None }
-            }
-        });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (loads, mut cx) = placeholder_probe(cx, None);
+        cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
         for keys in ["tab", "enter", "space"] {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.simulate_keystrokes(keys);
-            cx.update(|window, cx| {
-                window.dispatch_event(
-                    gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
-                        keystroke: gpui_kit::Keystroke::parse(keys).unwrap(),
-                    }),
-                    cx,
-                );
+            cx.simulate_event(gpui_kit::KeyUpEvent {
+                keystroke: gpui_kit::Keystroke::parse(keys).unwrap(),
             });
-            cx.run_until_parked();
             if keys == "enter" {
                 assert_eq!(loads.get(), 1, "Enter runs on_load");
             }

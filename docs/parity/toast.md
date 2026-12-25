@@ -21,7 +21,3 @@ Where two positions on one edge would overlap, as on a phone, they follow one
 another, the named position at the edge. In tab order the top comes before the
 bottom. `Notice::media` puts an element before the title; it is part of the
 alert, so give an avatar beside the person's name no more words than that.
-
-The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
-exact exit animations and cross-platform screen-reader parity are not implied by
-the native component.

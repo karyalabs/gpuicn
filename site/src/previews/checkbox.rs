@@ -1,11 +1,7 @@
-//! The checkbox catalog preview.
-
 use crate::*;
 
 impl Showcase {
     pub(crate) fn checkbox_preview(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let checkbox_view = cx.entity().downgrade();
-        let label_view = cx.entity().downgrade();
         div()
             .flex()
             .flex_col()
@@ -19,27 +15,19 @@ impl Showcase {
                         Checkbox::new("preview.checkbox.interactive")
                             .checked(self.checked)
                             .aria_label("Accept terms")
-                            .on_change(move |checked, _, cx| {
-                                checkbox_view
-                                    .update(cx, |this, cx| {
-                                        this.checked = *checked;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            }),
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.checked = *checked;
+                                cx.notify();
+                            })),
                     )
                     .child(
                         div()
                             .id("preview.checkbox.interactive-label")
                             .cursor_pointer()
-                            .on_click(move |_, _, cx| {
-                                label_view
-                                    .update(cx, |this, cx| {
-                                        this.checked = !this.checked;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.checked = !this.checked;
+                                cx.notify();
+                            }))
                             .child(if self.checked {
                                 "Accepted"
                             } else {
@@ -68,8 +56,4 @@ impl Showcase {
                 "Read only",
             ))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.checkbox_preview(window, cx).into_any_element()
 }

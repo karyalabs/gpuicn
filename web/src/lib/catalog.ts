@@ -93,11 +93,3 @@ export function findComponent(slug: string) {
 export function categoryOf(component: CatalogComponent) {
   return categories.find((category) => category.id === component.category)!
 }
-
-export function previewHeight(slug: string) {
-  return findComponent(slug)?.previewHeight ?? 288
-}
-
-export function rustModule(slug: string) {
-  return slug.replaceAll("-", "_")
-}

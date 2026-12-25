@@ -50,17 +50,28 @@ impl CalendarTime {
         self.minute
     }
 
+    fn hour12(self) -> u8 {
+        match self.hour % 12 {
+            0 => 12,
+            hour => hour,
+        }
+    }
+
+    fn period(self) -> UiText {
+        if self.hour < 12 {
+            UiText::Am
+        } else {
+            UiText::Pm
+        }
+    }
+
     /// The time on `cycle`'s clock, such as "9:30 AM" or "09:30".
     pub fn label(self, cycle: HourCycle) -> String {
         match cycle {
             HourCycle::H23 => format!("{:02}:{:02}", self.hour, self.minute),
             HourCycle::H12 => {
-                let hour = match self.hour % 12 {
-                    0 => 12,
-                    hour => hour,
-                };
                 let half = if self.hour < 12 { "AM" } else { "PM" };
-                format!("{hour}:{:02} {half}", self.minute)
+                format!("{}:{:02} {half}", self.hour12(), self.minute)
             }
         }
     }
@@ -71,19 +82,8 @@ impl CalendarTime {
         match cycle {
             HourCycle::H23 => self.label(cycle),
             HourCycle::H12 => {
-                let hour = match self.hour % 12 {
-                    0 => 12,
-                    hour => hour,
-                };
-                let half = locale::text(
-                    cx,
-                    if self.hour < 12 {
-                        UiText::Am
-                    } else {
-                        UiText::Pm
-                    },
-                );
-                format!("{hour}:{:02} {half}", self.minute)
+                let half = locale::text(cx, self.period());
+                format!("{}:{:02} {half}", self.hour12(), self.minute)
             }
         }
     }
@@ -330,12 +330,10 @@ impl DateTimeState {
     }
 
     fn type_digit(&mut self, digit: u8, cx: &mut Context<Self>) {
-        let (limit, segment) = match self.segment {
-            TimeSegment::Hour => (
-                if self.cycle == HourCycle::H12 { 12 } else { 23 },
-                TimeSegment::Hour,
-            ),
-            TimeSegment::Minute => (59, TimeSegment::Minute),
+        let limit = match self.segment {
+            TimeSegment::Hour if self.cycle == HourCycle::H12 => 12,
+            TimeSegment::Hour => 23,
+            TimeSegment::Minute => 59,
             TimeSegment::Period => return,
         };
         let value = match self.typed {
@@ -346,7 +344,7 @@ impl DateTimeState {
         let complete = self.typed.is_some() || value * 10 > limit;
         self.typed = (!complete).then_some(value);
         let CalendarTime { hour, minute } = self.time;
-        let time = match segment {
+        let time = match self.segment {
             TimeSegment::Hour if self.cycle == HourCycle::H12 => {
                 let afternoon = hour >= 12;
                 let hour = value % 12 + if afternoon { 12 } else { 0 };
@@ -440,14 +438,7 @@ impl RenderOnce for TimeField {
         let id = ElementId::from(("time-field", self.state.entity_id()));
         let display_hour = match cycle {
             HourCycle::H23 => format!("{:02}", time.hour),
-            HourCycle::H12 => format!(
-                "{:02}",
-                if time.hour.is_multiple_of(12) {
-                    12
-                } else {
-                    time.hour % 12
-                }
-            ),
+            HourCycle::H12 => format!("{:02}", time.hour12()),
         };
         let segment = |kind: TimeSegment, text: String, key: &'static str, name: SharedString| {
             let active = focused && kind == current;
@@ -482,14 +473,7 @@ impl RenderOnce for TimeField {
         let hour_label = locale::text(cx, UiText::Hour);
         let minute_label = locale::text(cx, UiText::Minute);
         let period_label = locale::text(cx, UiText::DayPeriod);
-        let period = locale::text(
-            cx,
-            if time.hour < 12 {
-                UiText::Am
-            } else {
-                UiText::Pm
-            },
-        );
+        let period = locale::text(cx, time.period());
         focus::field_shown(control::frame(div(), &theme, false), &theme, focused, false)
             .id(id.clone())
             .test_support()

@@ -1,5 +1,3 @@
-//! Input examples.
-
 use crate::*;
 
 /// Placeholder

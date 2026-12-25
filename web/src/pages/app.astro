@@ -53,14 +53,6 @@ import { components, componentHref } from "../lib/catalog"
     flex: 1;
     height: 100%;
   }
-  .app__frame [data-when] {
-    display: none;
-  }
-  .app__frame[data-status="loading"] [data-when="loading"],
-  .app__frame[data-status="unsupported"] [data-when="unsupported"],
-  .app__frame[data-status="failed"] [data-when="failed"] {
-    display: inline;
-  }
   /* Visually hidden while the gallery has room; shown in its place below 800px,
      the gallery window's minimum width. */
   .app__fallback {

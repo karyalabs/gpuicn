@@ -255,14 +255,11 @@ impl LightboxState {
             return;
         }
         self.layout = layout;
-        self.zoom = 1.;
         self.strip_fit = StripFit::Open;
         self.fit_to = self.index;
         self.pan = Point::default();
         self.scroll = px(0.);
-        self.shown = None;
-        let index = self.index;
-        self.show(index, cx);
+        self.show(self.index, cx);
     }
 
     /// How the images are laid out.
@@ -451,7 +448,7 @@ impl LightboxState {
             _ => most,
         };
         if let Some(index) = index {
-            self.set_strip_index(index, cx);
+            self.set_index(index, cx);
         }
     }
 
@@ -490,12 +487,13 @@ impl LightboxState {
         first.map(|_| most_seen.0)
     }
 
-    fn set_strip_index(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn set_index(&mut self, index: usize, cx: &mut Context<Self>) {
         if index == self.index {
             return;
         }
         self.index = index;
         if let Some(menu) = &self.context_menu {
+            // The last image's entries never act on this one.
             menu.state.update(cx, |state, cx| state.set_items([], cx));
         }
         cx.emit(LightboxEvent::Change(index));
@@ -629,19 +627,11 @@ impl LightboxState {
             // The image asked for is the one shown, even at the strip's end
             // where it can't scroll to the top.
             self.shown = Some(index);
-            self.set_strip_index(index, cx);
+            self.set_index(index, cx);
             return cx.notify();
         }
-        let changed = index != self.index;
-        self.index = index;
-        if changed && let Some(menu) = &self.context_menu {
-            // The last image's entries never act on this one.
-            menu.state.update(cx, |state, cx| state.set_items([], cx));
-        }
         self.reset_zoom(cx);
-        if changed {
-            cx.emit(LightboxEvent::Change(index));
-        }
+        self.set_index(index, cx);
     }
 
     /// Shows the next image, wrapping to the first; a strip stops at its
@@ -672,10 +662,7 @@ impl LightboxState {
     /// whose size isn't known yet (not given, and not decoded), it is the
     /// drawn size over the fitted size until it is.
     pub fn zoom(&self) -> f32 {
-        if self.strip() {
-            return self.zoom;
-        }
-        self.zoom * self.fit_scale().unwrap_or(1.)
+        self.known_zoom().unwrap_or(self.zoom)
     }
 
     /// The zoom, when the size it is measured against is known: what the
@@ -919,27 +906,15 @@ impl LightboxState {
         let direction = UiTheme::read(cx).direction;
         let key = keystroke.key.as_str();
         let logical = direction.logical_key(key);
-        if self.strip() {
-            let page = (self.stage.y - KEY_STEP).max(KEY_STEP);
-            match (key, modifiers.shift) {
-                ("left", true) => self.pan_by(point(pan, px(0.)), cx),
-                ("right", true) => self.pan_by(point(-pan, px(0.)), cx),
-                ("left" | "right", false) if logical == "left" => self.previous(cx),
-                ("left" | "right", false) => self.next(cx),
-                ("up", _) => self.scroll_by(-KEY_STEP, cx),
-                ("down", _) => self.scroll_by(KEY_STEP, cx),
-                ("pageup", _) => self.scroll_by(-page, cx),
-                ("pagedown", _) => self.scroll_by(page, cx),
-                ("home", _) => self.scroll_by(-self.scroll, cx),
-                ("end", _) => self.scroll_by(Pixels::MAX, cx),
-                ("+" | "=", _) => self.zoom_in(cx),
-                ("-", false) => self.zoom_out(cx),
-                ("0", false) => self.actual_size(cx),
-                _ => return false,
-            }
-            return true;
-        }
+        let strip = self.strip();
+        let page = (self.stage.y - KEY_STEP).max(KEY_STEP);
         match (key, modifiers.shift) {
+            ("up", _) if strip => self.scroll_by(-KEY_STEP, cx),
+            ("down", _) if strip => self.scroll_by(KEY_STEP, cx),
+            ("pageup", _) if strip => self.scroll_by(-page, cx),
+            ("pagedown", _) if strip => self.scroll_by(page, cx),
+            ("home", _) if strip => self.scroll_by(-self.scroll, cx),
+            ("end", _) if strip => self.scroll_by(Pixels::MAX, cx),
             ("left", true) => self.pan_by(point(pan, px(0.)), cx),
             ("right", true) => self.pan_by(point(-pan, px(0.)), cx),
             ("up", true) => self.pan_by(point(px(0.), pan), cx),
@@ -1060,20 +1035,13 @@ impl Render for LightboxState {
             self.clamp_pan();
         }
         let strip_pages = strip.then(|| self.render_strip(cx));
-        let white = hsla(0., 0., 1., 1.);
         let count = self.images.len();
         let current = self.current().cloned();
         let zoom = self.zoom;
         let dir = theme.direction;
         let previous_label = locale::text(cx, UiText::PreviousImage);
         let next_label = locale::text(cx, UiText::NextImage);
-        let icon_button = |id: ElementId, label: SharedString, icon: LucideIcon| {
-            Button::new(id)
-                .size(ButtonSize::Icon)
-                .variant(ButtonVariant::Ghost)
-                .aria_label(label)
-                .child(lucide(icon).size(theme.space(4.5)).text_color(white))
-        };
+        let icon_button = |id, label, icon| icon_button(id, label, icon, &theme);
         let side = |button: Button| {
             div()
                 .on_mouse_down(
@@ -1279,6 +1247,17 @@ impl Render for LightboxState {
     }
 }
 
+fn icon_button(id: ElementId, label: SharedString, icon: LucideIcon, theme: &UiTheme) -> Button {
+    let glyph = lucide(icon)
+        .size(theme.space(4.5))
+        .text_color(hsla(0., 0., 1., 1.));
+    Button::new(id)
+        .size(ButtonSize::Icon)
+        .variant(ButtonVariant::Ghost)
+        .aria_label(label)
+        .child(glyph)
+}
+
 /// The size of an image's decoded picture, in image pixels, once it is
 /// loaded: what an image given no size is measured against.
 fn decoded_size(source: &ImageSource, window: &mut Window, cx: &mut App) -> Option<Size<Pixels>> {
@@ -1469,13 +1448,7 @@ pub fn lightbox(
     };
     let white = hsla(0., 0., 1., 1.);
     let dim = hsla(0., 0., 1., 0.7);
-    let icon_button = |id: ElementId, label: SharedString, icon: LucideIcon| {
-        Button::new(id)
-            .size(ButtonSize::Icon)
-            .variant(ButtonVariant::Ghost)
-            .aria_label(label)
-            .child(lucide(icon).size(theme.space(4.5)).text_color(white))
-    };
+    let icon_button = |id, label, icon| icon_button(id, label, icon, &theme);
     let zoom_out_label = locale::text(cx, UiText::ZoomOut);
     let zoom_in_label = locale::text(cx, UiText::ZoomIn);
     let close_label = locale::text(cx, UiText::Close);
@@ -1504,17 +1477,13 @@ pub fn lightbox(
                     title
                         .child(
                             div()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                .truncate()
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .child(image.name),
                         )
                         .children(image.caption.map(|caption| {
                             div()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                .truncate()
                                 .text_size(theme.text(12.))
                                 .text_color(dim)
                                 .child(caption)
@@ -1680,19 +1649,25 @@ mod tests {
         }
     }
 
-    #[gpui_kit::test]
-    fn escape_closes_it_inside_an_app_escape_shortcut(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            super::super::theme::init(cx);
-            // An app shortcut on Escape around the viewer, like "mark read".
-            cx.bind_keys([gpui_kit::KeyBinding::new("escape", MarkRead, Some("App"))]);
-        });
+    /// Opens a viewer over `state` in a test window, after `setup` has had
+    /// the window (for its decorations).
+    fn open_app(
+        cx: &mut TestAppContext,
+        setup: impl FnOnce(&mut gpui_kit::Window),
+        state: impl FnOnce(&mut gpui_kit::Context<LightboxState>) -> LightboxState,
+    ) -> (
+        gpui_kit::Entity<App>,
+        gpui_kit::Entity<LightboxState>,
+        &mut gpui_kit::VisualTestContext,
+    ) {
+        cx.update(super::super::theme::init);
         let (app, cx) = cx.add_window_view(|_, cx| App {
             handle: super::DialogHandle::new(false),
-            state: cx.new(|_| LightboxState::new([LightboxImage::new("a.png", "a.png")])),
+            state: cx.new(state),
             marked: false,
         });
         cx.update(|window, cx| {
+            setup(window);
             window.activate_window();
             window.draw(cx).clear(cx);
             let handle = app.read(cx).handle.clone();
@@ -1700,8 +1675,21 @@ mod tests {
         });
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let state = app.read_with(cx, |app, _| app.state.clone());
+        (app, state, cx)
+    }
+
+    #[gpui_kit::test]
+    fn escape_closes_it_inside_an_app_escape_shortcut(cx: &mut TestAppContext) {
+        let (app, _, cx) = open_app(
+            cx,
+            |_| {},
+            |_| LightboxState::new([LightboxImage::new("a.png", "a.png")]),
+        );
+        // An app shortcut on Escape around the viewer, like "mark read".
+        cx.update(|_, cx| {
+            cx.bind_keys([gpui_kit::KeyBinding::new("escape", MarkRead, Some("App"))])
+        });
         assert!(app.read_with(cx, |app, _| app.handle.is_open()));
         cx.simulate_keystrokes("escape");
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -1755,32 +1743,32 @@ mod tests {
         });
     }
 
-    /// Presses `label` twice within the double-click interval, as a
-    /// platform reports them: the second press and release say so.
-    fn double_click(cx: &mut gpui_kit::VisualTestContext, label: &str) {
-        use gpui_kit::{
-            Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, test::TestQueryExt as _,
-        };
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let at = cx
-            .update(|window, _| window.find_by_label(label))
-            .bounds()
-            .center();
+    /// Presses twice within the double-click interval, as a platform reports
+    /// it: the second press and release say so.
+    fn double_click_at(cx: &mut gpui_kit::VisualTestContext, position: Point<gpui_kit::Pixels>) {
+        use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
         for click_count in [1, 2] {
             cx.simulate_event(MouseDownEvent {
-                position: at,
+                position,
                 modifiers: Modifiers::none(),
                 button: MouseButton::Left,
                 click_count,
                 first_mouse: false,
             });
             cx.simulate_event(MouseUpEvent {
-                position: at,
+                position,
                 modifiers: Modifiers::none(),
                 button: MouseButton::Left,
                 click_count,
             });
         }
+    }
+
+    fn double_click(cx: &mut gpui_kit::VisualTestContext, label: &str) {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let at = cx.update(|window, _| window.find_by_label(label).bounds().center());
+        double_click_at(cx, at);
         cx.update(|window, cx| window.draw(cx).clear(cx));
     }
 
@@ -1793,46 +1781,31 @@ mod tests {
     /// without leaving the viewer.
     #[gpui_kit::test]
     fn the_apps_menu_opens_for_the_image_shown_from_pointer_and_keyboard(cx: &mut TestAppContext) {
-        use gpui_kit::{
-            Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, test::TestQueryExt as _,
-        };
+        use gpui_kit::{Modifiers, MouseButton, test::TestQueryExt as _};
         use std::{cell::RefCell, rc::Rc};
-        cx.update(super::super::theme::init);
-        let (app, cx) = cx.add_window_view(|_, cx| App {
-            handle: super::DialogHandle::new(false),
-            state: cx.new(|_| {
-                LightboxState::new(
+        let copied: Rc<RefCell<Vec<String>>> = Rc::default();
+        let copy = copied.clone();
+        let (app, state, cx) = open_app(
+            cx,
+            |_| {},
+            |cx| {
+                let mut state = LightboxState::new(
                     ["a.png", "b.png"]
                         .map(|name| LightboxImage::new(name, name).dimensions(100, 100)),
-                )
-            }),
-            marked: false,
-        });
-        let copied: Rc<RefCell<Vec<String>>> = Rc::default();
-        let state = app.read_with(cx, |app, _| app.state.clone());
-        {
-            let copied = copied.clone();
-            state.update(cx, move |state, cx| {
+                );
                 state.set_context_menu(
                     move |index, image, _, _| {
-                        let (copied, name) = (copied.clone(), image.name.to_string());
+                        let (copied, name) = (copy.clone(), image.name.to_string());
                         vec![
                             super::MenuItem::new(("copy", index), format!("Copy {name}"))
                                 .on_click(move |_, _, _| copied.borrow_mut().push(name.clone())),
                         ]
                     },
                     cx,
-                )
-            });
-        }
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-            let handle = app.read(cx).handle.clone();
-            handle.open(window, cx);
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+                );
+                state
+            },
+        );
         let menu = state.read_with(cx, |state, _| state.context_menu_state().cloned().unwrap());
         let is_open =
             |cx: &mut gpui_kit::VisualTestContext| menu.read_with(cx, |menu, _| menu.is_open());
@@ -1875,19 +1848,8 @@ mod tests {
         // A right-click on a: its menu, and the viewer stays open.
         let viewport = cx.update(|window, _| window.viewport_size());
         let center = point(viewport.width / 2., viewport.height / 2.);
-        cx.simulate_event(MouseDownEvent {
-            position: center,
-            modifiers: Modifiers::none(),
-            button: MouseButton::Right,
-            click_count: 1,
-            first_mouse: false,
-        });
-        cx.simulate_event(MouseUpEvent {
-            position: center,
-            modifiers: Modifiers::none(),
-            button: MouseButton::Right,
-            click_count: 1,
-        });
+        cx.simulate_mouse_down(center, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(center, MouseButton::Right, Modifiers::none());
         assert!(
             is_open(cx) && shown(cx, "Copy a.png"),
             "the right-click opens a's menu"
@@ -1921,25 +1883,16 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_double_click_on_a_control_is_two_clicks_of_it(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let (app, cx) = cx.add_window_view(|_, cx| App {
-            handle: super::DialogHandle::new(false),
-            state: cx.new(|_| {
+        let (app, state, cx) = open_app(
+            cx,
+            |_| {},
+            |_| {
                 LightboxState::new(
                     ["a.png", "b.png", "c.png", "d.png"]
                         .map(|name| LightboxImage::new(name, name).dimensions(100, 100)),
                 )
-            }),
-            marked: false,
-        });
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-            let handle = app.read(cx).handle.clone();
-            handle.open(window, cx);
-        });
-        cx.run_until_parked();
-        let state = app.read_with(cx, |app, _| app.state.clone());
+            },
+        );
         let read = |cx: &mut gpui_kit::VisualTestContext| {
             state.read_with(cx, |state, _| (state.index(), state.zoom()))
         };
@@ -1972,28 +1925,15 @@ mod tests {
         gpui_kit::Entity<LightboxState>,
         &mut gpui_kit::VisualTestContext,
     ) {
-        cx.update(super::super::theme::init);
-        let (app, cx) = cx.add_window_view(|_, cx| App {
-            handle: super::DialogHandle::new(false),
-            state: cx.new(|cx| {
-                let mut state = LightboxState::new((0..count).map(|page| {
-                    LightboxImage::new(format!("page-{page}.png"), "notes.pdf")
-                        .dimensions(816, 1056)
-                }));
+        let (_, state, cx) = open_app(
+            cx,
+            |_| {},
+            |cx| {
+                let mut state = LightboxState::new(letter_pages(count));
                 state.set_layout(super::LightboxLayout::Strip, cx);
                 state
-            }),
-            marked: false,
-        });
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-            let handle = app.read(cx).handle.clone();
-            handle.open(window, cx);
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let state = app.read_with(cx, |app, _| app.state.clone());
+            },
+        );
         (state, cx)
     }
 
@@ -2161,24 +2101,9 @@ mod tests {
         gpui_kit::Entity<LightboxState>,
         &mut gpui_kit::VisualTestContext,
     ) {
-        cx.update(super::super::theme::init);
-        let (app, cx) = cx.add_window_view(|_, cx| App {
-            handle: super::DialogHandle::new(false),
-            state: cx.new(|_| {
-                LightboxState::new([LightboxImage::new("a.png", "a.png").dimensions(400, 300)])
-            }),
-            marked: false,
+        let (_, state, cx) = open_app(cx, setup, |_| {
+            LightboxState::new([LightboxImage::new("a.png", "a.png").dimensions(400, 300)])
         });
-        cx.update(|window, cx| {
-            setup(window);
-            window.activate_window();
-            window.draw(cx).clear(cx);
-            let handle = app.read(cx).handle.clone();
-            handle.open(window, cx);
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let state = app.read_with(cx, |app, _| app.state.clone());
         (state, cx)
     }
 
@@ -2437,7 +2362,6 @@ mod tests {
     /// doesn't.
     #[gpui_kit::test]
     fn a_large_photo_says_its_real_percentage(cx: &mut TestAppContext) {
-        use gpui_kit::{Modifiers, MouseButton};
         let photo = LightboxImage::new("photo.jpg", "photo.jpg").dimensions(4000, 3000);
         let (state, cx) = open_single(cx, vec![photo], 1200., 800.);
         let fit = fit_scale(cx, 1200., 800., (4000., 3000.));
@@ -2473,21 +2397,7 @@ mod tests {
             point(size.width / 2., size.height / 2.)
         });
         let double = |cx: &mut gpui_kit::VisualTestContext| {
-            for click_count in [1, 2] {
-                cx.simulate_event(gpui_kit::MouseDownEvent {
-                    position: middle,
-                    modifiers: Modifiers::none(),
-                    button: MouseButton::Left,
-                    click_count,
-                    first_mouse: false,
-                });
-                cx.simulate_event(gpui_kit::MouseUpEvent {
-                    position: middle,
-                    modifiers: Modifiers::none(),
-                    button: MouseButton::Left,
-                    click_count,
-                });
-            }
+            double_click_at(cx, middle);
             redraw(cx);
         };
         double(cx);
@@ -2547,13 +2457,8 @@ mod tests {
         let zoom =
             |cx: &mut gpui_kit::VisualTestContext| state.read_with(cx, |state, _| state.zoom());
         assert!((zoom(cx) - fit).abs() < 1e-4);
-        let next = super::ZOOM_STEPS
-            .iter()
-            .copied()
-            .find(|step| *step > fit * 1.001)
-            .unwrap();
         cx.simulate_keystrokes("+");
-        assert_eq!(zoom(cx), next);
+        assert_eq!(zoom(cx), 0.25);
     }
 
     /// Fitted, a picture stays fitted as the window resizes; zoomed, it
@@ -2833,23 +2738,17 @@ mod tests {
     /// it as the window resizes.
     #[gpui_kit::test]
     fn the_percentage_switches_between_100_and_the_width(cx: &mut TestAppContext) {
-        use gpui_kit::{Modifiers, test::TestQueryExt as _};
         let (state, cx) = open_strip_in(cx, 2560., letter_pages(3));
         let zoom =
             |cx: &mut gpui_kit::VisualTestContext| state.read_with(cx, |state, _| state.zoom());
-        let click = |cx: &mut gpui_kit::VisualTestContext, label: &str| {
-            let at = cx.update(|window, _| window.find_by_label(label).bounds().center());
-            cx.simulate_click(at, Modifiers::none());
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        };
-        click(cx, "Zoom 125%, show at actual size");
+        click_label(cx, "Zoom 125%, show at actual size");
         assert_eq!(zoom(cx), 1.);
-        click(cx, "Zoom 100%, fit to width");
+        click_label(cx, "Zoom 100%, fit to width");
         let wide = width_zoom(2560., 816.);
         assert!((zoom(cx) - wide).abs() < 1e-4, "{} {wide}", zoom(cx));
         resize(cx, 1600., 800.);
         assert!((zoom(cx) - width_zoom(1600., 816.)).abs() < 1e-4);
-        click(cx, "Zoom 190%, show at actual size");
+        click_label(cx, "Zoom 190%, show at actual size");
         assert_eq!(zoom(cx), 1.);
     }
 
@@ -2927,22 +2826,11 @@ mod tests {
     #[gpui_kit::test]
     fn clicking_beside_a_zoomed_image_closes_it(cx: &mut TestAppContext) {
         use gpui_kit::{Modifiers, MouseButton};
-        cx.update(super::super::theme::init);
-        let (app, cx) = cx.add_window_view(|_, cx| App {
-            handle: super::DialogHandle::new(false),
-            state: cx.new(|_| {
-                LightboxState::new([LightboxImage::new("a.png", "a.png").dimensions(100, 100)])
-            }),
-            marked: false,
-        });
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-            let handle = app.read(cx).handle.clone();
-            handle.open(window, cx);
-        });
-        cx.run_until_parked();
-        let state = app.read_with(cx, |app, _| app.state.clone());
+        let (app, state, cx) = open_app(
+            cx,
+            |_| {},
+            |_| LightboxState::new([LightboxImage::new("a.png", "a.png").dimensions(100, 100)]),
+        );
         state.update(cx, |state, cx| state.set_zoom(2., cx));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let viewport = cx.update(|window, _| window.viewport_size());

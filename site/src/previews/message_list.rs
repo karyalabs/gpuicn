@@ -1,10 +1,7 @@
-//! The message list catalog preview.
-
 use crate::*;
 
 impl Showcase {
     pub(crate) fn message_list_preview(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let total = window.use_keyed_state("message-list.total", cx, |_, _| 400usize);
         let unseen = window.use_keyed_state("message-list.unseen", cx, |_, _| 0usize);
         let selected = window.use_keyed_state("message-list.selected", cx, |_, _| None::<usize>);
         let focus = window
@@ -23,10 +20,8 @@ impl Showcase {
         let theme = UiTheme::read(cx).clone();
         let add = {
             let state = state.clone();
-            let total = total.clone();
             let unseen = unseen.clone();
             move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                total.update(cx, |total, _| *total += 1);
                 if state.read(cx).is_scrolled_up() {
                     unseen.update(cx, |unseen, _| *unseen += 1);
                 }
@@ -37,18 +32,15 @@ impl Showcase {
         };
         let older = {
             let state = state.clone();
-            let total = total.clone();
             move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                total.update(cx, |total, _| *total += 50);
                 state.update(cx, |state, cx| {
                     state.prepend(50, cx);
                 });
             }
         };
-        let count = *total.read(cx);
+        let count = state.read(cx).item_count();
         let current = *selected.read(cx);
         let select = selected.clone();
-        let owner = cx.entity().downgrade();
         selection_root("message-list.selection")
             .flex()
             .flex_col()
@@ -99,16 +91,14 @@ impl Showcase {
                     .track_focus(&focus)
                     .selected(current)
                     .selectable(|index, _| !index.is_multiple_of(60))
-                    .on_select(move |index, _, cx| {
+                    .on_select(cx.listener(move |this, index: &Option<usize>, _, cx| {
                         select.update(cx, |selected, _| *selected = *index);
-                        let _ = owner.update(cx, |this, cx| {
-                            this.demo_action = match *index {
-                                Some(index) => format!("Selected message {index}"),
-                                None => "Cleared the selection".into(),
-                            };
-                            cx.notify();
-                        });
-                    }),
+                        this.demo_action = match *index {
+                            Some(index) => format!("Selected message {index}"),
+                            None => "Cleared the selection".into(),
+                        };
+                        cx.notify();
+                    })),
                 ),
             )
     }
@@ -155,8 +145,4 @@ fn transcript_row(index: usize, selected: Option<usize>, cx: &App) -> gpui_kit::
             cx,
         ))
         .into_any_element()
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.message_list_preview(window, cx).into_any_element()
 }

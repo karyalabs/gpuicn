@@ -1,5 +1,3 @@
-//! The calendar catalog preview.
-
 use crate::*;
 use gpuicn::calendar::{Calendar, CalendarDate, CalendarState};
 
@@ -20,12 +18,4 @@ impl Showcase {
             .bg(theme.colors.card)
             .child(Calendar::new(&state))
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.calendar_preview(window, cx).into_any_element()
 }

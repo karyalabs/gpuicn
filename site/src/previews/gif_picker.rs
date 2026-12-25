@@ -1,5 +1,3 @@
-//! The GIF picker catalog preview.
-
 use crate::*;
 
 /// A few sample pictures; an application asks a GIF service instead.
@@ -62,8 +60,4 @@ impl Showcase {
             .clone();
         GifPicker::new(&state)
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.gif_picker_preview(window, cx).into_any_element()
 }

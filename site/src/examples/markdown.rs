@@ -1,5 +1,3 @@
-//! Markdown examples.
-
 use crate::*;
 use gpuicn::markdown::markdown;
 

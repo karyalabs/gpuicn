@@ -131,7 +131,3 @@ impl Showcase {
             )
     }
 }
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.tree_preview(window, cx).into_any_element()
-}

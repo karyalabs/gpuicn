@@ -1,5 +1,3 @@
-//! Fieldset examples.
-
 use crate::*;
 
 /// Label legend

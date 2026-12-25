@@ -1,5 +1,3 @@
-//! OTP Field examples.
-
 use crate::*;
 
 /// Four digits

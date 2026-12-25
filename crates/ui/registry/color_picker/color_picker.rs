@@ -250,11 +250,6 @@ impl RenderOnce for ColorPicker {
         let theme = UiTheme::read(cx).clone();
         let state = self.state.read(cx);
         let value = state.value(cx);
-        let (hue, chroma, lightness) = (
-            state.hue.clone(),
-            state.chroma.clone(),
-            state.lightness.clone(),
-        );
         let row = |label: SharedString, slider: Slider| {
             div()
                 .flex()
@@ -263,9 +258,9 @@ impl RenderOnce for ColorPicker {
                 .child(
                     text::sm(div(), &theme)
                         .text_color(theme.colors.muted_foreground)
-                        .child(label),
+                        .child(label.clone()),
                 )
-                .child(slider)
+                .child(slider.disabled(self.disabled).aria_label(label))
         };
         let swatches = (!self.swatches.is_empty()).then(|| {
             div()
@@ -300,12 +295,9 @@ impl RenderOnce for ColorPicker {
                                     let theme = theme.clone();
                                     move |s| focus::ring(s, &theme)
                                 })
-                                .when(!self.disabled, |toggle| {
-                                    toggle.on_change(move |_, _, window, cx| {
-                                        target.update(cx, |state, cx| {
-                                            state.set_value(color, window, cx)
-                                        });
-                                    })
+                                .on_change(move |_, _, window, cx| {
+                                    target
+                                        .update(cx, |state, cx| state.set_value(color, window, cx));
                                 })
                         }),
                 )
@@ -318,33 +310,24 @@ impl RenderOnce for ColorPicker {
             .when_some(swatches, |root, swatches| root.child(swatches))
             .child(row(
                 locale::text(cx, UiText::ColorHue),
-                Slider::new(&hue)
-                    .disabled(self.disabled)
-                    .aria_label(locale::text(cx, UiText::ColorHue))
-                    .gradient(stops(13, |t| {
-                        Oklch::new(HUE_TRACK.0, HUE_TRACK.1, t * 360.)
-                    })),
+                Slider::new(&state.hue).gradient(stops(13, |t| {
+                    Oklch::new(HUE_TRACK.0, HUE_TRACK.1, t * 360.)
+                })),
             ))
             .child(row(
                 locale::text(cx, UiText::ColorChroma),
-                Slider::new(&chroma)
-                    .disabled(self.disabled)
-                    .aria_label(locale::text(cx, UiText::ColorChroma))
-                    .gradient(stops(6, |t| Oklch {
-                        chroma: t * MAX_CHROMA,
-                        lightness: value.lightness.clamp(0.45, 0.8),
-                        ..value
-                    })),
+                Slider::new(&state.chroma).gradient(stops(6, |t| Oklch {
+                    chroma: t * MAX_CHROMA,
+                    lightness: value.lightness.clamp(0.45, 0.8),
+                    ..value
+                })),
             ))
             .child(row(
                 locale::text(cx, UiText::ColorLightness),
-                Slider::new(&lightness)
-                    .disabled(self.disabled)
-                    .aria_label(locale::text(cx, UiText::ColorLightness))
-                    .gradient(stops(6, |t| Oklch {
-                        lightness: t,
-                        ..value
-                    })),
+                Slider::new(&state.lightness).gradient(stops(6, |t| Oklch {
+                    lightness: t,
+                    ..value
+                })),
             ));
         apply_style(root, &self.style)
     }

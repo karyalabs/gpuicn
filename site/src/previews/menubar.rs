@@ -1,5 +1,3 @@
-//! The menubar catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -29,8 +27,4 @@ impl Showcase {
             .menu(&file, "File")
             .menu(&edit, "Edit")
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.menubar_preview(window, cx).into_any_element()
 }

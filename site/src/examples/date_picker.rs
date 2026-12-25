@@ -1,5 +1,3 @@
-//! Date Picker examples.
-
 use crate::*;
 use gpuicn::calendar::{CalendarDate, CalendarState};
 use gpuicn::date_picker::DatePicker;

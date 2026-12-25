@@ -1,5 +1,3 @@
-//! The textarea catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -16,8 +14,4 @@ impl Showcase {
                 .description("A short introduction for your profile."),
         )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.textarea_preview(window, cx).into_any_element()
 }

@@ -1,10 +1,7 @@
-//! The toggle catalog preview.
-
 use crate::*;
 
 impl Showcase {
     pub(crate) fn toggle_preview(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let view = cx.entity().downgrade();
         let icon_color = UiTheme::read(cx).colors.foreground;
         div()
             .flex()
@@ -15,13 +12,10 @@ impl Showcase {
                     .pressed(self.pressed)
                     .variant(ToggleVariant::Outline)
                     .aria_label("Bold")
-                    .on_change(move |pressed, _, cx| {
-                        view.update(cx, |this, cx| {
-                            this.pressed = *pressed;
-                            cx.notify();
-                        })
-                        .ok();
-                    })
+                    .on_change(cx.listener(|this, pressed: &bool, _, cx| {
+                        this.pressed = *pressed;
+                        cx.notify();
+                    }))
                     .child(
                         lucide(LucideIcon::Bold)
                             .size(px(16.0))
@@ -49,8 +43,4 @@ impl Showcase {
                     ),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.toggle_preview(window, cx).into_any_element()
 }

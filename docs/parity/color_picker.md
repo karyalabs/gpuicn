@@ -13,5 +13,3 @@ list, what the color is used for, and any contrast checks against its theme.
 
 OKLCH keeps the sliders perceptual: changing the hue keeps the color equally
 light and colorful. Colors outside sRGB are clipped when drawn.
-
-The Rust source and Usage example define the supported API.

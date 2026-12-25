@@ -1,5 +1,3 @@
-//! The app catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -63,8 +61,4 @@ impl Showcase {
                     .child(Button::new("app-button").child("Count: 0")),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.app_preview(window, cx).into_any_element()
 }

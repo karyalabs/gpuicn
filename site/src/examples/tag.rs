@@ -1,5 +1,3 @@
-//! Tag examples.
-
 use crate::*;
 
 /// Status dots

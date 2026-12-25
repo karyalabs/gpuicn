@@ -1,5 +1,3 @@
-//! Slider examples.
-
 use crate::*;
 use gpuicn::slider::SliderState;
 

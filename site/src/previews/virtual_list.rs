@@ -1,5 +1,3 @@
-//! The virtual list catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -154,8 +152,4 @@ impl Showcase {
                 .when(!self.virtual_note.is_empty(), |el| el.child(div().text_size(px(12.) * t.text_scale)
                     .line_height(px(16.) * t.text_scale).text_color(t.colors.muted_foreground).child(self.virtual_note.clone()))))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.virtual_list_preview(window, cx).into_any_element()
 }

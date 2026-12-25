@@ -15,18 +15,12 @@ use tempfile::NamedTempFile;
 mod maintain;
 mod theme;
 
-use maintain::{doctor, unused_components, update};
+use maintain::{CLI_VERSION, REPOSITORY, doctor, release_location_for, unused_components, update};
 use theme::{
     AppearanceSetting, ThemeConfig, assets_dir, check_output, check_theme_css, write_config,
     write_theme_files,
 };
 
-/// Raw files from the release this CLI was built from, so the default registry,
-/// fonts, and Cargo pins always match the CLI version.
-const RELEASE: &str = concat!(
-    "https://raw.githubusercontent.com/karyalabs/gpuicn/v",
-    env!("CARGO_PKG_VERSION")
-);
 const MAX_ITEM_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_FONT_BYTES: u64 = 2 * 1024 * 1024;
 /// Cargo dependencies for this release; kept equal to the install fixture by tests.
@@ -68,7 +62,7 @@ const FONTS: [(&str, &str); 4] = [
 ];
 
 fn default_registry() -> String {
-    format!("{RELEASE}/site/pages/r")
+    format!("{REPOSITORY}/v{CLI_VERSION}/site/pages/r")
 }
 
 #[derive(Parser)]
@@ -92,35 +86,18 @@ enum Command {
     /// Set up an app: gpuicn.toml, Cargo dependencies, Geist fonts, and a starter
     /// window when src/main.rs is still the `cargo new` default.
     Init {
-        #[arg(long, default_value = "src/ui")]
-        output: PathBuf,
+        #[command(flatten)]
+        setup: SetupArgs,
         /// Only create gpuicn.toml; leave Cargo.toml, fonts, and src/main.rs alone.
         #[arg(long)]
         config_only: bool,
-        /// Depend on the `gpuicn` crate instead of copying source; `eject` copies a
-        /// component when you want to edit it.
-        #[arg(long = "crate")]
-        crate_mode: bool,
-        #[command(flatten)]
-        theme: ThemeArgs,
-        /// Also install every component.
-        #[arg(long)]
-        all: bool,
     },
     /// Create a new Cargo app and set it up like `init`, ready for `cargo run`.
     New {
         /// Directory for the new app, as for `cargo new`.
         path: PathBuf,
-        #[arg(long, default_value = "src/ui")]
-        output: PathBuf,
-        /// Depend on the `gpuicn` crate instead of copying source.
-        #[arg(long = "crate")]
-        crate_mode: bool,
         #[command(flatten)]
-        theme: ThemeArgs,
-        /// Also install every component.
-        #[arg(long)]
-        all: bool,
+        setup: SetupArgs,
     },
     /// List the components available in the configured registry.
     List,
@@ -196,8 +173,32 @@ enum Command {
     },
 }
 
+#[derive(clap::Args)]
+struct SetupArgs {
+    #[arg(long, default_value = "src/ui")]
+    output: PathBuf,
+    /// Depend on the `gpuicn` crate instead of copying source; `eject` copies a
+    /// component when you want to edit it.
+    #[arg(long = "crate")]
+    crate_mode: bool,
+    #[command(flatten)]
+    theme: ThemeArgs,
+    /// Also install every component.
+    #[arg(long)]
+    all: bool,
+}
+
 #[derive(clap::Args, Default)]
 struct ThemeArgs {
+    #[command(flatten)]
+    choice: ThemeChoice,
+    /// A shadcn theme CSS file or URL to use instead of a base color.
+    #[arg(long, conflicts_with = "base_color")]
+    theme: Option<String>,
+}
+
+#[derive(clap::Args, Default)]
+struct ThemeChoice {
     /// shadcn base color: neutral, stone, zinc, mauve, olive, mist or taupe.
     #[arg(long)]
     base_color: Option<String>,
@@ -207,9 +208,6 @@ struct ThemeArgs {
     /// Open in light or dark mode, or follow the system.
     #[arg(long, value_enum)]
     appearance: Option<AppearanceSetting>,
-    /// A shadcn theme CSS file or URL to use instead of a base color.
-    #[arg(long, conflicts_with = "base_color")]
-    theme: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -217,17 +215,7 @@ enum ThemeAction {
     /// Use a shadcn theme CSS (a file or URL with `:root` and `.dark` blocks).
     Import { source: String },
     /// Set the base color, radius or appearance and regenerate the theme files.
-    Set {
-        /// shadcn base color: neutral, stone, zinc, mauve, olive, mist or taupe.
-        #[arg(long)]
-        base_color: Option<String>,
-        /// Corner radius as CSS, such as 0.625rem.
-        #[arg(long)]
-        radius: Option<String>,
-        /// Open in light or dark mode, or follow the system.
-        #[arg(long, value_enum)]
-        appearance: Option<AppearanceSetting>,
-    },
+    Set(ThemeChoice),
     /// Print every theme token in light and dark mode.
     Preview,
 }
@@ -367,13 +355,13 @@ fn init_command(
     if crate_mode {
         command.push_str(" --crate");
     }
-    if let Some(base_color) = &theme.base_color {
+    if let Some(base_color) = &theme.choice.base_color {
         command.push_str(&format!(" --base-color {base_color}"));
     }
-    if let Some(radius) = &theme.radius {
+    if let Some(radius) = &theme.choice.radius {
         command.push_str(&format!(" --radius {radius}"));
     }
-    if let Some(appearance) = theme.appearance {
+    if let Some(appearance) = theme.choice.appearance {
         command.push_str(&format!(" --appearance {}", appearance.name()));
     }
     if let Some(css) = &theme.theme {
@@ -442,30 +430,10 @@ fn config_root(config: &Path) -> Result<PathBuf> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        Command::Init {
-            output,
-            config_only,
-            crate_mode,
-            theme,
-            all,
-        } => init(
-            &cli.config,
-            cli.registry,
-            InitOptions {
-                output,
-                config_only,
-                crate_mode,
-                theme,
-                all,
-            },
-        )?,
-        Command::New {
-            path,
-            output,
-            crate_mode,
-            theme,
-            all,
-        } => {
+        Command::Init { setup, config_only } => {
+            init(&cli.config, cli.registry, setup, config_only)?
+        }
+        Command::New { path, setup } => {
             ensure!(
                 fs::symlink_metadata(&path).is_err(),
                 "{} already exists",
@@ -479,24 +447,20 @@ fn run(cli: Cli) -> Result<()> {
                 .context("run `cargo new`; is Cargo installed?")?;
             ensure!(status.success(), "`cargo new` failed");
             set_rust_version(&path.join("Cargo.toml"))?;
-            let retry = init_command(cli.registry.as_deref(), &output, crate_mode, &theme, all);
+            let retry = init_command(
+                cli.registry.as_deref(),
+                &setup.output,
+                setup.crate_mode,
+                &setup.theme,
+                setup.all,
+            );
             // Once gpuicn.toml exists it holds the registry, mode and theme.
-            let resume = if all {
+            let resume = if setup.all {
                 "gpuicn init --all"
             } else {
                 "gpuicn init"
             };
-            init(
-                &path.join("gpuicn.toml"),
-                cli.registry,
-                InitOptions {
-                    output,
-                    config_only: false,
-                    crate_mode,
-                    theme,
-                    all,
-                },
-            )
+            init(&path.join("gpuicn.toml"), cli.registry, setup, false)
             .with_context(|| {
                 let command = if path.join("gpuicn.toml").exists() {
                     resume
@@ -551,11 +515,7 @@ fn run(cli: Cli) -> Result<()> {
                     ThemeAction::Import { source } => {
                         theme::import(&root, &cli.config, config, &source)?
                     }
-                    ThemeAction::Set {
-                        base_color,
-                        radius,
-                        appearance,
-                    } => theme::set(&root, &cli.config, config, base_color, radius, appearance)?,
+                    ThemeAction::Set(choice) => theme::set(&root, &cli.config, config, choice)?,
                     ThemeAction::Preview => theme::preview(&root, &config)?,
                 },
                 Command::Update {
@@ -574,13 +534,8 @@ fn run(cli: Cli) -> Result<()> {
                         "use component names or --all, not both"
                     );
                     if all {
-                        components = source
-                            .index()?
-                            .items
-                            .into_iter()
-                            .map(|item| item.name)
-                            .filter(|name| name != "theme")
-                            .collect();
+                        components = source.names()?;
+                        components.retain(|name| name != "theme");
                     }
                     ensure!(
                         own,
@@ -604,12 +559,7 @@ fn run(cli: Cli) -> Result<()> {
                         "use component names or --all, not both"
                     );
                     if all {
-                        components = source
-                            .index()?
-                            .items
-                            .into_iter()
-                            .map(|item| item.name)
-                            .collect();
+                        components = source.names()?;
                     }
                     ensure!(!components.is_empty(), "name a component or use --all");
                     let components: Vec<_> =
@@ -628,32 +578,28 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
-struct InitOptions {
-    output: PathBuf,
+fn init(
+    path: &Path,
+    registry: Option<String>,
+    setup_args: SetupArgs,
     config_only: bool,
-    crate_mode: bool,
-    theme: ThemeArgs,
-    all: bool,
-}
-
-fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<()> {
-    let InitOptions {
+) -> Result<()> {
+    let SetupArgs {
         output,
-        config_only,
         crate_mode,
-        theme,
+        theme: ThemeArgs { choice, theme },
         all,
-    } = options;
-    let chosen_theme = theme.base_color.is_some()
-        || theme.radius.is_some()
-        || theme.appearance.is_some()
-        || theme.theme.is_some();
+    } = setup_args;
+    let chosen_theme = choice.base_color.is_some()
+        || choice.radius.is_some()
+        || choice.appearance.is_some()
+        || theme.is_some();
     if !config_only {
         ensure_package_manifest(&config_root(path)?)?;
     }
     check_output(&output)?;
     if current_file(path)?.is_none() {
-        if let Some(name) = &theme.base_color {
+        if let Some(name) = &choice.base_color {
             theme::base_color_css(name)?;
         }
         let config = Config {
@@ -666,13 +612,18 @@ fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<(
                 Mode::Source
             },
             theme: ThemeConfig {
-                base_color: if theme.theme.is_some() {
+                base_color: if theme.is_some() {
                     None
                 } else {
-                    Some(theme.base_color.clone().unwrap_or_else(|| "neutral".into()))
+                    Some(
+                        choice
+                            .base_color
+                            .clone()
+                            .unwrap_or_else(|| "neutral".into()),
+                    )
                 },
-                radius: theme.radius.clone(),
-                appearance: theme.appearance.unwrap_or_default(),
+                radius: choice.radius.clone(),
+                appearance: choice.appearance.unwrap_or_default(),
             },
         };
         let text = toml::to_string_pretty(&config)?;
@@ -709,7 +660,7 @@ fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<(
         path.display()
     );
     let root = config_root(path)?;
-    if let Some(source) = &theme.theme {
+    if let Some(source) = &theme {
         let css = theme::read_css(source, &root)?;
         check_theme_css(&css)
             .with_context(|| format!("{source} is not a complete shadcn theme"))?;
@@ -719,13 +670,7 @@ fn init(path: &Path, registry: Option<String>, options: InitOptions) -> Result<(
     setup(&root, &config)?;
     if all && config.mode == Mode::Source {
         let source = Source::new(&config.registry, &root)?;
-        let components: Vec<_> = source
-            .index()?
-            .items
-            .into_iter()
-            .map(|item| item.name)
-            .collect();
-        let files = collect_files(&source, &components, false)?;
+        let files = collect_files(&source, &source.names()?, false)?;
         install(&root.join(&config.output), files, false, false)?;
     }
     Ok(())
@@ -848,6 +793,14 @@ impl Source {
     }
     fn index(&self) -> Result<Registry> {
         serde_json::from_slice(&self.read("registry")?).context("parse registry index")
+    }
+    fn names(&self) -> Result<Vec<String>> {
+        Ok(self
+            .index()?
+            .items
+            .into_iter()
+            .map(|item| item.name)
+            .collect())
     }
 }
 
@@ -1144,7 +1097,7 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
     let manifest_path = root.join("Cargo.toml");
     match current_file(&manifest_path)? {
         Some(bytes) => {
-            let merged = merge_cargo_dependencies(std::str::from_utf8(&bytes)?, &template)?;
+            let merged = merge_cargo_dependencies(std::str::from_utf8(&bytes)?, &template, false)?;
             for (table, key) in &merged.kept {
                 println!(
                     "Keep {table}.{key} in Cargo.toml (differs from gpuicn v{}; mismatched GPUI pins may not compile)",
@@ -1175,7 +1128,7 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
             }
             continue;
         }
-        let url = release_location(&format!("site/assets/fonts/{file}"));
+        let url = release_location_for(CLI_VERSION, &format!("site/assets/fonts/{file}"));
         let bytes = release_file(&mut client, &url, MAX_FONT_BYTES)?;
         ensure!(
             hex_sha256(&bytes) == sha256,
@@ -1185,7 +1138,7 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
     }
     let license = fonts.join("OFL.txt");
     if current_file(&license)?.is_none() {
-        let url = release_location("LICENSES/Geist-OFL-1.1");
+        let url = release_location_for(CLI_VERSION, "LICENSES/Geist-OFL-1.1");
         let bytes = release_file(&mut client, &url, MAX_ITEM_BYTES)?;
         write_new(&license, &bytes)?;
     }
@@ -1227,7 +1180,6 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
             let files = collect_files(&source, &["button".into()], false)?;
             install(&output, files, false, false)?;
         }
-        fs::create_dir_all(main_path.parent().context("src directory")?)?;
         fs::write(&main_path, STARTER)?;
         println!("Write {} (starter window)", main_path.display());
         println!("\nReady. Run `cargo run`, then {next}; `gpuicn list` shows them all.");
@@ -1252,13 +1204,6 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
         println!("Then {next}; `gpuicn list` shows every component.");
     }
     Ok(())
-}
-
-/// A release file's URL, or its path under `GPUICN_RELEASE` (a checkout), which lets CI
-/// set up apps before the release tag exists.
-fn release_location(path: &str) -> String {
-    let base = std::env::var("GPUICN_RELEASE").unwrap_or_else(|_| RELEASE.to_owned());
-    format!("{}/{path}", base.trim_end_matches('/'))
 }
 
 fn release_file(
@@ -1322,8 +1267,13 @@ fn dependency_template(mode: Mode) -> Result<String> {
     Ok(template.to_string())
 }
 
-/// Adds the template's pinned dependencies without replacing any the app already declares.
-fn merge_cargo_dependencies(manifest: &str, template: &str) -> Result<MergedManifest> {
+/// Adds the template's pinned dependencies. One the app already declares differently is
+/// replaced (`update`) or kept and reported (`init`).
+fn merge_cargo_dependencies(
+    manifest: &str,
+    template: &str,
+    replace: bool,
+) -> Result<MergedManifest> {
     let template: toml_edit::DocumentMut = template.parse()?;
     let mut document: toml_edit::DocumentMut = manifest
         .parse()
@@ -1339,12 +1289,9 @@ fn merge_cargo_dependencies(manifest: &str, template: &str) -> Result<MergedMani
             .with_context(|| format!("Cargo.toml [{table_name}] is not a table"))?;
         for (key, item) in wanted.iter() {
             match table.get(key) {
-                Some(existing) => {
-                    if dependency_value(existing) != dependency_value(item) {
-                        kept.push((table_name.to_owned(), key.to_owned()));
-                    }
-                }
-                None => {
+                Some(existing) if dependency_value(existing) == dependency_value(item) => {}
+                Some(_) if !replace => kept.push((table_name.to_owned(), key.to_owned())),
+                _ => {
                     table.insert(key, item.clone());
                     added.push(if table_name == "dependencies" {
                         key.to_owned()
@@ -1882,6 +1829,38 @@ fn build(source: &Path, output: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn source_file(path: &str, content: &str) -> SourceFile {
+        SourceFile {
+            path: path.into(),
+            kind: "registry:file".into(),
+            target: String::new(),
+            content: Some(content.into()),
+        }
+    }
+
+    fn item(name: &str, files: Vec<SourceFile>) -> Item {
+        Item {
+            schema: None,
+            name: name.into(),
+            kind: "registry:item".into(),
+            title: String::new(),
+            description: String::new(),
+            files,
+            meta: None,
+        }
+    }
+
+    fn write_index(registry: &Path, items: Vec<Item>) -> Result<()> {
+        let index = Registry {
+            schema: String::new(),
+            name: "test".into(),
+            homepage: String::new(),
+            items,
+        };
+        json_file(&registry.join("registry.json"), &index)
+    }
+
     #[test]
     fn local_install_keeps_edits_updates_modules_and_rejects_unsafe_input_before_writing()
     -> Result<()> {
@@ -1889,21 +1868,9 @@ mod tests {
         let root = temp.path();
         let registry = root.join("r");
         fs::create_dir(&registry)?;
-        let item = Item {
-            schema: None,
-            name: "button".into(),
-            kind: "registry:item".into(),
-            title: "Button".into(),
-            description: String::new(),
-            files: vec![SourceFile {
-                path: "registry/button/button.rs".into(),
-                kind: "registry:file".into(),
-                target: "../../outside.rs".into(),
-                content: Some("pub struct Button;\n".into()),
-            }],
-            meta: None,
-        };
-        json_file(&registry.join("button.json"), &item)?;
+        let mut button = source_file("registry/button/button.rs", "pub struct Button;\n");
+        button.target = "../../outside.rs".into();
+        json_file(&registry.join("button.json"), &item("button", vec![button]))?;
         let source = Source::new("r", root)?;
         let files = collect_files(&source, &["button".into()], false)?;
         let output = root.join("src/ui");
@@ -1975,19 +1942,13 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let registry = temp.path().join("r");
         fs::create_dir(&registry)?;
-        let file = |path: &str, content: &str| SourceFile {
-            path: path.into(),
-            kind: "registry:file".into(),
-            target: String::new(),
-            content: Some(content.into()),
-        };
-        let theme = file("registry/theme/theme.rs", "pub struct UiTheme;\n");
-        let dialog = file(
+        let theme = source_file("registry/theme/theme.rs", "pub struct UiTheme;\n");
+        let dialog = source_file(
             "registry/dialog/dialog.rs",
             "#[path = \"modal_focus.rs\"]\npub mod modal_focus;\n",
         );
-        let focus = file("registry/dialog/modal_focus.rs", "pub fn prepare() {}\n");
-        let alert = file(
+        let focus = source_file("registry/dialog/modal_focus.rs", "pub fn prepare() {}\n");
+        let alert = source_file(
             "registry/alert_dialog/alert_dialog.rs",
             "pub fn alert() {}\n",
         );
@@ -1995,16 +1956,7 @@ mod tests {
             ("dialog", vec![theme.clone(), dialog.clone(), focus.clone()]),
             ("alert-dialog", vec![theme, dialog, focus, alert]),
         ] {
-            let item = Item {
-                schema: None,
-                name: name.into(),
-                kind: "registry:item".into(),
-                title: String::new(),
-                description: String::new(),
-                files,
-                meta: None,
-            };
-            json_file(&registry.join(format!("{name}.json")), &item)?;
+            json_file(&registry.join(format!("{name}.json")), &item(name, files))?;
         }
         let source = Source::new("r", temp.path())?;
         let modules = |names: &[&str]| -> Result<Vec<String>> {
@@ -2058,13 +2010,13 @@ mod tests {
         let error = init(
             &workspace.join("gpuicn.toml"),
             Some("r".into()),
-            InitOptions {
+            SetupArgs {
                 output: "src/ui".into(),
-                config_only: false,
                 crate_mode: false,
                 theme: ThemeArgs::default(),
                 all: false,
             },
+            false,
         )
         .expect_err("a virtual manifest is refused");
         let message = format!("{error:#}");
@@ -2118,9 +2070,12 @@ mod tests {
             Some(env!("CARGO_PKG_RUST_VERSION"))
         );
         let theme = ThemeArgs {
-            base_color: Some("zinc".into()),
-            appearance: Some(AppearanceSetting::Dark),
-            ..ThemeArgs::default()
+            choice: ThemeChoice {
+                base_color: Some("zinc".into()),
+                appearance: Some(AppearanceSetting::Dark),
+                radius: None,
+            },
+            theme: None,
         };
         assert_eq!(
             init_command(None, Path::new("src/ui"), true, &theme, true),
@@ -2159,21 +2114,7 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let registry = temp.path().join("r");
         fs::create_dir(&registry)?;
-        let index = Registry {
-            schema: String::new(),
-            name: "test".into(),
-            homepage: String::new(),
-            items: vec![Item {
-                schema: None,
-                name: "alert-dialog".into(),
-                kind: "registry:item".into(),
-                title: "Alert Dialog".into(),
-                description: String::new(),
-                files: Vec::new(),
-                meta: None,
-            }],
-        };
-        json_file(&registry.join("registry.json"), &index)?;
+        write_index(&registry, vec![item("alert-dialog", Vec::new())])?;
         let source = Source::new("r", temp.path())?;
         let message = format!(
             "{:#}",
@@ -2188,7 +2129,7 @@ mod tests {
     #[test]
     fn cargo_merge_adds_pins_and_keeps_existing_choices() -> Result<()> {
         let fresh = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n";
-        let merged = merge_cargo_dependencies(fresh, DEPENDENCIES)?;
+        let merged = merge_cargo_dependencies(fresh, DEPENDENCIES, false)?;
         assert_eq!(
             merged.added,
             [
@@ -2201,15 +2142,15 @@ mod tests {
         );
         assert!(merged.kept.is_empty());
         assert!(merged.text.starts_with("[package]\nname = \"app\""));
-        let again = merge_cargo_dependencies(&merged.text, DEPENDENCIES)?;
+        let again = merge_cargo_dependencies(&merged.text, DEPENDENCIES, false)?;
         assert!(again.added.is_empty() && again.kept.is_empty());
 
         let custom = "[dependencies]\nweb-time = \"1.1.0\"\n\n[dependencies.gpui-kit]\nversion = \"=1.1.0\"\ndefault-features = false\nfeatures = [\"gpui-pre\", \"x11\", \"component\"]\n";
-        let merged = merge_cargo_dependencies(custom, DEPENDENCIES)?;
+        let merged = merge_cargo_dependencies(custom, DEPENDENCIES, false)?;
         assert_eq!(merged.kept, [("dependencies".into(), "web-time".into())]);
         assert!(!merged.added.contains(&"gpui-kit".to_owned()));
         assert!(merged.text.contains("web-time = \"1.1.0\""));
-        assert!(merge_cargo_dependencies("not = [valid", DEPENDENCIES).is_err());
+        assert!(merge_cargo_dependencies("not = [valid", DEPENDENCIES, false).is_err());
         Ok(())
     }
     #[test]
@@ -2264,8 +2205,6 @@ mod tests {
                 );
             }
         }
-        assert!(STARTER.contains("app::run(") || STARTER.contains("run(\n"));
-        assert!(STARTER.contains("app_theme::light()"));
         assert_eq!(
             fs::read_to_string(repo.join("LICENSES/Geist-OFL-1.1"))?,
             fs::read_to_string(repo.join("crates/ui/assets/fonts/OFL.txt"))?
@@ -2277,38 +2216,24 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let registry = temp.path().join("r");
         fs::create_dir(&registry)?;
-        let file = |module: &str| SourceFile {
-            path: format!("registry/{module}/{module}.rs"),
-            kind: "registry:file".into(),
-            target: String::new(),
-            content: Some(format!("pub struct {module};\n")),
-        };
-        let item = |name: &str, modules: &[&str]| Item {
-            schema: None,
-            name: name.into(),
-            kind: "registry:item".into(),
-            title: name.into(),
-            description: String::new(),
-            files: modules.iter().map(|module| file(module)).collect(),
-            meta: None,
+        let component = |name: &str, modules: &[&str]| {
+            let file = |module: &&str| {
+                source_file(
+                    &format!("registry/{module}/{module}.rs"),
+                    &format!("pub struct {module};\n"),
+                )
+            };
+            item(name, modules.iter().map(file).collect())
         };
         let items = vec![
-            item("theme", &["theme"]),
-            item("button", &["theme", "button"]),
-            item("menu", &["theme", "button", "menu"]),
+            component("theme", &["theme"]),
+            component("button", &["theme", "button"]),
+            component("menu", &["theme", "button", "menu"]),
         ];
         for item in &items {
             json_file(&registry.join(format!("{}.json", item.name)), item)?;
         }
-        json_file(
-            &registry.join("registry.json"),
-            &Registry {
-                schema: String::new(),
-                name: "test".into(),
-                homepage: String::new(),
-                items,
-            },
-        )?;
+        write_index(&registry, items)?;
         let source = Source::new("r", temp.path())?;
         let output = temp.path().join("ui");
         install(

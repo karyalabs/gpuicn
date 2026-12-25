@@ -1,5 +1,3 @@
-//! Form examples.
-
 use crate::*;
 
 /// Sign in

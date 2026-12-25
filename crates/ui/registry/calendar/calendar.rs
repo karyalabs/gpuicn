@@ -231,13 +231,7 @@ impl CalendarDate {
 
     /// The date read aloud, such as "Saturday, March 14, 2026".
     pub fn long_label(self) -> String {
-        format!(
-            "{}, {} {}, {}",
-            self.weekday().name(),
-            month_name(self.month),
-            self.day,
-            self.year
-        )
+        self.long_text().english().to_string()
     }
 
     /// The date read aloud, as a translatable [`UiText::LongDate`].
@@ -261,12 +255,7 @@ impl CalendarDate {
 
     /// A compact label, such as "Mar 14, 2026".
     pub fn short_label(self) -> String {
-        format!(
-            "{} {}, {}",
-            &month_name(self.month)[..3],
-            self.day,
-            self.year
-        )
+        self.short_text().english().to_string()
     }
 }
 

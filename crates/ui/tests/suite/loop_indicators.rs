@@ -8,13 +8,10 @@ use gpui_kit::{
 };
 use gpuicn::{skeleton::Skeleton, spinner::Spinner};
 
-struct Loading {
-    renders: usize,
-}
+struct Loading;
 
 impl Render for Loading {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.renders += 1;
         div()
             .child(Spinner::new("spin"))
             .child(Skeleton::new("skeleton").w(px(80.)))
@@ -46,7 +43,7 @@ fn redraws_over(
 #[gpui_kit::test]
 fn loops_redraw_at_their_step_not_every_frame(cx: &mut TestAppContext) {
     cx.update(gpuicn::init);
-    let (view, cx) = cx.add_window_view(|_, _| Loading { renders: 0 });
+    let (view, cx) = cx.add_window_view(|_, _| Loading);
     cx.update(|window, cx| {
         window.activate_window();
         window.draw(cx).clear(cx);
@@ -58,7 +55,7 @@ fn loops_redraw_at_their_step_not_every_frame(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn loops_stop_in_a_background_window(cx: &mut TestAppContext) {
     cx.update(gpuicn::init);
-    let (view, cx) = cx.add_window_view(|_, _| Loading { renders: 0 });
+    let (view, cx) = cx.add_window_view(|_, _| Loading);
     cx.deactivate_window();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     // The step already asked for, at most, then nothing.

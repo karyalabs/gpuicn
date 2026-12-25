@@ -1,5 +1,3 @@
-//! Accordion examples.
-
 use crate::*;
 
 /// Several open

@@ -16,7 +16,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, relative, uniform_list,
 };
 
-use super::input::{Input, InputEvent, InputState};
+use super::input::{InputEvent, InputState, search_row};
 use super::kbd::{format_shortcut, key_label};
 use super::theme::{
     UiText, UiTheme, apply_style,
@@ -248,13 +248,13 @@ impl CommandState {
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        let raw_query = self.filter.then(|| self.input.read(cx).value());
-        let query = prepare_query(raw_query.as_ref().map_or("", |raw| raw.as_ref()));
+        let query = self.filter.then(|| self.input.read(cx).value());
+        // Lowercased once here, not for every item.
+        let query = query.unwrap_or_default().to_lowercase();
         let query_ascii = query.is_ascii();
         let mut ungrouped: Vec<usize> = Vec::new();
         let mut grouped: Vec<Vec<usize>> = Vec::new();
         let mut group_ix: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-        let mut last_group: Option<(&str, usize)> = None;
         for (index, item) in self.items.iter().enumerate() {
             if self.filter && !matches_query_prepared(item, &query, query_ascii) {
                 continue;
@@ -262,20 +262,10 @@ impl CommandState {
             match item.group.as_deref() {
                 None => ungrouped.push(index),
                 Some(group) => {
-                    let slot = if let Some((last, ix)) = last_group
-                        && last == group
-                    {
-                        ix
-                    } else if let Some(&ix) = group_ix.get(group) {
-                        last_group = Some((group, ix));
-                        ix
-                    } else {
-                        let ix = grouped.len();
+                    let slot = *group_ix.entry(group).or_insert_with(|| {
                         grouped.push(Vec::new());
-                        group_ix.insert(group, ix);
-                        last_group = Some((group, ix));
-                        ix
-                    };
+                        grouped.len() - 1
+                    });
                     grouped[slot].push(index);
                 }
             }
@@ -341,35 +331,8 @@ impl CommandState {
     }
 }
 
-fn contains_ignore_ascii_case(text: &str, query: &str) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    if text.len() < query.len() {
-        return false;
-    }
-    text.as_bytes()
-        .windows(query.len())
-        .any(|window| window.eq_ignore_ascii_case(query.as_bytes()))
-}
-
-/// Lowercases the query once per refilter, so every label and keyword is
-/// compared against the same folded form whichever side is ASCII. Borrows when
-/// the query is already lowercase ASCII.
-fn prepare_query(raw: &str) -> std::borrow::Cow<'_, str> {
-    if raw.is_ascii() {
-        if raw.bytes().any(|b| b.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(raw.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(raw)
-        }
-    } else {
-        std::borrow::Cow::Owned(raw.to_lowercase())
-    }
-}
-
-/// `query` must come from [`prepare_query`]. An ASCII query and ASCII text
-/// compare bytes ignoring ASCII case; otherwise the text is lowercased.
+/// `query` must be lowercased. An ASCII query and ASCII text compare bytes
+/// ignoring ASCII case; otherwise the text is lowercased.
 fn matches_query_prepared(item: &CommandItem, query: &str, query_ascii: bool) -> bool {
     if query.is_empty() {
         return true;
@@ -388,12 +351,11 @@ fn matches_query_prepared(item: &CommandItem, query: &str, query_ascii: bool) ->
         .chain(&item.keywords)
         .any(|text| {
             if query_ascii && text.is_ascii() {
-                contains_ignore_ascii_case(text, query) || ascii_subsequence(text)
+                ascii_subsequence(text)
             } else if !query_ascii && text.is_ascii() {
                 false
             } else {
-                let lower = text.to_lowercase();
-                lower.contains(query) || subsequence(&lower)
+                subsequence(&text.to_lowercase())
             }
         })
 }
@@ -402,7 +364,7 @@ fn matches_query_prepared(item: &CommandItem, query: &str, query_ascii: bool) ->
 /// query's characters in order, so `"gnrl"` finds "general".
 #[cfg(test)]
 fn matches_query(item: &CommandItem, query: &str) -> bool {
-    let query = prepare_query(query);
+    let query = query.to_lowercase();
     let query_ascii = query.is_ascii();
     matches_query_prepared(item, &query, query_ascii)
 }
@@ -601,28 +563,7 @@ impl Render for CommandState {
                     cx.stop_propagation();
                 }
             }))
-            .child(
-                div()
-                    .flex_row_in(dir)
-                    .items_center()
-                    .gap(theme.space(2.))
-                    .h(theme.space(9.))
-                    .px(theme.space(3.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .child(
-                        lucide(LucideIcon::Search)
-                            .size(theme.space(4.))
-                            .flex_shrink_0()
-                            .text_color(colors.muted_foreground),
-                    )
-                    .child(
-                        Input::new(&self.input)
-                            .aria_label(locale::text(cx, UiText::SearchCommands))
-                            .bordered(false)
-                            .px_0(),
-                    ),
-            )
+            .child(search_row(&self.input, UiText::SearchCommands, cx))
             .child(
                 div()
                     .id((id, "list"))

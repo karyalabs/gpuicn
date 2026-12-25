@@ -1,5 +1,3 @@
-//! Composer examples.
-
 use crate::*;
 
 /// Send button only

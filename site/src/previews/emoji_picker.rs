@@ -1,5 +1,3 @@
-//! The emoji picker catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -7,37 +5,29 @@ impl Showcase {
         let owner = cx.entity().downgrade();
         // Shown like a reaction popover: picks keep it open, and Escape
         // closes it. Recents picked while open show from the next open.
-        let shown = window
-            .use_keyed_state("emoji-picker.shown", cx, |_, _| true)
-            .clone();
+        let shown = window.use_keyed_state("emoji-picker.shown", cx, |_, _| true);
         let hide = shown.clone();
         let avatar = "https://raw.githubusercontent.com/devaryakjha/devaryakjha/6526e3d7415b2fb573ba3da4523b5c6948aa5d08/avatar.png";
         let state = window
             .use_keyed_state("emoji-picker.state", cx, |window, cx| {
+                // The application owns recents: a pick moves to the front.
+                let mut recents: Vec<SharedString> =
+                    ["tada", "thumbsup", "eyes", "arya"].map(Into::into).into();
                 let state = cx.new(|cx| {
                     let mut state = EmojiPickerState::new(emoji_catalog(), window, cx);
                     state.set_custom([("arya".into(), avatar.into())], cx);
                     state.set_frequent(["thumbsup", "tada", "rocket", "eyes", "100"], cx);
-                    state.set_recents(["tada", "thumbsup", "eyes", "arya"], cx);
+                    state.set_recents(recents.clone(), cx);
                     state
                 });
-                let recents = std::rc::Rc::new(std::cell::RefCell::new(vec![
-                    SharedString::from("tada"),
-                    "thumbsup".into(),
-                    "eyes".into(),
-                    "arya".into(),
-                ]));
                 let subscription =
                     cx.subscribe_in(&state, window, move |_, state, event, _, cx| {
                         let action = match event {
                             EmojiPickerEvent::Pick(name) => {
-                                // The application owns recents: move the pick to the front.
-                                let mut list = recents.borrow_mut();
-                                list.retain(|recent| recent != name);
-                                list.insert(0, name.clone());
-                                list.truncate(18);
-                                let list = list.clone();
-                                state.update(cx, |state, cx| state.set_recents(list, cx));
+                                recents.retain(|recent| recent != name);
+                                recents.insert(0, name.clone());
+                                recents.truncate(18);
+                                state.update(cx, |state, cx| state.set_recents(recents.clone(), cx));
                                 format!("Picked :{name}:")
                             }
                             EmojiPickerEvent::Cancel => {
@@ -286,8 +276,4 @@ fn emoji_catalog() -> Vec<EmojiCategory> {
             ],
         ),
     ]
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.emoji_picker_preview(window, cx).into_any_element()
 }

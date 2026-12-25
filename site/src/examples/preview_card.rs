@@ -1,5 +1,3 @@
-//! Preview card examples.
-
 use crate::*;
 
 /// Profile

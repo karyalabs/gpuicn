@@ -1,5 +1,3 @@
-//! Sortable examples.
-
 use crate::*;
 
 /// Flat list

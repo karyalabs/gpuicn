@@ -1,5 +1,3 @@
-//! Collapsible examples.
-
 use crate::*;
 
 /// Text trigger

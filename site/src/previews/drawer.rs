@@ -1,5 +1,3 @@
-//! The drawer catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -138,8 +136,4 @@ impl Showcase {
                     .child(footer),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.drawer_preview(window, cx).into_any_element()
 }

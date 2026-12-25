@@ -1,5 +1,3 @@
-//! Tabs examples.
-
 use crate::*;
 
 /// Line

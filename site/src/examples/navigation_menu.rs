@@ -1,5 +1,3 @@
-//! Navigation menu examples.
-
 use crate::*;
 
 /// With descriptions

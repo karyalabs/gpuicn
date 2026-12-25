@@ -1,5 +1,3 @@
-//! Context menu examples.
-
 use crate::*;
 
 /// On a list row

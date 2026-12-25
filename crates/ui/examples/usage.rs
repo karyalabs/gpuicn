@@ -19,7 +19,6 @@ mod app {
         }
     }
 
-    #[allow(dead_code)]
     fn example() {
         run(
             AppConfig::new("My App")
@@ -464,7 +463,6 @@ mod scroll_area {
 
 mod select {
     use crate::ui::select::*;
-    use crate::ui::select::{SelectItem, SelectState};
     use gpui_kit::{App, IntoElement, Window};
 
     fn example(window: &mut Window, cx: &mut App) -> impl IntoElement {

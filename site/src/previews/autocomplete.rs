@@ -1,5 +1,3 @@
-//! The autocomplete catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -23,8 +21,4 @@ impl Showcase {
             .placeholder("Search or enter a fruit…")
             .w(px(240.))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.autocomplete_preview(window, cx).into_any_element()
 }

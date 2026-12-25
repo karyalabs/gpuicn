@@ -1,5 +1,3 @@
-//! The title bar catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -77,8 +75,4 @@ impl Showcase {
                     .child("Drag the bar to move the window; double-click to zoom."),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.title_bar_preview(window, cx).into_any_element()
 }

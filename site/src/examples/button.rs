@@ -1,5 +1,3 @@
-//! Button examples.
-
 use crate::*;
 
 /// Sizes
