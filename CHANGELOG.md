@@ -6,8 +6,13 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Composer: the suggestion list builds only the entries in view, so typing and the arrow keys stay quick with thousands of suggestions. With a screen reader on, every entry is still built.
+
 ### Fixed
 
+- Composer: moving down to the first suggestion under a heading scrolls the entry into view, not only its heading.
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
 - Message Actions: the bar no longer stays shown after you scroll with the pointer resting on it.
 - Toast: pointing at a notice, or focusing it, holds its time for exactly as long as you are there. A notice that asked for a position keeps it when the app moves the others.
