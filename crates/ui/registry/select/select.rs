@@ -500,6 +500,374 @@ impl SelectState {
 }
 impl EventEmitter<SelectEvent> for SelectState {}
 
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)]
+mod tests {
+    use super::*;
+
+    struct Field {
+        state: Entity<SelectState>,
+    }
+
+    impl Render for Field {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().p(gpui_kit::px(20.)).w(gpui_kit::px(240.)).child(
+                div()
+                    .debug_selector(|| "field".into())
+                    .child(Select::new(&self.state)),
+            )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn pressing_the_trigger_again_closes_the_list(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|window, cx| Field {
+            state: cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("pear", "Pear"),
+                        SelectItem::new("fig", "Fig"),
+                    ],
+                    window,
+                    cx,
+                )
+            }),
+        });
+        let state = view.read_with(cx, |field, _| field.state.clone());
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        let field = cx.debug_bounds("field").unwrap();
+        cx.simulate_click(field.center(), gpui_kit::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            state.read_with(cx, |state, _| state.is_open()),
+            "a press opens it"
+        );
+        // The press lands outside the open list, on the trigger: it closes
+        // the list once, and is not undone by the trigger's own click.
+        cx.simulate_click(field.center(), gpui_kit::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            !state.read_with(cx, |state, _| state.is_open()),
+            "a second press closes it"
+        );
+    }
+    #[gpui_kit::test]
+    fn choosing_an_option_without_a_rendered_editor(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state =
+                cx.new(|cx| SelectState::new([SelectItem::new("pear", "Pear")], window, cx));
+            state.update(cx, |state, cx| state.choose(0, window, cx));
+            assert_eq!(state.read(cx).value().map(|v| v.as_ref()), Some("pear"));
+            assert!(state.read(cx).input.read(cx).value().is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_row_from_before_the_items_shrank_does_nothing(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("apple", "Apple"),
+                        SelectItem::new("pear", "Pear"),
+                        SelectItem::new("plum", "Plum"),
+                    ],
+                    window,
+                    cx,
+                )
+            });
+            state.update(cx, |state, cx| {
+                state.set_items([SelectItem::new("fig", "Fig")], cx);
+                state.choose(2, window, cx);
+            });
+            assert_eq!(state.read(cx).value(), None);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn replacing_items_keeps_the_query_highlight_and_selection(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("ann", "Ann"),
+                        SelectItem::new("anna", "Anna"),
+                    ],
+                    window,
+                    cx,
+                )
+            });
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.presented = true;
+                state.set_value(Some("ann".into()), window, cx);
+                state.set_open(true, window, cx);
+                state
+                    .input
+                    .update(cx, |input, cx| input.set_value("an", window, cx));
+                state.highlighted = Some(1);
+                state.set_loading(true, cx);
+                state.set_items(
+                    [
+                        SelectItem::new("andy", "Andy"),
+                        SelectItem::new("anna", "Anna"),
+                    ],
+                    cx,
+                );
+                state.set_loading(false, cx);
+                assert_eq!(state.input.read(cx).value().as_ref(), "an");
+                assert!(state.is_open());
+                assert_eq!(state.highlighted, Some(1), "Anna stays highlighted");
+                assert_eq!(state.value().map(|v| v.as_ref()), Some("ann"));
+                state.set_open(false, window, cx);
+                assert_eq!(
+                    state.input.read(cx).value().as_ref(),
+                    "Ann",
+                    "the committed value keeps its label"
+                );
+                state.set_items([SelectItem::new("bob", "Bob")], cx);
+                assert_eq!(state.highlighted, None);
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_multiple_selection_toggles_picks_and_keeps_their_labels(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("apple", "Apple"),
+                        SelectItem::new("pear", "Pear"),
+                        SelectItem::new("plum", "Plum"),
+                    ],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            });
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.set_open(true, window, cx);
+                state.choose(2, window, cx);
+                state.choose(0, window, cx);
+                assert!(state.is_open(), "a pick keeps the list open");
+                assert_eq!(state.values(), vec!["plum", "apple"]);
+                assert_eq!(state.value(), None);
+                state.choose(2, window, cx);
+                assert_eq!(state.values(), vec!["apple"], "picking again removes it");
+                state.set_values(["pear".into(), "kiwi".into(), "pear".into()], cx);
+                state.set_items([SelectItem::new("fig", "Fig")], cx);
+                let labels: Vec<_> = state
+                    .chosen()
+                    .iter()
+                    .map(|item| item.label.clone())
+                    .collect();
+                assert_eq!(labels, vec!["Pear", "kiwi"], "labels outlive the options");
+                assert!(state.input.read(cx).value().is_empty());
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn reopening_combobox_starts_with_all_options(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("apple", "Apple"),
+                        SelectItem::new("pear", "Pear"),
+                    ],
+                    window,
+                    cx,
+                )
+            });
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.set_value(Some("pear".into()), window, cx);
+                assert_eq!(state.input.read(cx).value().as_ref(), "Pear");
+
+                state.set_open(true, window, cx);
+                assert_eq!(state.visible(cx), vec![0, 1]);
+                state
+                    .input
+                    .update(cx, |input, cx| input.set_value("app", window, cx));
+                assert_eq!(state.visible(cx), vec![0]);
+
+                state.set_open(false, window, cx);
+                assert_eq!(state.input.read(cx).value().as_ref(), "Pear");
+                state.set_open(true, window, cx);
+                assert_eq!(state.visible(cx), vec![0, 1]);
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn filtering_ignores_case_whichever_side_is_ascii(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    [
+                        SelectItem::new("cafe", "Café"),
+                        SelectItem::new("kelvin", "\u{212A}elvin"),
+                        SelectItem::new("general", "General"),
+                    ],
+                    window,
+                    cx,
+                )
+            });
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.set_open(true, window, cx);
+                for (query, expected) in [
+                    ("CAF", vec![0]),
+                    ("CAFÉ", vec![0]),
+                    ("kel", vec![1]),
+                    ("GEN", vec![2]),
+                    ("É", vec![0]),
+                    ("\u{212A}", vec![1]),
+                ] {
+                    state
+                        .input
+                        .update(cx, |input, cx| input.set_value(query, window, cx));
+                    assert_eq!(state.visible(cx), expected, "query {query:?}");
+                }
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn large_select_virtualizes_and_navigates(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(super::super::theme::init);
+        struct Host(Entity<SelectState>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(gpui_kit::px(300.)).child(Select::new(&self.0))
+            }
+        }
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            let state = cx.new(|cx| {
+                SelectState::new(
+                    (0..5000).map(|i| SelectItem::new(format!("v-{i}"), format!("Option {i}"))),
+                    window,
+                    cx,
+                )
+            });
+            Host(state)
+        });
+        host.read_with(cx, |host, _| host.0.clone())
+            .update(cx, |state, cx| {
+                state.highlighted = None;
+                state.open = true;
+                cx.notify();
+            });
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            assert_eq!(window.find_all_by_label("Option 0").len(), 1);
+            assert_eq!(window.find_all_by_label("Option 4999").len(), 0);
+        });
+        let state = host.read_with(cx, |host, _| host.0.clone());
+
+        // Opening with a value far down the list scrolls it into view.
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_open(false, window, cx);
+                state.set_value(Some("v-4000".into()), window, cx);
+                state.set_open(true, window, cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(4000));
+            let row = window.find_by_label("Option 4000");
+            let list = &window.find_all_by_role(Role::ListBox)[0];
+            assert!(
+                list.bounds().top() <= row.bounds().top()
+                    && row.bounds().bottom() <= list.bounds().bottom(),
+                "the chosen row is in view: {:?} in {:?}",
+                row.bounds(),
+                list.bounds()
+            );
+            assert!(window.find_all_by_label("Option 0").is_empty());
+        });
+
+        // Up from the first row, pressed with focus on the select, wraps to
+        // the last row and scrolls to it.
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| {
+                state.set_open(false, window, cx);
+                state.set_value(None, window, cx);
+                state.set_open(true, window, cx);
+            });
+            window.focus(&state.focus_handle(cx), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(0));
+            assert_eq!(window.find_all_by_label("Option 0").len(), 1);
+        });
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(4999));
+            let row = window.find_by_label("Option 4999");
+            let list = &window.find_all_by_role(Role::ListBox)[0];
+            assert!(
+                row.bounds().bottom() <= list.bounds().bottom(),
+                "the last row is in view: {:?} in {:?}",
+                row.bounds(),
+                list.bounds()
+            );
+        });
+
+        // While loading, the status row and the rows together stay inside
+        // the popup: End scrolls the last row to the bottom of the rows,
+        // which end inside the popup.
+        cx.update(|_, cx| state.update(cx, |state, cx| state.set_loading(true, cx)));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("home");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("end");
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).highlighted, Some(4999));
+            let list = &window.find_all_by_role(Role::ListBox)[0];
+            let lowest = window
+                .find_all_by_role(Role::ListBoxOption)
+                .iter()
+                .map(|row| row.bounds().bottom())
+                .fold(gpui_kit::px(0.), gpui_kit::Pixels::max);
+            assert!(
+                lowest <= list.bounds().bottom(),
+                "rows end at {lowest:?}, below the popup {:?}",
+                list.bounds()
+            );
+        });
+    }
+}
 impl Focusable for SelectState {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         if self.mode == Mode::Select {
@@ -972,373 +1340,5 @@ impl FieldControl for Select {
             .disabled(disabled)
             .invalid(invalid)
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Field {
-        state: Entity<SelectState>,
-    }
-
-    impl Render for Field {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().p(gpui_kit::px(20.)).w(gpui_kit::px(240.)).child(
-                div()
-                    .debug_selector(|| "field".into())
-                    .child(Select::new(&self.state)),
-            )
-        }
-    }
-
-    #[gpui_kit::test]
-    fn pressing_the_trigger_again_closes_the_list(cx: &mut gpui_kit::TestAppContext) {
-        cx.update(super::super::theme::init);
-        let (view, cx) = cx.add_window_view(|window, cx| Field {
-            state: cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("pear", "Pear"),
-                        SelectItem::new("fig", "Fig"),
-                    ],
-                    window,
-                    cx,
-                )
-            }),
-        });
-        let state = view.read_with(cx, |field, _| field.state.clone());
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-        });
-        let field = cx.debug_bounds("field").unwrap();
-        cx.simulate_click(field.center(), gpui_kit::Modifiers::none());
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(
-            state.read_with(cx, |state, _| state.is_open()),
-            "a press opens it"
-        );
-        // The press lands outside the open list, on the trigger: it closes
-        // the list once, and is not undone by the trigger's own click.
-        cx.simulate_click(field.center(), gpui_kit::Modifiers::none());
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(
-            !state.read_with(cx, |state, _| state.is_open()),
-            "a second press closes it"
-        );
-    }
-    #[gpui_kit::test]
-    fn choosing_an_option_without_a_rendered_editor(cx: &mut gpui_kit::TestAppContext) {
-        let window = cx.add_empty_window();
-        window.update(|window, cx| {
-            super::super::theme::init(cx);
-            let state =
-                cx.new(|cx| SelectState::new([SelectItem::new("pear", "Pear")], window, cx));
-            state.update(cx, |state, cx| state.choose(0, window, cx));
-            assert_eq!(state.read(cx).value().map(|v| v.as_ref()), Some("pear"));
-            assert!(state.read(cx).input.read(cx).value().is_empty());
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_row_from_before_the_items_shrank_does_nothing(cx: &mut gpui_kit::TestAppContext) {
-        let window = cx.add_empty_window();
-        window.update(|window, cx| {
-            super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("apple", "Apple"),
-                        SelectItem::new("pear", "Pear"),
-                        SelectItem::new("plum", "Plum"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
-            state.update(cx, |state, cx| {
-                state.set_items([SelectItem::new("fig", "Fig")], cx);
-                state.choose(2, window, cx);
-            });
-            assert_eq!(state.read(cx).value(), None);
-        });
-    }
-
-    #[gpui_kit::test]
-    fn replacing_items_keeps_the_query_highlight_and_selection(cx: &mut gpui_kit::TestAppContext) {
-        let window = cx.add_empty_window();
-        window.update(|window, cx| {
-            super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("ann", "Ann"),
-                        SelectItem::new("anna", "Anna"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
-            state.update(cx, |state, cx| {
-                state.mode = Mode::Combobox;
-                state.editor_ready = true;
-                state.presented = true;
-                state.set_value(Some("ann".into()), window, cx);
-                state.set_open(true, window, cx);
-                state
-                    .input
-                    .update(cx, |input, cx| input.set_value("an", window, cx));
-                state.highlighted = Some(1);
-                state.set_loading(true, cx);
-                state.set_items(
-                    [
-                        SelectItem::new("andy", "Andy"),
-                        SelectItem::new("anna", "Anna"),
-                    ],
-                    cx,
-                );
-                state.set_loading(false, cx);
-                assert_eq!(state.input.read(cx).value().as_ref(), "an");
-                assert!(state.is_open());
-                assert_eq!(state.highlighted, Some(1), "Anna stays highlighted");
-                assert_eq!(state.value().map(|v| v.as_ref()), Some("ann"));
-                state.set_open(false, window, cx);
-                assert_eq!(
-                    state.input.read(cx).value().as_ref(),
-                    "Ann",
-                    "the committed value keeps its label"
-                );
-                state.set_items([SelectItem::new("bob", "Bob")], cx);
-                assert_eq!(state.highlighted, None);
-            });
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_multiple_selection_toggles_picks_and_keeps_their_labels(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
-        let window = cx.add_empty_window();
-        window.update(|window, cx| {
-            super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("apple", "Apple"),
-                        SelectItem::new("pear", "Pear"),
-                        SelectItem::new("plum", "Plum"),
-                    ],
-                    window,
-                    cx,
-                )
-                .multiple(true)
-            });
-            state.update(cx, |state, cx| {
-                state.mode = Mode::Combobox;
-                state.editor_ready = true;
-                state.set_open(true, window, cx);
-                state.choose(2, window, cx);
-                state.choose(0, window, cx);
-                assert!(state.is_open(), "a pick keeps the list open");
-                assert_eq!(state.values(), vec!["plum", "apple"]);
-                assert_eq!(state.value(), None);
-                state.choose(2, window, cx);
-                assert_eq!(state.values(), vec!["apple"], "picking again removes it");
-                state.set_values(["pear".into(), "kiwi".into(), "pear".into()], cx);
-                state.set_items([SelectItem::new("fig", "Fig")], cx);
-                let labels: Vec<_> = state
-                    .chosen()
-                    .iter()
-                    .map(|item| item.label.clone())
-                    .collect();
-                assert_eq!(labels, vec!["Pear", "kiwi"], "labels outlive the options");
-                assert!(state.input.read(cx).value().is_empty());
-            });
-        });
-    }
-
-    #[gpui_kit::test]
-    fn reopening_combobox_starts_with_all_options(cx: &mut gpui_kit::TestAppContext) {
-        let window = cx.add_empty_window();
-        window.update(|window, cx| {
-            super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("apple", "Apple"),
-                        SelectItem::new("pear", "Pear"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
-            state.update(cx, |state, cx| {
-                state.mode = Mode::Combobox;
-                state.editor_ready = true;
-                state.set_value(Some("pear".into()), window, cx);
-                assert_eq!(state.input.read(cx).value().as_ref(), "Pear");
-
-                state.set_open(true, window, cx);
-                assert_eq!(state.visible(cx), vec![0, 1]);
-                state
-                    .input
-                    .update(cx, |input, cx| input.set_value("app", window, cx));
-                assert_eq!(state.visible(cx), vec![0]);
-
-                state.set_open(false, window, cx);
-                assert_eq!(state.input.read(cx).value().as_ref(), "Pear");
-                state.set_open(true, window, cx);
-                assert_eq!(state.visible(cx), vec![0, 1]);
-            });
-        });
-    }
-
-    #[gpui_kit::test]
-    fn filtering_ignores_case_whichever_side_is_ascii(cx: &mut gpui_kit::TestAppContext) {
-        let window = cx.add_empty_window();
-        window.update(|window, cx| {
-            super::super::theme::init(cx);
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    [
-                        SelectItem::new("cafe", "Café"),
-                        SelectItem::new("kelvin", "\u{212A}elvin"),
-                        SelectItem::new("general", "General"),
-                    ],
-                    window,
-                    cx,
-                )
-            });
-            state.update(cx, |state, cx| {
-                state.mode = Mode::Combobox;
-                state.editor_ready = true;
-                state.set_open(true, window, cx);
-                for (query, expected) in [
-                    ("CAF", vec![0]),
-                    ("CAFÉ", vec![0]),
-                    ("kel", vec![1]),
-                    ("GEN", vec![2]),
-                    ("É", vec![0]),
-                    ("\u{212A}", vec![1]),
-                ] {
-                    state
-                        .input
-                        .update(cx, |input, cx| input.set_value(query, window, cx));
-                    assert_eq!(state.visible(cx), expected, "query {query:?}");
-                }
-            });
-        });
-    }
-
-    #[gpui_kit::test]
-    fn large_select_virtualizes_and_navigates(cx: &mut gpui_kit::TestAppContext) {
-        use gpui_kit::test::TestQueryExt as _;
-        cx.update(super::super::theme::init);
-        struct Host(Entity<SelectState>);
-        impl Render for Host {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div().w(gpui_kit::px(300.)).child(Select::new(&self.0))
-            }
-        }
-        let (host, cx) = cx.add_window_view(|window, cx| {
-            let state = cx.new(|cx| {
-                SelectState::new(
-                    (0..5000).map(|i| SelectItem::new(format!("v-{i}"), format!("Option {i}"))),
-                    window,
-                    cx,
-                )
-            });
-            Host(state)
-        });
-        host.read_with(cx, |host, _| host.0.clone())
-            .update(cx, |state, cx| {
-                state.highlighted = None;
-                state.open = true;
-                cx.notify();
-            });
-        cx.run_until_parked();
-        cx.update(|window, _| {
-            assert_eq!(window.find_all_by_label("Option 0").len(), 1);
-            assert_eq!(window.find_all_by_label("Option 4999").len(), 0);
-        });
-        let state = host.read_with(cx, |host, _| host.0.clone());
-
-        // Opening with a value far down the list scrolls it into view.
-        cx.update(|window, cx| {
-            state.update(cx, |state, cx| {
-                state.set_open(false, window, cx);
-                state.set_value(Some("v-4000".into()), window, cx);
-                state.set_open(true, window, cx);
-            });
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            assert_eq!(state.read(cx).highlighted, Some(4000));
-            let row = window.find_by_label("Option 4000");
-            let list = &window.find_all_by_role(Role::ListBox)[0];
-            assert!(
-                list.bounds().top() <= row.bounds().top()
-                    && row.bounds().bottom() <= list.bounds().bottom(),
-                "the chosen row is in view: {:?} in {:?}",
-                row.bounds(),
-                list.bounds()
-            );
-            assert!(window.find_all_by_label("Option 0").is_empty());
-        });
-
-        // Up from the first row, pressed with focus on the select, wraps to
-        // the last row and scrolls to it.
-        cx.update(|window, cx| {
-            state.update(cx, |state, cx| {
-                state.set_open(false, window, cx);
-                state.set_value(None, window, cx);
-                state.set_open(true, window, cx);
-            });
-            window.focus(&state.focus_handle(cx), cx);
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            assert_eq!(state.read(cx).highlighted, Some(0));
-            assert_eq!(window.find_all_by_label("Option 0").len(), 1);
-        });
-        cx.simulate_keystrokes("up");
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            assert_eq!(state.read(cx).highlighted, Some(4999));
-            let row = window.find_by_label("Option 4999");
-            let list = &window.find_all_by_role(Role::ListBox)[0];
-            assert!(
-                row.bounds().bottom() <= list.bounds().bottom(),
-                "the last row is in view: {:?} in {:?}",
-                row.bounds(),
-                list.bounds()
-            );
-        });
-
-        // While loading, the status row and the rows together stay inside
-        // the popup: End scrolls the last row to the bottom of the rows,
-        // which end inside the popup.
-        cx.update(|_, cx| state.update(cx, |state, cx| state.set_loading(true, cx)));
-        cx.run_until_parked();
-        cx.simulate_keystrokes("home");
-        cx.run_until_parked();
-        cx.simulate_keystrokes("end");
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            assert_eq!(state.read(cx).highlighted, Some(4999));
-            let list = &window.find_all_by_role(Role::ListBox)[0];
-            let lowest = window
-                .find_all_by_role(Role::ListBoxOption)
-                .iter()
-                .map(|row| row.bounds().bottom())
-                .fold(gpui_kit::px(0.), gpui_kit::Pixels::max);
-            assert!(
-                lowest <= list.bounds().bottom(),
-                "rows end at {lowest:?}, below the popup {:?}",
-                list.bounds()
-            );
-        });
     }
 }
