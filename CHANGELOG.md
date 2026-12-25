@@ -6,6 +6,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+## 0.18.0
+
 ### Added
 
 - Scroll Area: `RowsInView` is a column of rows of one height that builds only those in view, for a long list that shares a scroll viewport with other content. The scrollbar, Tab, the arrows, Home and End work as if every row were built, and while assistive technology reads the window every row is.
