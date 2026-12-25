@@ -530,22 +530,18 @@ pub(super) fn set(
         base_color.is_some() || radius.is_some() || appearance.is_some(),
         "pass --base-color, --radius or --appearance"
     );
-    if let Some(name) = base_color {
-        base_color_css(&name)?;
-        config.theme.base_color = Some(name);
+    if base_color.is_some() {
+        config.theme.base_color = base_color;
     }
-    if let Some(radius) = radius {
-        ensure!(
-            css_length_ok(&radius),
-            "radius must be a CSS length in rem or px, such as 0.625rem"
-        );
-        config.theme.radius = Some(radius);
+    if radius.is_some() {
+        config.theme.radius = radius;
     }
     if let Some(appearance) = appearance {
         config.theme.appearance = appearance;
     }
-    write_config(config_path, &config)?;
-    write_theme_files(root, &config, true)
+    // Refuses a bad base color or radius before anything is saved.
+    write_theme_files(root, &config, true)?;
+    write_config(config_path, &config)
 }
 
 /// `gpuicn theme preview`: every token in both modes.
@@ -752,6 +748,16 @@ mod tests {
         assert!(
             fs::read_to_string(root.join("src/ui/app_theme.rs"))?.contains("Appearance::Light")
         );
+        let before = fs::read_to_string(root.join("gpuicn.toml"))?;
+        for (base_color, radius) in [(Some("zinq".into()), None), (None, Some("big".into()))] {
+            let choice = ThemeChoice {
+                base_color,
+                radius,
+                appearance: None,
+            };
+            assert!(set(root, &root.join("gpuicn.toml"), config.clone(), choice).is_err());
+            assert_eq!(fs::read_to_string(root.join("gpuicn.toml"))?, before);
+        }
         fs::write(root.join("bad.css"), ":root { --a: b; }")?;
         assert!(import(root, &root.join("gpuicn.toml"), config, "bad.css").is_err());
         Ok(())
