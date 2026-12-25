@@ -4,7 +4,6 @@ import { runInNewContext } from "node:vm";
 
 const listeners = {};
 const window = {
-  Worker: function () {},
   parent: {},
   location: { origin: "https://karyalabs.dev" },
   addEventListener: (type, callback) => { listeners[type] = callback; },
