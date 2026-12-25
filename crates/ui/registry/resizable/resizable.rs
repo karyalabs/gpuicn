@@ -49,7 +49,18 @@ struct State {
     /// The group's bounds, once it has measured itself.
     bounds: Option<Bounds<Pixels>>,
     focus: FocusHandle,
-    drag: Option<(f32, f32)>,
+    drag: Option<Drag>,
+}
+
+/// A pointer drag of the handle.
+struct Drag {
+    /// Where along the axis the pointer pressed.
+    start: f32,
+    /// The first pane's size at the press.
+    size: f32,
+    /// The size the application was last told, so moves past a limit or
+    /// across the axis, which change nothing, do not redraw it.
+    told: f32,
 }
 
 /// A controlled split with two children and a keyboard-accessible resize handle.
@@ -234,7 +245,11 @@ impl RenderOnce for Resizable {
                 }
                 down_state.update(cx, |state, cx| {
                     state.focus.focus(window, cx);
-                    state.drag = Some((f32::from(event.position.along(axis)), first_size));
+                    state.drag = Some(Drag {
+                        start: f32::from(event.position.along(axis)),
+                        size: first_size,
+                        told: first_size,
+                    });
                 });
                 cx.stop_propagation();
             })
@@ -372,7 +387,7 @@ impl RenderOnce for Resizable {
                                 return;
                             }
                             let state = move_state.read(cx);
-                            let Some(((start, size), bounds)) = state.drag.zip(state.bounds) else {
+                            let Some((drag, bounds)) = state.drag.as_ref().zip(state.bounds) else {
                                 return;
                             };
                             if event.pressed_button != Some(MouseButton::Left) {
@@ -381,13 +396,21 @@ impl RenderOnce for Resizable {
                             }
                             let (_, _, low, high) = geometry(
                                 f32::from(bounds.size.along(axis)),
-                                size,
+                                drag.size,
                                 first_limits,
                                 second_limits,
                             );
-                            let next = (size + f32::from(event.position.along(axis)) - start)
+                            let next = (drag.size + f32::from(event.position.along(axis))
+                                - drag.start)
                                 .clamp(low, high);
-                            resize(&px(next), window, cx);
+                            if next != drag.told {
+                                move_state.update(cx, |state, _| {
+                                    if let Some(drag) = &mut state.drag {
+                                        drag.told = next;
+                                    }
+                                });
+                                resize(&px(next), window, cx);
+                            }
                             cx.stop_propagation();
                         });
                         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
@@ -738,6 +761,66 @@ mod interaction_tests {
             Modifiers::default(),
         );
         assert_eq!(size(cx, &window), px(240.));
+    }
+
+    /// A drag tells the application each new size once: not again for moves
+    /// past a limit or across the axis, and again as soon as the pointer
+    /// comes back within the limits.
+    #[gpui_kit::test]
+    fn a_drag_reports_only_sizes_that_change(cx: &mut TestAppContext) {
+        struct Told(Pixels, Rc<std::cell::RefCell<Vec<Pixels>>>);
+        impl Render for Told {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(700.)).h(px(300.)).child(
+                    Resizable::new("test.split", "Resize test", self.0)
+                        .on_resize(cx.listener(|this, size: &Pixels, _, cx| {
+                            this.0 = *size;
+                            this.1.borrow_mut().push(*size);
+                            cx.notify();
+                        }))
+                        .first_limits(PaneLimits::new(px(160.), px(400.))),
+                )
+            }
+        }
+        cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
+        let told = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sizes = told.clone();
+        let (_, visual) = cx.add_window_view(move |_, _| Told(px(200.), sizes));
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let handle = visual.debug_bounds("resizable-handle").unwrap().center();
+        visual.simulate_mouse_down(handle, MouseButton::Left, Modifiers::default());
+        for (x, y) in [
+            (0., 5.),
+            (20., 0.),
+            (20., 9.),
+            (300., 0.),
+            (350., 0.),
+            (0., 0.),
+        ] {
+            visual.simulate_mouse_move(
+                handle + point(px(x), px(y)),
+                Some(MouseButton::Left),
+                Modifiers::default(),
+            );
+        }
+        visual.simulate_mouse_up(handle, MouseButton::Left, Modifiers::default());
+        assert_eq!(*told.borrow(), [px(220.), px(400.), px(200.)]);
+
+        // A drag that starts at the limit and pushes on says nothing.
+        told.borrow_mut().clear();
+        visual.simulate_keystrokes("home");
+        assert_eq!(*told.borrow(), [px(160.)]);
+        let handle = visual.debug_bounds("resizable-handle").unwrap().center();
+        visual.simulate_mouse_down(handle, MouseButton::Left, Modifiers::default());
+        for x in [-10., -40.] {
+            visual.simulate_mouse_move(
+                handle + point(px(x), px(0.)),
+                Some(MouseButton::Left),
+                Modifiers::default(),
+            );
+        }
+        visual.simulate_mouse_up(handle, MouseButton::Left, Modifiers::default());
+        assert_eq!(*told.borrow(), [px(160.)]);
     }
 
     #[gpui_kit::test]
