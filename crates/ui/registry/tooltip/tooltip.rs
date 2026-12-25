@@ -56,8 +56,10 @@ struct TooltipState {
     label: SharedString,
     hovered: bool,
     active: bool,
+    /// The show delay has passed and the overlay draws the tip.
+    drawn: bool,
     dismissed: bool,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// One Escape interceptor for every tooltip in the application, instead of
@@ -121,7 +123,10 @@ impl TooltipState {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         EscapeDismissal::install(cx);
         let focus = cx.focus_handle();
+        let overlay = cx.new(|_| TooltipOverlay::new());
         let subscriptions = [
+            // The overlay notifies when it starts drawing the tip and when it stops.
+            cx.observe(&overlay, |state, _, _| state.drawn = state.active),
             cx.on_focus(&focus, window, |state, window, cx| {
                 state.update_visibility(window, cx)
             }),
@@ -131,11 +136,12 @@ impl TooltipState {
         ];
         Self {
             focus,
-            overlay: cx.new(|_| TooltipOverlay::new()),
+            overlay,
             bounds: Bounds::default(),
             label: SharedString::default(),
             hovered: false,
             active: false,
+            drawn: false,
             dismissed: false,
             _subscriptions: subscriptions,
         }
@@ -158,7 +164,16 @@ impl TooltipState {
                 .update(cx, |overlay, cx| overlay.request_show(request, window, cx));
             EscapeDismissal::shown(window, cx.weak_entity(), cx);
         } else {
-            self.overlay.update(cx, |overlay, cx| overlay.hide(cx));
+            let drawn = self.drawn;
+            self.overlay.update(cx, |overlay, cx| {
+                if drawn {
+                    overlay.hide(cx);
+                } else {
+                    // `hide` redraws the window even while the tip only waits
+                    // for its delay; this drops the wait and draws nothing.
+                    overlay.request_hide(window, cx);
+                }
+            });
             EscapeDismissal::hidden(&cx.weak_entity(), cx);
         }
     }
@@ -798,6 +813,40 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert!(visual.debug_bounds("anchored-tooltip").is_none());
         assert!(renders.load(Ordering::Relaxed) > shown);
+    }
+
+    #[gpui_kit::test]
+    fn passing_over_a_trigger_before_its_delay_draws_nothing(cx: &mut TestAppContext) {
+        struct Probe(Rc<Cell<usize>>);
+        impl Render for Probe {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.0.set(self.0.get() + 1);
+                let button = Button::new("help").size(px(100.)).child("Help");
+                div().child(tooltip("tip", "Help", button, window, cx))
+            }
+        }
+        cx.update(super::super::theme::init);
+        let renders = Rc::new(Cell::new(0));
+        let counter = renders.clone();
+        let (_, visual) = cx.add_window_view(move |_, _| Probe(counter));
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let inside = gpui_kit::point(px(10.), px(10.));
+        let outside = gpui_kit::point(px(300.), px(300.));
+        let before = renders.get();
+        for _ in 0..3 {
+            visual.simulate_mouse_move(inside, None, Modifiers::default());
+            visual.simulate_mouse_move(outside, None, Modifiers::default());
+        }
+        visual.executor().advance_clock(Duration::from_millis(550));
+        visual.run_until_parked();
+        assert_eq!(renders.get(), before);
+        assert!(visual.debug_bounds("tooltip-label").is_none());
+
+        // One that shows still goes as soon as the pointer leaves.
+        show_at(visual, inside);
+        assert!(visual.debug_bounds("tooltip-label").is_some());
+        visual.simulate_mouse_move(outside, None, Modifiers::default());
+        assert!(visual.debug_bounds("tooltip-label").is_none());
     }
 
     /// A tip that names itself, so a test can tell which trigger won.

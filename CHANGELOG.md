@@ -30,6 +30,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Code highlighting: removed diff lines that start with `--`, hyphenated CSS and settings keys, and Rust lifetimes near a line's end are colored right.
 - Toggle Group: a joined group has its round corners at the outer ends in right to left layouts.
 - `audit::unnamed_controls` also reports password fields without a name.
+- Radio Group, Resizable and Tooltip redraw the window less: a radio group no longer draws one more frame after it shows or changes, a drag calls `on_resize` only when the size changes, not for moves past a limit, and passing over a `tooltip()` trigger before its tip shows draws nothing.
 - CLI: `gpuicn new --theme` finds a path relative to where you run it, `update` keeps Cargo features you added, `theme set --radius` changes light and dark, `init --config-only` refuses `--theme` and `--all`, and `doctor` and `status` report what they can't read and give advice that works in crate mode.
 
 ## 0.17.0
