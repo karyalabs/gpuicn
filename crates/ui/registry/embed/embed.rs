@@ -210,9 +210,7 @@ fn large_image(
         .when_some(on_click, |frame, handler| {
             frame
                 .cursor_pointer()
-                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
-                    super::theme::primitives::press::claim_now(cx)
-                })
+                .map(super::theme::primitives::press::claim)
                 .on_click(move |event, window, cx| handler(event, window, cx))
         })
         .into_any_element()
@@ -236,9 +234,7 @@ fn thumbnail(
         .when_some(on_click, |frame, handler| {
             frame
                 .cursor_pointer()
-                .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
-                    super::theme::primitives::press::claim_now(cx)
-                })
+                .map(super::theme::primitives::press::claim)
                 .on_click(move |event, window, cx| handler(event, window, cx))
         })
         .into_any_element()
@@ -299,23 +295,18 @@ fn placeholder_button(
             text::xs(div(), theme)
                 .max_w_full()
                 .font_weight(FontWeight::MEDIUM)
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
+                .truncate()
                 .child(label),
         )
         .child(
             text::xs(div(), theme)
                 .max_w_full()
                 .text_color(colors.muted_foreground)
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
+                .truncate()
                 .child(placeholder.host),
         )
 }
 
-/// A placeholder in a large image's box.
 fn large_placeholder(
     id: ElementId,
     placeholder: ImagePlaceholder,
@@ -587,9 +578,7 @@ impl RenderOnce for LinkPreview {
                         .flex_1()
                         .min_w_0()
                         .text_color(colors.muted_foreground)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
+                        .truncate()
                         .children(self.site_name),
                 )
                 .children(remove)
@@ -1427,9 +1416,7 @@ impl RenderOnce for QuotedMessage {
             text::xs(div(), &theme)
                 .debug_selector(|| "quote-origin".into())
                 .text_color(colors.muted_foreground)
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
+                .truncate()
                 .child(locale::text(
                     cx,
                     UiText::OriginallyPostedIn(locale::isolate(&channel)),
@@ -1631,8 +1618,7 @@ mod tests {
     fn actions_sit_inside_the_card_after_the_footer(cx: &mut TestAppContext) {
         use gpui_kit::test::TestQueryExt as _;
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| ActionsProbe);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (_, cx) = cx.add_window_view(|_, _| ActionsProbe);
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let bar = cx.debug_bounds("embed-bar").unwrap();
         cx.update(|window, _| {

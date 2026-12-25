@@ -685,7 +685,6 @@ impl RenderOnce for Calendar {
         // Escape arrives as the `Dismiss` action, so it reaches the calendar
         // ahead of an app's own Escape shortcut (#165).
         let escape_state = self.state.clone();
-        let escape_cancel = on_cancel.clone();
         let root = div()
             .id(id.clone())
             .test_support()
@@ -710,32 +709,25 @@ impl RenderOnce for Calendar {
                 let key = UiTheme::read(cx)
                     .direction
                     .logical_key(keystroke.key.as_str());
-                let handled =
-                    key_state.update(cx, |state, cx| state.handle_key(key, modifiers.shift, cx));
+                // Escape is the `Dismiss` action below.
+                let handled = key != "escape"
+                    && key_state.update(cx, |state, cx| state.handle_key(key, modifiers.shift, cx));
                 if !handled {
                     return;
                 }
                 cx.stop_propagation();
-                match key {
-                    "enter" | "space" => {
-                        let picked = key_state.read(cx).selected;
-                        if let (Some(date), Some(handler)) = (picked, &on_select) {
-                            handler(&date, window, cx);
-                        }
+                if matches!(key, "enter" | "space") {
+                    let picked = key_state.read(cx).selected;
+                    if let (Some(date), Some(handler)) = (picked, &on_select) {
+                        handler(&date, window, cx);
                     }
-                    "escape" => {
-                        if let Some(handler) = &on_cancel {
-                            handler(window, cx);
-                        }
-                    }
-                    _ => {}
                 }
             })
             .child(header)
             .child(div().flex().flex_col().child(weekdays).children(rows));
         let root = super::theme::primitives::dismiss::on_escape(root, move |window, cx| {
             escape_state.update(cx, |state, cx| state.handle_key("escape", false, cx));
-            if let Some(handler) = &escape_cancel {
+            if let Some(handler) = &on_cancel {
                 handler(window, cx);
             }
             true
@@ -747,7 +739,7 @@ impl RenderOnce for Calendar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, test::TestQueryExt as _};
+    use gpui_kit::{AppContext as _, TestAppContext, test::TestQueryExt as _};
 
     fn date(year: i32, month: u8, day: u8) -> CalendarDate {
         CalendarDate::new(year, month, day).unwrap()
@@ -789,7 +781,7 @@ mod tests {
         cx.update(super::super::theme::init);
         let events = Rc::new(std::cell::RefCell::new(Vec::new()));
         let sink = events.clone();
-        let window = cx.add_window(move |_, cx| {
+        let (view, cx) = cx.add_window_view(move |_, cx| {
             let state = cx.new(|cx| {
                 let mut state = CalendarState::new(cx);
                 state.set_today(date(2026, 3, 14), cx);
@@ -803,8 +795,6 @@ mod tests {
             .detach();
             Picker { state }
         });
-        let view = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         let state = cx.update(|_, cx| view.read(cx).state.clone());
         cx.update(|window, cx| {
             window.activate_window();
@@ -897,7 +887,7 @@ mod tests {
         let events = Rc::new(std::cell::RefCell::new(Vec::new()));
         let sink = events.clone();
         let marked = Rc::new(std::cell::Cell::new(false));
-        let window = cx.add_window({
+        let (view, cx) = cx.add_window_view({
             let marked = marked.clone();
             move |_, cx| {
                 let state = cx.new(CalendarState::new);
@@ -908,8 +898,6 @@ mod tests {
                 InApp { state, marked }
             }
         });
-        let view = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         let state = cx.update(|_, cx| view.read(cx).state.clone());
         cx.update(|window, cx| {
             window.activate_window();
