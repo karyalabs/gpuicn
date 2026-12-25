@@ -196,7 +196,7 @@ impl HeightTree {
         while let Some((measured, sum)) = self.nodes.get_mut(end - 1) {
             *measured += usize::from(old.is_none());
             *sum += f64::from(height) - f64::from(old.unwrap_or(0.));
-            end += end & end.wrapping_neg();
+            end = (end | (end - 1)) + 1;
         }
     }
 
