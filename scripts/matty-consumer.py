@@ -87,6 +87,11 @@ def main():
         row = rows[0]
         updated = row.rsplit("|", 2)[0].replace(marker, marker.replace(old, version))
         pins.write_text(doc.replace(row, f"{updated}| {date}, release automation |"))
+        # Matty's gpuicn tool copies components from the release it uses.
+        config = matty / "crates/matty-app/gpuicn.toml"
+        source = config.read_text()
+        require(source.count(f"/gpuicn/v{old}/") == 1, "Unexpected release in Matty's gpuicn.toml")
+        config.write_text(source.replace(f"/gpuicn/v{old}/", f"/gpuicn/v{version}/"))
 
     prepare = matty / "scripts/prepare-gpui.py"
     if prepare.is_file():
