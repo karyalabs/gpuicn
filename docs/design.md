@@ -39,7 +39,7 @@ Every color, size, radius, shadow and duration comes from `UiTheme`:
 | Key symbols | `kbd::key_label`; the bundled fonts have no glyphs for ⌘ ⇧ ⌥ ⌃ |
 | Images | `clipped_image`, because GPUI clips to rectangles |
 
-The registry lint (`crates/ui/tests/registry_lint.rs`) fails a pull request
+The registry lint (`crates/ui/tests/suite/registry_lint.rs`) fails a pull request
 that adds a raw color, a `text_size(px(..))`, an `opacity(0.5)`, a
 `ThemeMode::Dark` branch, a popover background outside the primitives, a
 `"hovered"` state, a key glyph, a `pub(crate)` item (ejected files reach the
@@ -50,7 +50,7 @@ can only go down.
 
 - a module `crates/ui/registry/<name>/<name>.rs` declared in
   `crates/ui/src/lib.rs` and `registry.toml`, with `missing_docs` satisfied;
-- a test, in its own `#[cfg(test)]` module or in `crates/ui/tests/catalog.rs`,
+- a test, in its own `#[cfg(test)]` module or in `crates/ui/tests/suite/catalog.rs`,
   that at least draws it in both themes (the lint lists untested files);
 - a catalog preview in `site/src/previews/<name>.rs`, listed in
   `site/src/previews/mod.rs` and `site/src/gallery.rs`;
@@ -75,7 +75,7 @@ Every handler has one of a few shapes, so a caller never has to look one up:
 - A handler that reports more than one value takes them in order before
   `&mut Window` (`Sortable::on_reorder_group(from, to, ..)`).
 
-`tests/registry_lint.rs` fails on a one-value handler that takes its value by
+`tests/suite/registry_lint.rs` fails on a one-value handler that takes its value by
 value.
 
 ## Evidence

@@ -5,7 +5,7 @@ use gpuicn::{ThemeMode, UiTheme};
 
 #[test]
 fn the_cli_and_the_app_agree_on_theme_values() {
-    let samples = include_str!("../../cli/src/theme_values.txt");
+    let samples = include_str!("../../../cli/src/theme_values.txt");
     let mut checked = 0;
     for line in samples.lines() {
         let Some((expected, declaration)) = line.split_once(' ') else {

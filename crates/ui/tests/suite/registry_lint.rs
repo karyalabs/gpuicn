@@ -214,7 +214,7 @@ fn count(rule: &Rule, source: &str) -> usize {
 }
 
 fn baseline_path() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/registry_lint_baseline.txt")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/suite/registry_lint_baseline.txt")
 }
 
 fn baseline() -> BTreeMap<(String, String), usize> {
@@ -232,12 +232,15 @@ fn baseline() -> BTreeMap<(String, String), usize> {
 }
 
 /// A component counts as tested when its own file has a test module or an
-/// integration test under `tests/` names its module.
+/// integration test under `tests/suite/` names its module.
 fn untested_files(files: &BTreeMap<String, String>) -> Vec<String> {
-    let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/suite");
     let integration: String = fs::read_dir(&tests_dir)
         .unwrap()
-        .filter_map(|e| fs::read_to_string(e.unwrap().path()).ok())
+        .map(|e| e.unwrap().path())
+        // `main.rs` names every file here, `mod theme;` among them.
+        .filter(|path| !path.ends_with("main.rs"))
+        .filter_map(|path| fs::read_to_string(path).ok())
         .collect();
     files
         .iter()
@@ -318,7 +321,7 @@ fn registry_source_follows_the_design_rules() {
     );
     assert!(
         improvements.is_empty(),
-        "registry lint baseline is stale; lower these lines in tests/registry_lint_baseline.txt:\n  {}",
+        "registry lint baseline is stale; lower these lines in tests/suite/registry_lint_baseline.txt:\n  {}",
         improvements.join("\n  ")
     );
 }

@@ -60,12 +60,12 @@ compares the copies byte for byte, and builds the WASM catalog.
 
 ## Design rules are checked
 
-`cargo test -p gpuicn --test registry_lint` reads every file under
+`cargo test -p gpuicn --test suite registry_lint::` reads every file under
 `crates/ui/registry` and fails on patterns the shared primitives replace:
 raw colors, raw text sizes, `opacity(0.5)` for disabled, `ThemeMode::Dark`
 branches outside the theme, hand-written popover surfaces, `img` inside a
 rounded clip, hover state kept in `use_keyed_state`, key glyph literals, and
-components without any test. `crates/ui/tests/registry_lint_baseline.txt`
+components without any test. `crates/ui/tests/suite/registry_lint_baseline.txt`
 lists what was allowed when a rule was added; counts may only go down, and the
 test tells you which baseline lines to lower. After adding a rule, run the test
 once with `REGISTRY_LINT_WRITE_BASELINE=1` to record the current state.
@@ -97,7 +97,7 @@ bun scripts/screenshots.mjs --dist web/public/demo --out docs/screenshots/v<next
    with the version, and the site and the gallery show a "New" badge from it
    for three minor versions.
 3. Add the `#[path]` module to `crates/ui/src/lib.rs` and tests under
-   `crates/ui/tests/` or in the source file.
+   `crates/ui/tests/suite/` (named in its `main.rs`) or in the source file.
 4. Add `mod <module> { … fn example(…) }` to `crates/ui/examples/usage.rs`,
    importing only from `crate::ui::<module>::…`. This is the usage shown on the
    site and compiled in CI.
