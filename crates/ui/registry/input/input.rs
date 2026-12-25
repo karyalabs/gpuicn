@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::menu::MenuItem;
 use super::menu::MenuState;
 use super::theme::{
-    UiText, UiTheme,
+    UiColors, UiText, UiTheme,
     locale::{self, DirectionalStyled as _},
     primitives::{control, disabled, focus},
 };
@@ -504,16 +504,8 @@ impl Textarea {
         self
     }
     #[doc(hidden)]
-    pub fn is_disabled(&self) -> bool {
-        self.core.disabled
-    }
-    #[doc(hidden)]
-    pub fn is_read_only(&self) -> bool {
-        self.core.read_only
-    }
-    #[doc(hidden)]
-    pub fn is_invalid(&self) -> bool {
-        self.core.invalid
+    pub fn core(&self) -> &InputCore {
+        &self.core
     }
     #[doc(hidden)]
     pub fn field_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -572,16 +564,8 @@ impl Input {
         self
     }
     #[doc(hidden)]
-    pub fn is_disabled(&self) -> bool {
-        self.core.disabled
-    }
-    #[doc(hidden)]
-    pub fn is_read_only(&self) -> bool {
-        self.core.read_only
-    }
-    #[doc(hidden)]
-    pub fn is_invalid(&self) -> bool {
-        self.core.invalid
+    pub fn core(&self) -> &InputCore {
+        &self.core
     }
     #[doc(hidden)]
     pub fn field_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -802,17 +786,12 @@ impl InputCore {
         struct SyncedInput {
             disabled: bool,
             read_only: bool,
-            foreground: gpui_kit::Hsla,
-            muted_foreground: gpui_kit::Hsla,
-            background: gpui_kit::Hsla,
-            border: gpui_kit::Hsla,
-            selection: gpui_kit::Hsla,
-            caret: gpui_kit::Hsla,
+            colors: UiColors,
+            placeholder_color: Option<Rgba>,
             label: Option<SharedString>,
             masked: bool,
             placeholder: SharedString,
             text_align: gpui_kit::TextAlign,
-            editable: bool,
             has_custom_menu: bool,
         }
 
@@ -823,17 +802,12 @@ impl InputCore {
         let sync_key = SyncedInput {
             disabled: self.disabled,
             read_only: self.read_only,
-            foreground: editor_style.foreground,
-            muted_foreground: editor_style.muted_foreground,
-            background: editor_style.background,
-            border: editor_style.border,
-            selection: editor_style.selection,
-            caret: editor_style.caret,
+            colors: theme.colors,
+            placeholder_color: self.placeholder_color,
             label: self.label.clone(),
             masked,
             placeholder: placeholder.clone(),
             text_align: direction.start_align(),
-            editable,
             has_custom_menu,
         };
         // Push the props into the state only when they change, not on every

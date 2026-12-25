@@ -547,10 +547,8 @@ impl EmojiPickerState {
         if total == 0 {
             return;
         }
-        let next = match self.flat() {
-            None => 0,
-            Some(flat) => (flat as isize + delta).clamp(0, total as isize - 1) as usize,
-        };
+        let Some(flat) = self.flat() else { return };
+        let next = (flat as isize + delta).clamp(0, total as isize - 1) as usize;
         let target = self.position_at(next);
         self.highlight(target, cx);
     }
@@ -558,7 +556,6 @@ impl EmojiPickerState {
     /// Up and Down keep the column, moving across section boundaries.
     fn step_row(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some((section, index)) = self.highlighted else {
-            self.step(0, cx);
             return;
         };
         let target = step_row(

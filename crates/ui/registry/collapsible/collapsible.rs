@@ -30,7 +30,7 @@ pub fn collapsible(
 pub fn collapsible_trigger(id: impl Into<ElementId>, open: bool, cx: &App) -> Button {
     let theme = UiTheme::read(cx);
     let colors = theme.colors;
-    Button::new(id)
+    text::control(Button::new(id), theme, theme.text(14.))
         .aria_expanded(open)
         .px(theme.space(2.5))
         // 3px around a 20px line keeps the 26px row GPUI Kit's 14px line
@@ -39,8 +39,6 @@ pub fn collapsible_trigger(id: impl Into<ElementId>, open: bool, cx: &App) -> Bu
         .rounded(theme.radius.lg)
         .border_1()
         .border_color(colors.background.opacity(0.))
-        .text_size(theme.text(14.))
-        .line_height(text::line_height(theme, theme.text(14.)))
         .text_color(colors.foreground)
         .cursor_pointer()
         .hover(move |s| s.bg(colors.muted))
@@ -287,12 +285,10 @@ impl gpui_kit::RenderOnce for ShowMore {
             }
         });
         fn text_style<T: Styled>(element: T, theme: &UiTheme) -> T {
-            element
+            text::control(element, theme, theme.text(13.))
                 .flex()
                 .items_center()
                 .gap(theme.space(1.))
-                .text_size(theme.text(13.))
-                .line_height(text::line_height(theme, theme.text(13.)))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.colors.link())
         }

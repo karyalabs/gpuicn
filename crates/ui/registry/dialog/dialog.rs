@@ -31,22 +31,16 @@ pub enum DialogControlAction {
 pub struct DialogControl {
     button: Button,
     action: DialogControlAction,
-    anchor_key: &'static str,
     anchor_id: ElementId,
 }
 
 impl DialogControl {
     #[doc(hidden)]
-    pub fn new(
-        id: impl Into<ElementId>,
-        action: DialogControlAction,
-        anchor_key: &'static str,
-    ) -> Self {
+    pub fn new(id: impl Into<ElementId>, action: DialogControlAction) -> Self {
         let id = id.into();
         Self {
             button: Button::new(id.clone()),
             action,
-            anchor_key,
             anchor_id: id,
         }
     }
@@ -97,7 +91,7 @@ impl Styled for DialogControl {
 impl gpui_kit::RenderOnce for DialogControl {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let anchor = window
-            .use_keyed_state((self.anchor_id, self.anchor_key), cx, |_, cx| {
+            .use_keyed_state((self.anchor_id, "dialog-control-anchor"), cx, |_, cx| {
                 cx.focus_handle()
             })
             .read(cx)
@@ -296,14 +290,11 @@ pub fn dialog_popup(
 /// Medium-weight dialog title.
 pub fn dialog_title(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     let t = UiTheme::read(cx);
-    div()
-        .id(id)
+    text::control(div().id(id), t, t.text(16.))
         .role(gpui_kit::Role::Heading)
         .aria_level(2)
         .font_family(t.fonts.heading.clone())
         .font_weight(FontWeight::MEDIUM)
-        .text_size(t.text(16.))
-        .line_height(text::line_height(t, t.text(16.)))
         .text_color(t.colors.popover_foreground)
 }
 /// Muted dialog description.
@@ -314,22 +305,18 @@ pub fn dialog_description(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
 /// Icon-only close control; Kit routes Cancel through the owning dialog's veto callback.
 pub fn dialog_close(id: impl Into<ElementId>, cx: &App) -> DialogControl {
     let t = UiTheme::read(cx);
-    DialogControl::new(
-        id,
-        DialogControlAction::Cancel,
-        "gpuicn-dialog-close-anchor",
-    )
-    .aria_label(locale::text(cx, UiText::Close))
-    .variant(ButtonVariant::Ghost)
-    .size(ButtonSize::IconSm)
-    .absolute()
-    .top(t.space(2.))
-    .inset_end(t.direction, t.space(2.))
-    .child(
-        lucide(LucideIcon::X)
-            .size(t.space(4.))
-            .text_color(t.colors.popover_foreground),
-    )
+    DialogControl::new(id, DialogControlAction::Cancel)
+        .aria_label(locale::text(cx, UiText::Close))
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::IconSm)
+        .absolute()
+        .top(t.space(2.))
+        .inset_end(t.direction, t.space(2.))
+        .child(
+            lucide(LucideIcon::X)
+                .size(t.space(4.))
+                .text_color(t.colors.popover_foreground),
+        )
 }
 /// Create form actions with `Button`; close the handle after successful validation.
 pub fn dialog_action(id: impl Into<ElementId>, handle: &DialogHandle) -> Button {
@@ -370,17 +357,13 @@ mod tests {
                             true
                         })
                         .popup(
-                            DialogControl::new(
-                                "first-cancel",
-                                DialogControlAction::Cancel,
-                                "shared-dialog-control-anchor",
-                            )
-                            .absolute()
-                            .left_0()
-                            .top_0()
-                            .w(px(40.))
-                            .h(px(40.))
-                            .label("First"),
+                            DialogControl::new("first-cancel", DialogControlAction::Cancel)
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .w(px(40.))
+                                .h(px(40.))
+                                .label("First"),
                         ),
                 )
                 .child(
@@ -392,17 +375,13 @@ mod tests {
                             true
                         })
                         .popup(
-                            DialogControl::new(
-                                "second-cancel",
-                                DialogControlAction::Cancel,
-                                "shared-dialog-control-anchor",
-                            )
-                            .absolute()
-                            .left(px(60.))
-                            .top_0()
-                            .w(px(40.))
-                            .h(px(40.))
-                            .label("Second"),
+                            DialogControl::new("second-cancel", DialogControlAction::Cancel)
+                                .absolute()
+                                .left(px(60.))
+                                .top_0()
+                                .w(px(40.))
+                                .h(px(40.))
+                                .label("Second"),
                         ),
                 )
         }

@@ -459,10 +459,7 @@ impl LightboxState {
         let (tops, length) = Self::strip_tops(&sizes);
         let most = (length - self.stage.y).max(px(0.));
         self.scroll = self.scroll.clamp(px(0.), most);
-        let widest = sizes
-            .iter()
-            .map(|image| image.width)
-            .fold(px(0.), |a, b| a.max(b));
+        let widest = self.widest_natural() * self.zoom;
         let limit = ((widest + STRIP_MARGIN * 2. - self.stage.x) / 2.).max(px(0.));
         self.pan = point(self.pan.x.clamp(-limit, limit), px(0.));
         let (top, bottom) = (self.scroll, self.scroll + self.stage.y);

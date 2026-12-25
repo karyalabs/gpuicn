@@ -1017,21 +1017,7 @@ fn copy_token() -> &'static str {
 /// A marker's text from its fields already in hex, `:` between them.
 fn marker_hex_text(kind: char, mark: &str) -> String {
     let token = copy_token();
-    let mut out = String::with_capacity(
-        MARK_OPEN.len_utf8()
-            + 1
-            + mark.len()
-            + MARK_TOKEN.len_utf8()
-            + token.len()
-            + MARK_CLOSE.len_utf8(),
-    );
-    out.push(MARK_OPEN);
-    out.push(kind);
-    out.push_str(mark);
-    out.push(MARK_TOKEN);
-    out.push_str(token);
-    out.push(MARK_CLOSE);
-    out
+    format!("{MARK_OPEN}{kind}{mark}{MARK_TOKEN}{token}{MARK_CLOSE}")
 }
 
 /// An invisible selectable marker at the top (`end` false) or bottom of a
