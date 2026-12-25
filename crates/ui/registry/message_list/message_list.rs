@@ -459,14 +459,6 @@ struct ScrollbarModel {
 }
 
 impl ScrollbarModel {
-    fn record(&mut self, index: usize, height: Pixels) {
-        self.heights.insert(index, height);
-    }
-
-    fn prune(&mut self, count: usize) {
-        self.heights.prune(count);
-    }
-
     fn average_row_height(&self) -> Option<Pixels> {
         (!self.heights.is_empty())
             .then(|| px((self.heights.sum() / self.heights.len() as f64) as f32))
@@ -485,17 +477,7 @@ impl ScrollbarModel {
         }
         match self.average_row_height() {
             Some(average) if self.count > 0 => {
-                let rows_height = if self
-                    .heights
-                    .max_index()
-                    .is_none_or(|last| last < self.count)
-                {
-                    px((self.heights.sum()
-                        + f64::from(average) * (self.count - self.heights.len()) as f64)
-                        as f32)
-                } else {
-                    self.height_before(self.count, average)
-                };
+                let rows_height = self.height_before(self.count, average);
                 (rows_height + self.inset * 2.).max(self.viewport.size.height)
             }
             _ => self.viewport.size.height,
@@ -509,10 +491,7 @@ impl ScrollbarModel {
     /// Scrolled distance from the top: where a drag put the thumb, or else
     /// [`Self::position`].
     fn scrolled(&self) -> Pixels {
-        match self.requested.filter(|_| self.dragging) {
-            Some(requested) => requested,
-            None => self.position(),
-        }
+        self.requested.unwrap_or_else(|| self.position())
     }
 
     /// Scrolled distance from the top, estimated from the row under the
@@ -568,7 +547,7 @@ impl ScrollbarModel {
     fn request(&mut self, scrolled: Pixels) {
         let max = self.max_offset();
         let scrolled = scrolled.clamp(px(0.), max);
-        self.requested = Some(scrolled);
+        self.requested = self.dragging.then_some(scrolled);
         self.pending = Some(match self.average_row_height() {
             Some(average) if scrolled < max - px(0.5) && average > px(0.) && self.count > 0 => {
                 let from = self.drag_at.unwrap_or_else(|| (self.top, self.position()));
@@ -628,10 +607,6 @@ impl MessageListScrollbar {
         self.0.borrow().content_height()
     }
 
-    fn measure(&self, index: usize, height: Pixels) {
-        self.0.borrow_mut().record(index, height);
-    }
-
     fn capture(
         &self,
         viewport: Bounds<Pixels>,
@@ -639,24 +614,20 @@ impl MessageListScrollbar {
         state: &MessageListState,
         window: &mut Window,
     ) {
-        let laid_out = {
-            let mut model = self.0.borrow_mut();
-            if model.viewport.size.width != viewport.size.width {
-                // Rows reflow at a new width; measure them again.
-                model.heights.clear();
-            }
-            std::mem::take(&mut model.laid_out)
-        };
-        for (index, layout) in laid_out {
-            let height = window.layout_bounds(layout).size.height;
-            self.measure(index, height);
-        }
         let mut model = self.0.borrow_mut();
+        if model.viewport.size.width != viewport.size.width {
+            // Rows reflow at a new width; measure them again.
+            model.heights.clear();
+        }
+        for (index, layout) in std::mem::take(&mut model.laid_out) {
+            let height = window.layout_bounds(layout).size.height;
+            model.heights.insert(index, height);
+        }
         model.inset = inset;
         model.viewport = viewport;
         let count = state.item_count();
         model.count = count;
-        model.prune(count);
+        model.heights.prune(count);
         model.top = state.logical_scroll_top();
         model.at_end = !state.is_scrolled_up();
         // A drag goes on from where the list really is, as it laid out the
@@ -671,12 +642,7 @@ impl MessageListScrollbar {
     }
 
     fn take_pending(&self) -> Option<ScrollTarget> {
-        let mut model = self.0.borrow_mut();
-        let pending = model.pending.take();
-        if !model.dragging {
-            model.requested = None;
-        }
-        pending
+        self.0.borrow_mut().pending.take()
     }
 }
 
@@ -870,23 +836,22 @@ fn hover_settle(
         }
         (moved, released)
     });
-    if held {
+    let pause = if held {
         // Until let go: the scrollbar draws again when it is.
-        let now = cx.background_executor().now();
-        super::theme::primitives::pause_row_hover(window, now + HELD_PAUSE, cx);
-        return settle;
-    }
-    if released {
+        HELD_PAUSE
+    } else if released {
         // Let go: the row under the pointer shows its hover at once.
-        let now = cx.background_executor().now();
-        super::theme::primitives::pause_row_hover(window, now, cx);
+        Duration::ZERO
+    } else if moved {
+        HOVER_SETTLE
+    } else {
         return settle;
-    }
-    if !moved {
-        return settle;
-    }
+    };
     let now = cx.background_executor().now();
-    super::theme::primitives::pause_row_hover(window, now + HOVER_SETTLE, cx);
+    super::theme::primitives::pause_row_hover(window, now + pause, cx);
+    if held || released {
+        return settle;
+    }
     let pointer = window.mouse_position();
     settle.update(cx, |settle, cx| {
         settle.pointer = Some(pointer);
@@ -1058,9 +1023,9 @@ impl RenderOnce for MessageList {
                 // its end, or scrolled there this frame, shows the pill in
                 // the same frame.
                 let scrolled = self.state.clone();
-                PaintWhen::new(
-                    move |cx| show_jump || scrolled.read(cx).is_scrolled_up(),
-                    div()
+                PaintWhen {
+                    visible: Box::new(move |cx| show_jump || scrolled.read(cx).is_scrolled_up()),
+                    child: div()
                         .absolute()
                         .left_0()
                         .right_0()
@@ -1097,8 +1062,9 @@ impl RenderOnce for MessageList {
                                     )
                                     .label(label),
                             ),
-                        ),
-                )
+                        )
+                        .into_any_element(),
+                }
             });
         apply_style(root, &self.style)
     }
@@ -1110,15 +1076,6 @@ impl RenderOnce for MessageList {
 struct PaintWhen {
     visible: Box<dyn Fn(&App) -> bool>,
     child: gpui_kit::AnyElement,
-}
-
-impl PaintWhen {
-    fn new(visible: impl Fn(&App) -> bool + 'static, child: impl IntoElement) -> Self {
-        Self {
-            visible: Box::new(visible),
-            child: child.into_any_element(),
-        }
-    }
 }
 
 impl gpui_kit::Element for PaintWhen {
@@ -1187,12 +1144,14 @@ mod tests {
     struct Transcript {
         state: Entity<MessageListState>,
         scrollbar: MessageListScrollbar,
+        height: fn(usize) -> f32,
     }
     impl Render for Transcript {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let height = self.height;
             div().w(px(600.)).h(px(400.)).child(
-                MessageList::new("transcript", &self.state, |index, _, _| {
-                    div().h(px(ROW_HEIGHT)).child(format!("Row {index}"))
+                MessageList::new("transcript", &self.state, move |index, _, _| {
+                    div().h(px(height(index))).child(format!("Row {index}"))
                 })
                 .scrollbar_handle(&self.scrollbar),
             )
@@ -1202,6 +1161,29 @@ mod tests {
     fn draw(cx: &mut gpui_kit::VisualTestContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.run_until_parked();
+    }
+
+    /// A [`Transcript`] of `ROWS` rows, drawn, with its scrollbar.
+    fn transcript(
+        cx: &mut TestAppContext,
+        height: fn(usize) -> f32,
+        alignment: gpui_kit::ListAlignment,
+    ) -> (
+        Entity<Transcript>,
+        MessageListScrollbar,
+        &mut gpui_kit::VisualTestContext,
+    ) {
+        cx.update(super::super::theme::init);
+        let scrollbar = MessageListScrollbar::new();
+        let handle = scrollbar.clone();
+        let (view, cx) = cx.add_window_view(move |_, cx| Transcript {
+            state: cx.new(|cx| MessageListState::new(ROWS, cx).with_alignment(alignment)),
+            scrollbar: handle,
+            height,
+        });
+        draw(cx);
+        draw(cx);
+        (view, scrollbar, cx)
     }
 
     /// Rows with a hover action bar, noting which rows built theirs in the
@@ -1231,11 +1213,10 @@ mod tests {
         }
     }
 
-    /// While the transcript scrolls, the rows passing under the pointer show
-    /// no hover; once it keeps still, the one under the pointer does, at
-    /// once and without a pointer move.
-    #[gpui_kit::test]
-    fn rows_show_no_hover_while_the_transcript_scrolls(cx: &mut TestAppContext) {
+    /// [`Hovered`] scrolled to its middle and at rest, with its bars.
+    fn hovered(
+        cx: &mut TestAppContext,
+    ) -> (Rc<RefCell<Vec<usize>>>, &mut gpui_kit::VisualTestContext) {
         cx.update(super::super::theme::init);
         let bars = Rc::new(RefCell::new(Vec::new()));
         let noted = bars.clone();
@@ -1250,6 +1231,15 @@ mod tests {
         draw(cx);
         cx.executor().advance_clock(HOVER_SETTLE);
         draw(cx);
+        (bars, cx)
+    }
+
+    /// While the transcript scrolls, the rows passing under the pointer show
+    /// no hover; once it keeps still, the one under the pointer does, at
+    /// once and without a pointer move.
+    #[gpui_kit::test]
+    fn rows_show_no_hover_while_the_transcript_scrolls(cx: &mut TestAppContext) {
+        let (bars, cx) = hovered(cx);
         let pointer = point(px(300.), px(200.));
         cx.simulate_mouse_move(pointer, None, gpui_kit::Modifiers::none());
         bars.borrow_mut().clear();
@@ -1311,20 +1301,7 @@ mod tests {
     /// shows it at once, without a pointer move.
     #[gpui_kit::test]
     fn rows_show_no_hover_while_the_scrollbar_is_held(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let bars = Rc::new(RefCell::new(Vec::new()));
-        let noted = bars.clone();
-        let (view, cx) = cx.add_window_view(move |_, cx| Hovered {
-            state: cx.new(|cx| MessageListState::new(ROWS, cx)),
-            bars: noted,
-        });
-        view.update(cx, |view, cx| {
-            view.state
-                .update(cx, |state, cx| state.scroll_to_item(ROWS / 2, cx));
-        });
-        draw(cx);
-        cx.executor().advance_clock(HOVER_SETTLE);
-        draw(cx);
+        let (bars, cx) = hovered(cx);
         // The scrollbar runs down the rows' right edge.
         let track = point(px(595.), px(200.));
         cx.simulate_mouse_move(track, None, gpui_kit::Modifiers::none());
@@ -1390,15 +1367,7 @@ mod tests {
     /// measured (karyalabs/gpuicn#83).
     #[gpui_kit::test]
     fn the_scrollbar_tracks_position_through_unmeasured_rows(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let scrollbar = MessageListScrollbar::new();
-        let handle = scrollbar.clone();
-        let (view, cx) = cx.add_window_view(move |_, cx| Transcript {
-            state: cx.new(|cx| MessageListState::new(ROWS, cx)),
-            scrollbar: handle,
-        });
-        draw(cx);
-        draw(cx);
+        let (view, scrollbar, cx) = transcript(cx, |_| ROW_HEIGHT, gpui_kit::ListAlignment::Top);
         let viewport = scrollbar.viewport_bounds().size.height;
         assert!(viewport > px(300.), "viewport measured: {viewport:?}");
         // Only a screen of rows is measured, yet the content height covers all of them.
@@ -1419,7 +1388,7 @@ mod tests {
             })
         });
         draw(cx);
-        let scrolled = scrolled_px(&scrollbar);
+        let scrolled = scrollbar.scrolled();
         assert!(
             (scrolled - px(ROW_HEIGHT * (ROWS / 2) as f32)).abs() < px(ROW_HEIGHT),
             "scrolled {scrolled:?}"
@@ -1429,7 +1398,8 @@ mod tests {
         // Dragging the thumb to a quarter of the track lands on that row.
         scrollbar.start_drag();
         scrollbar.set_offset(point(px(0.), -px(ROW_HEIGHT * 100.)));
-        assert_eq!(scrolled_px(&scrollbar), px(ROW_HEIGHT * 100.));
+        assert_eq!(scrollbar.scrolled(), px(ROW_HEIGHT * 100.));
+        assert_eq!(scrollbar.offset().y, -scrollbar.scrolled());
         scrollbar.end_drag();
         draw(cx);
         let top = cx.update(|_, cx| view.read(cx).state.read(cx).logical_scroll_top());
@@ -1449,23 +1419,6 @@ mod tests {
         assert_eq!(scrollbar.scrolled(), scrollbar.content_height() - viewport);
     }
 
-    struct Mixed {
-        state: Entity<MessageListState>,
-        scrollbar: MessageListScrollbar,
-    }
-    impl Render for Mixed {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(600.)).h(px(400.)).child(
-                MessageList::new("mixed", &self.state, |index, _, _| {
-                    div()
-                        .h(px(mixed_height(index)))
-                        .child(format!("Row {index}"))
-                })
-                .scrollbar_handle(&self.scrollbar),
-            )
-        }
-    }
-
     /// Short rows in the first half, tall ones in the second, so the average
     /// changes as the reader moves from one to the other.
     fn mixed_height(index: usize) -> f32 {
@@ -1477,27 +1430,20 @@ mod tests {
     }
 
     /// The transcript's distance from its top in pixels, from its own rows.
-    fn content_top(cx: &mut gpui_kit::VisualTestContext, view: &Entity<Mixed>) -> f32 {
+    fn content_top(cx: &mut gpui_kit::VisualTestContext, view: &Entity<Transcript>) -> f32 {
+        let height = view.read_with(cx, |view, _| view.height);
         let top = cx.update(|_, cx| view.read(cx).state.read(cx).logical_scroll_top());
-        (0..top.item_ix).map(mixed_height).sum::<f32>() + f32::from(top.offset_in_item)
+        (0..top.item_ix).map(height).sum::<f32>() + f32::from(top.offset_in_item)
     }
 
     /// Dragging the thumb a few pixels scrolls the content a few pixels, in
     /// short rows and tall ones alike, rather than a whole row at a time.
     #[gpui_kit::test]
     fn dragging_the_thumb_scrolls_by_pixels_not_rows(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let scrollbar = MessageListScrollbar::new();
-        let handle = scrollbar.clone();
-        let (view, cx) = cx.add_window_view(move |_, cx| Mixed {
-            state: cx.new(|cx| MessageListState::new(ROWS, cx)),
-            scrollbar: handle,
-        });
-        draw(cx);
-        draw(cx);
+        let (view, scrollbar, cx) = transcript(cx, mixed_height, gpui_kit::ListAlignment::Top);
         let track = scrollbar.content_height();
         scrollbar.start_drag();
-        let mut grabbed = scrolled_px(&scrollbar);
+        let mut grabbed = scrollbar.scrolled();
         // Up through the tall rows into the short ones, a few pixels at a time.
         let mut before = content_top(cx, &view);
         let mut moved = Vec::new();
@@ -1531,23 +1477,6 @@ mod tests {
         [44., 280., 24., 120., 44., 36., 200., 64., 30., 160.][index % 10]
     }
 
-    struct Varied {
-        state: Entity<MessageListState>,
-        scrollbar: MessageListScrollbar,
-    }
-    impl Render for Varied {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(600.)).h(px(400.)).child(
-                MessageList::new("varied", &self.state, |index, _, _| {
-                    div()
-                        .h(px(varied_height(index)))
-                        .child(format!("Row {index}"))
-                })
-                .scrollbar_handle(&self.scrollbar),
-            )
-        }
-    }
-
     /// Dragging the thumb up a few pixels at a time through rows never laid
     /// out before moves the content up with it, step by step: never back
     /// down, and never by a row's worth at once. Guessing a row's height from
@@ -1555,28 +1484,16 @@ mod tests {
     /// short one.
     #[gpui_kit::test]
     fn dragging_up_through_rows_of_any_height_never_moves_back(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let scrollbar = MessageListScrollbar::new();
-        let handle = scrollbar.clone();
-        let (view, cx) = cx.add_window_view(move |_, cx| Varied {
-            state: cx.new(|cx| MessageListState::new(ROWS, cx)),
-            scrollbar: handle,
-        });
-        draw(cx);
-        draw(cx);
-        let content_top = |cx: &mut gpui_kit::VisualTestContext| {
-            let top = cx.update(|_, cx| view.read(cx).state.read(cx).logical_scroll_top());
-            (0..top.item_ix).map(varied_height).sum::<f32>() + f32::from(top.offset_in_item)
-        };
+        let (view, scrollbar, cx) = transcript(cx, varied_height, gpui_kit::ListAlignment::Top);
         scrollbar.start_drag();
-        let mut grabbed = scrolled_px(&scrollbar);
-        let mut before = content_top(cx);
+        let mut grabbed = scrollbar.scrolled();
+        let mut before = content_top(cx, &view);
         let mut moved = Vec::new();
         for _ in 0..300 {
             grabbed -= px(7.);
             scrollbar.set_offset(point(px(0.), -grabbed));
             draw(cx);
-            let now = content_top(cx);
+            let now = content_top(cx, &view);
             moved.push(before - now);
             before = now;
         }
@@ -1599,7 +1516,7 @@ mod tests {
             ..ScrollbarModel::default()
         };
         for (index, height) in [(0, px(40.)), (1, px(60.)), (2, px(30.))] {
-            model.record(index, height);
+            model.heights.insert(index, height);
         }
         let average = model.average_row_height().unwrap();
         for scrolled in [px(130.), px(131.), px(500.)] {
@@ -1622,41 +1539,14 @@ mod tests {
         );
     }
 
-    struct Bottom {
-        state: Entity<MessageListState>,
-        scrollbar: MessageListScrollbar,
-    }
-    impl Render for Bottom {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(600.)).h(px(400.)).child(
-                MessageList::new("bottom", &self.state, |index, _, _| {
-                    div()
-                        .h(px(varied_height(index)))
-                        .child(format!("Row {index}"))
-                })
-                .scrollbar_handle(&self.scrollbar),
-            )
-        }
-    }
-
     /// In a bottom-aligned list, a thumb dragged up through short rows, back
     /// to the tail and a little up again without letting go lands on a row,
     /// though the estimate it froze at the start is taller than the rows.
     #[gpui_kit::test]
     fn reversing_a_drag_at_the_tail_lands_on_a_row(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let scrollbar = MessageListScrollbar::new();
-        let handle = scrollbar.clone();
-        let (view, cx) = cx.add_window_view(move |_, cx| Bottom {
-            state: cx.new(|cx| {
-                MessageListState::new(ROWS, cx).with_alignment(gpui_kit::ListAlignment::Bottom)
-            }),
-            scrollbar: handle,
-        });
-        draw(cx);
-        draw(cx);
+        let (view, scrollbar, cx) = transcript(cx, varied_height, gpui_kit::ListAlignment::Bottom);
         scrollbar.start_drag();
-        let tail = scrolled_px(&scrollbar);
+        let tail = scrollbar.scrolled();
         let mut grabbed = tail;
         for _ in 0..60 {
             grabbed -= px(7.);
@@ -1761,8 +1651,6 @@ mod tests {
         }
     }
 
-    /// The pill shows from the first frame of a transcript opened away from
-    /// its end, not from a frame later.
     #[gpui_kit::test]
     fn the_jump_pill_shows_in_the_first_frame_away_from_the_end(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
@@ -1794,40 +1682,21 @@ mod tests {
         });
     }
 
-    #[gpui_kit::test]
-    fn content_height_matches_height_before_and_prunes_shrunk_count(_cx: &mut TestAppContext) {
+    /// The inset counts, and rows past a list that shrank since the last
+    /// frame do not.
+    #[test]
+    fn content_height_counts_the_inset_and_only_current_rows() {
         let mut model = ScrollbarModel {
-            viewport: Bounds::new(point(px(0.), px(0.)), size(px(600.), px(100.))),
             inset: px(12.),
             count: 100,
             ..Default::default()
         };
         for (ix, h) in [(0, 40.), (5, 80.), (50, 120.), (99, 60.)] {
-            model.record(ix, px(h));
+            model.heights.insert(ix, px(h));
         }
-        let average = model.average_row_height().expect("has heights");
-        assert_eq!(
-            model.content_height(),
-            (model.height_before(model.count, average) + model.inset * 2.)
-                .max(model.viewport.size.height)
-        );
-        // Simulate shrinking count without yet running capture(): fallback stays exact.
+        assert_eq!(model.content_height(), px(7524.));
         model.count = 40;
-        let average = model.average_row_height().expect("has heights");
-        assert_eq!(
-            model.content_height(),
-            (model.height_before(model.count, average) + model.inset * 2.)
-                .max(model.viewport.size.height)
-        );
-        // Pruning as capture() does removes stale entries and restores height_sum.
-        model.prune(model.count);
-        assert_eq!(model.heights.len(), 2);
-        let average = model.average_row_height().expect("has heights");
-        assert_eq!(
-            model.content_height(),
-            (model.height_before(model.count, average) + model.inset * 2.)
-                .max(model.viewport.size.height)
-        );
+        assert_eq!(model.content_height(), px(2994.));
     }
 
     /// Checks every node's cached count, sum and height, and the AVL
@@ -1950,9 +1819,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    fn scrolled_px(scrollbar: &MessageListScrollbar) -> Pixels {
-        -scrollbar.offset().y
     }
 }

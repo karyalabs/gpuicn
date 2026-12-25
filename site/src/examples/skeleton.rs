@@ -1,5 +1,3 @@
-//! Skeleton examples.
-
 use crate::*;
 
 /// Card

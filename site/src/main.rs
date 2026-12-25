@@ -177,12 +177,7 @@ fn launch(cx: &mut App) {
         }
     })
     .detach();
-    #[cfg(target_family = "wasm")]
     cx.activate(true);
-    #[cfg(not(target_family = "wasm"))]
-    if std::env::var_os("IMAJHA_SHOWCASE_BACKGROUND").is_none() {
-        cx.activate(true);
-    }
 }
 
 fn virtual_list_state(count: usize) -> gpuicn::virtual_list::VirtualListState {
@@ -400,51 +395,33 @@ mod audit_tests {
 
     fn showcase(demo: Demo, active: bool) -> Showcase {
         Showcase {
-            demo_action: String::new(),
-            demo,
-            count: 0,
             checked: active,
             pressed: active,
-
             collapsible_open: active,
-
-            drawer_direction: DrawerSide::Bottom,
-            goal: 350,
-
-            pane_width: px(160.),
-            sidebar_state: Default::default(),
+            virtual_details: active,
+            // `new` reads these from the arguments, which are the test runner's here.
             example: String::new(),
             sidebar_example: "workspace".into(),
-            sidebar_mobile: false,
-            sidebar_selected: 0,
-            sidebar_workspace: 0,
-            sidebar_search: String::new(),
-            sidebar_nested: true,
-            sidebar_projects: 2,
-            sidebar_note: String::new(),
-            sidebar_loaded: false,
-            sidebar_message: 0,
-            sidebar_unread: false,
-            sidebar_sections: [true, true, false],
-            virtual_rows: matches!(demo, Demo::VirtualList).then(|| virtual_list_state(100_000)),
-            virtual_details: active,
-            virtual_reversed: false,
-            virtual_note: String::new(),
-            icon: LucideIcon::House,
+            ..Showcase::new(demo)
         }
+    }
+
+    // The dispatcher comes first so that it drops after the context: GPUI Kit 0.8
+    // deadlocks when an app is dropped after its test scheduler.
+    pub(crate) fn test_app(theme: UiTheme) -> (gpui_kit::TestDispatcher, TestAppContext) {
+        let dispatcher = gpui_kit::TestDispatcher::new(0);
+        let cx = TestAppContext::build(dispatcher.clone(), None);
+        cx.update(|cx| {
+            gpuicn::init(cx);
+            UiTheme::set(cx, theme);
+        });
+        (dispatcher, cx)
     }
 
     #[test]
     fn list_context_action_preserves_range_selection() {
         use gpui_kit::{Modifiers, MouseButton, VisualTestContext, point};
-        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-        // an app is dropped after its test scheduler.
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| {
-            gpuicn::init(cx);
-            UiTheme::set(cx, UiTheme::neutral_light());
-        });
+        let (_dispatcher, mut cx) = test_app(UiTheme::neutral_light());
         let window = cx.add_window(|_, _| showcase(Demo::VirtualList, false));
         let mut visual = VisualTestContext::from_window(window.into(), &cx);
         visual.simulate_resize(size(px(960.), px(600.)));
@@ -494,14 +471,7 @@ mod audit_tests {
             ("mail", point(px(110.), px(66.))),
             ("docs", point(px(90.), px(70.))),
         ] {
-            // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-            // an app is dropped after its test scheduler.
-            let dispatcher = gpui_kit::TestDispatcher::new(0);
-            let mut cx = TestAppContext::build(dispatcher.clone(), None);
-            cx.update(|cx| {
-                gpuicn::init(cx);
-                UiTheme::set(cx, UiTheme::neutral_light());
-            });
+            let (_dispatcher, mut cx) = test_app(UiTheme::neutral_light());
             let window = cx.add_window(|_, _| {
                 let mut view = showcase(Demo::Sidebar, false);
                 view.sidebar_example = example.into();
@@ -532,14 +502,7 @@ mod audit_tests {
     #[test]
     fn switch_control_and_label_each_toggle_once() {
         use gpui_kit::{Modifiers, VisualTestContext, point};
-        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-        // an app is dropped after its test scheduler.
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| {
-            gpuicn::init(cx);
-            UiTheme::set(cx, UiTheme::neutral_light());
-        });
+        let (_dispatcher, mut cx) = test_app(UiTheme::neutral_light());
         let window = cx.add_window(|_, _| showcase(Demo::Switch, false));
         let mut visual = VisualTestContext::from_window(window.into(), &cx);
         visual.update(|window, cx| window.draw(cx).clear(cx));
@@ -570,14 +533,7 @@ mod audit_tests {
         for theme in [UiTheme::neutral_light(), UiTheme::neutral_dark(), custom] {
             for width in [360., 960.] {
                 for example in ["workspace", "docs", "mail", "floating", "mobile", "loading"] {
-                    // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-                    // an app is dropped after its test scheduler.
-                    let dispatcher = gpui_kit::TestDispatcher::new(0);
-                    let mut cx = TestAppContext::build(dispatcher.clone(), None);
-                    cx.update(|cx| {
-                        gpuicn::init(cx);
-                        UiTheme::set(cx, theme.clone());
-                    });
+                    let (_dispatcher, mut cx) = test_app(theme.clone());
                     let window = cx.add_window(|_, _| {
                         let mut view = showcase(Demo::Sidebar, false);
                         view.sidebar_example = example.into();
@@ -609,13 +565,7 @@ mod audit_tests {
     #[test]
     fn every_example_renders_in_both_themes() {
         for theme in [UiTheme::neutral_light(), UiTheme::neutral_dark()] {
-            // Declared first so it is dropped after `cx`; see the Sidebar test.
-            let dispatcher = gpui_kit::TestDispatcher::new(0);
-            let mut cx = TestAppContext::build(dispatcher.clone(), None);
-            cx.update(|cx| {
-                gpuicn::init(cx);
-                UiTheme::set(cx, theme.clone());
-            });
+            let (_dispatcher, mut cx) = test_app(theme.clone());
             for &(component, example) in examples::ALL {
                 let demo = Demo::parse(component)
                     .unwrap_or_else(|| panic!("{component} examples name no component"));
@@ -644,79 +594,16 @@ mod audit_tests {
 
     #[test]
     fn every_preview_renders_in_both_themes_and_controlled_states() {
-        let demos = [
-            "accordion",
-            "alert-dialog",
-            "autocomplete",
-            "avatar",
-            "button",
-            "checkbox",
-            "checkbox-group",
-            "collapsible",
-            "combobox",
-            "context-menu",
-            "dialog",
-            "drawer",
-            "field",
-            "fieldset",
-            "form",
-            "input",
-            "menu",
-            "menubar",
-            "meter",
-            "navigation-menu",
-            "number-field",
-            "otp-field",
-            "popover",
-            "preview-card",
-            "progress",
-            "radio-group",
-            "scroll-area",
-            "select",
-            "separator",
-            "sidebar",
-            "resizable",
-            "virtual-list",
-            "slider",
-            "switch",
-            "tabs",
-            "toast",
-            "toggle",
-            "toggle-group",
-            "toolbar",
-            "tooltip",
-            "kbd",
-            "badge",
-            "tag",
-            "spinner",
-            "skeleton",
-            "markdown",
-            "command",
-            "composer",
-            "emoji-picker",
-            "lightbox",
-            "message",
-            "message-list",
-            "attachment",
-            "title-bar",
-        ];
         let mut custom = UiTheme::neutral_light();
         custom.spacing.unit = px(5.);
         custom.radius = gpuicn::theme::UiRadius::new(px(4.));
         custom.text_scale = 1.25;
         custom.colors.primary = gpui_kit::rgb(0x2563eb);
         for theme in [UiTheme::neutral_light(), UiTheme::neutral_dark(), custom] {
-            // Declared first so it is dropped after `cx`; see the Sidebar test.
-            let dispatcher = gpui_kit::TestDispatcher::new(0);
-            let mut cx = TestAppContext::build(dispatcher.clone(), None);
-            cx.update(|cx| {
-                gpuicn::init(cx);
-                UiTheme::set(cx, theme.clone());
-            });
+            let (_dispatcher, mut cx) = test_app(theme.clone());
             for active in [false, true] {
-                for name in demos {
-                    let window =
-                        cx.add_window(move |_, _| showcase(Demo::parse(name).unwrap(), active));
+                for &demo in Demo::ALL {
+                    let window = cx.add_window(move |_, _| showcase(demo, active));
                     for _ in 0..2 {
                         cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                             .unwrap();

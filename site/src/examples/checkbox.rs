@@ -1,5 +1,3 @@
-//! Checkbox examples.
-
 use crate::*;
 
 /// With a description
@@ -11,7 +9,6 @@ pub(crate) fn with_description(
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
     let muted = UiTheme::read(cx).colors.muted_foreground;
-    let this = cx.entity().downgrade();
     div()
         .flex()
         .items_start()
@@ -20,13 +17,10 @@ pub(crate) fn with_description(
             Checkbox::new("description.box")
                 .checked(view.checked)
                 .aria_label("Email me about new releases")
-                .on_change(move |checked, _, cx| {
-                    this.update(cx, |view, cx| {
-                        view.checked = *checked;
-                        cx.notify();
-                    })
-                    .ok();
-                }),
+                .on_change(cx.listener(|view, checked: &bool, _, cx| {
+                    view.checked = *checked;
+                    cx.notify();
+                })),
         )
         .child(
             div()

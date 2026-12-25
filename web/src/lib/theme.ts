@@ -27,5 +27,3 @@ export const accents = [
 
 /** Corner radius in rem; 0.625 is the default. */
 export const radii = ["0", "0.3", "0.5", "0.625", "0.75", "1"] as const
-
-export const defaultStyle = "neutral-none-0.625"

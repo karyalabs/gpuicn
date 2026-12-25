@@ -1,5 +1,3 @@
-//! Alert Dialog examples.
-
 use crate::*;
 
 /// Destructive

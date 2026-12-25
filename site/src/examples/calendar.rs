@@ -1,5 +1,3 @@
-//! Calendar examples.
-
 use crate::*;
 use gpuicn::calendar::{Calendar, CalendarDate, CalendarState, Weekday};
 

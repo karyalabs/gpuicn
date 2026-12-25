@@ -447,6 +447,7 @@ mod tests {
     impl Render for TallDialog {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let popup = dialog_popup("tall-popup", "Preferences", cx)
+                .debug_selector(|| "tall-popup".into())
                 .child(div().h(px(1200.)).flex_shrink_0().child("Settings"))
                 .child(
                     div()
@@ -485,6 +486,10 @@ mod tests {
             footer.bottom() > viewport.height,
             "the footer starts below the fold"
         );
+        assert!(
+            cx.debug_bounds("tall-popup").unwrap().bottom() > viewport.height,
+            "the surface grows with its content"
+        );
 
         let page = cx.debug_bounds("page-content").unwrap();
         let center = point(viewport.width / 2., viewport.height / 2.);
@@ -497,7 +502,7 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let footer = cx.debug_bounds("tall-footer").unwrap();
         assert!(
-            footer.bottom() <= viewport.height,
+            footer.top() >= px(0.) && footer.bottom() <= viewport.height,
             "the wheel over the surface scrolls the dialog: footer at {footer:?}"
         );
         assert_eq!(

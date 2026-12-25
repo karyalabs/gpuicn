@@ -1,5 +1,3 @@
-//! Field examples.
-
 use crate::*;
 
 /// Required
@@ -43,19 +41,15 @@ pub(crate) fn horizontal(
     _window: &mut Window,
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
-    let this = cx.entity().downgrade();
     div().w_full().max_w(px(340.)).child(
         Field::from_control(
             "horizontal.field",
             Checkbox::new("horizontal.box")
                 .checked(view.checked)
-                .on_change(move |checked, _, cx| {
-                    this.update(cx, |view, cx| {
-                        view.checked = *checked;
-                        cx.notify();
-                    })
-                    .ok();
-                }),
+                .on_change(cx.listener(|view, checked: &bool, _, cx| {
+                    view.checked = *checked;
+                    cx.notify();
+                })),
         )
         .orientation(FieldOrientation::Horizontal)
         .label("Share usage data")

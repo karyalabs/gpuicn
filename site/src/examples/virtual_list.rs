@@ -1,5 +1,3 @@
-//! Virtual list examples.
-
 use crate::*;
 use gpuicn::virtual_list::{ListItem, VirtualList, VirtualListState};
 

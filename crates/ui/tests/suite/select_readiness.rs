@@ -2,36 +2,26 @@
 
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, Render, SharedString, Styled, TestAppContext,
-    Window, px,
+    VisualTestContext, Window, px,
 };
-use gpuicn::select::{SelectItem, SelectState};
-
-#[derive(Clone, Copy)]
-enum Presentation {
-    Combobox,
-    Autocomplete,
-}
+use gpuicn::select::{Select, SelectItem, SelectState};
 
 struct PickerView {
     state: Entity<SelectState>,
-    presentation: Presentation,
+    picker: fn(&Entity<SelectState>) -> Select,
 }
 
 impl Render for PickerView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let picker = match self.presentation {
-            Presentation::Combobox => gpuicn::combobox::combobox(&self.state),
-            Presentation::Autocomplete => gpuicn::autocomplete::autocomplete(&self.state),
-        };
-        picker.aria_label("Fruit").w(px(240.))
+        (self.picker)(&self.state).aria_label("Fruit").w(px(240.))
     }
 }
 
 fn picker<'a>(
     cx: &'a mut TestAppContext,
-    presentation: Presentation,
+    picker: fn(&Entity<SelectState>) -> Select,
     value: &'static str,
-) -> (Entity<PickerView>, &'a mut gpui_kit::VisualTestContext) {
+) -> (Entity<PickerView>, &'a mut VisualTestContext) {
     cx.update(gpuicn::init);
     let (view, cx) = cx.add_window_view(move |window, cx| {
         let state = cx.new(|cx| {
@@ -47,10 +37,7 @@ fn picker<'a>(
         state.update(cx, |state, cx| {
             state.set_value(Some(SharedString::from(value.to_owned())), window, cx)
         });
-        PickerView {
-            state,
-            presentation,
-        }
+        PickerView { state, picker }
     });
     cx.update(|window, cx| {
         window.activate_window();
@@ -62,95 +49,51 @@ fn picker<'a>(
     (view, cx)
 }
 
-#[gpui_kit::test]
-fn combobox_syncs_prefill_programmatic_changes_and_reset(cx: &mut TestAppContext) {
-    let (view, cx) = picker(cx, Presentation::Combobox, "pear");
-    cx.update(|_, cx| {
-        let state = &view.read(cx).state;
-        assert_eq!(
-            state.read(cx).value().map(|value| value.as_ref()),
-            Some("pear")
-        );
-        assert_eq!(state.read(cx).input().read(cx).value().as_ref(), "Pear");
-        assert!(!state.read(cx).is_open());
-    });
-
+fn set(view: &Entity<PickerView>, value: Option<&'static str>, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         let state = view.read(cx).state.clone();
         state.update(cx, |state, cx| {
-            state.set_value(Some("apple".into()), window, cx)
+            state.set_value(value.map(SharedString::from), window, cx)
         });
     });
-    cx.update(|_, cx| {
-        let state = &view.read(cx).state;
-        assert_eq!(
-            state.read(cx).value().map(|value| value.as_ref()),
-            Some("apple")
-        );
-        assert_eq!(state.read(cx).input().read(cx).value().as_ref(), "Apple");
-        assert!(!state.read(cx).is_open());
-    });
+}
 
-    cx.update(|window, cx| {
-        let state = view.read(cx).state.clone();
-        state.update(cx, |state, cx| state.set_value(None, window, cx));
-    });
+/// The closed picker holds `value` and shows `text`.
+fn assert_shows(
+    view: &Entity<PickerView>,
+    value: Option<&str>,
+    text: &str,
+    cx: &mut VisualTestContext,
+) {
     cx.update(|_, cx| {
-        let state = &view.read(cx).state;
-        assert_eq!(state.read(cx).value(), None);
-        assert!(state.read(cx).input().read(cx).value().is_empty());
-        assert!(!state.read(cx).is_open());
-    });
-
-    cx.update(|window, cx| {
-        let state = view.read(cx).state.clone();
-        state.update(cx, |state, cx| {
-            state.set_value(Some("pear".into()), window, cx)
-        });
-    });
-    cx.update(|_, cx| {
-        let state = &view.read(cx).state;
-        assert_eq!(
-            state.read(cx).value().map(|value| value.as_ref()),
-            Some("pear")
-        );
-        assert_eq!(state.read(cx).input().read(cx).value().as_ref(), "Pear");
-        assert!(!state.read(cx).is_open());
+        let state = view.read(cx).state.read(cx);
+        assert_eq!(state.value().map(|value| value.as_ref()), value);
+        assert_eq!(state.input().read(cx).value().as_ref(), text);
+        assert!(!state.is_open());
     });
 }
 
 #[gpui_kit::test]
-fn autocomplete_preserves_free_text_across_prefill_changes_and_reset(cx: &mut TestAppContext) {
-    let (view, cx) = picker(cx, Presentation::Autocomplete, "dragonfruit");
-    cx.update(|_, cx| {
-        let state = &view.read(cx).state;
-        assert_eq!(
-            state.read(cx).value().map(|value| value.as_ref()),
-            Some("dragonfruit")
-        );
-        assert_eq!(
-            state.read(cx).input().read(cx).value().as_ref(),
-            "dragonfruit"
-        );
-        assert!(!state.read(cx).is_open());
-    });
-
-    for value in [Some("lychee"), None, Some("pear")] {
-        cx.update(|window, cx| {
-            let state = view.read(cx).state.clone();
-            state.update(cx, |state, cx| {
-                state.set_value(value.map(SharedString::from), window, cx)
-            });
-        });
+fn combobox_syncs_prefill_programmatic_changes_and_reset(cx: &mut TestAppContext) {
+    let (view, cx) = picker(cx, gpuicn::combobox::combobox, "pear");
+    assert_shows(&view, Some("pear"), "Pear", cx);
+    for (value, text) in [(Some("apple"), "Apple"), (None, ""), (Some("pear"), "Pear")] {
+        set(&view, value, cx);
+        assert_shows(&view, value, text, cx);
     }
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let state = &view.read(cx).state;
-        assert_eq!(
-            state.read(cx).value().map(|value| value.as_ref()),
-            Some("pear")
-        );
-        assert_eq!(state.read(cx).input().read(cx).value().as_ref(), "Pear");
-        assert!(!state.read(cx).is_open());
-    });
+}
+
+#[gpui_kit::test]
+fn autocomplete_preserves_free_text_across_prefill_changes_and_reset(cx: &mut TestAppContext) {
+    let (view, cx) = picker(cx, gpuicn::autocomplete::autocomplete, "dragonfruit");
+    assert_shows(&view, Some("dragonfruit"), "dragonfruit", cx);
+    for (value, text) in [
+        (Some("lychee"), "lychee"),
+        (None, ""),
+        (Some("pear"), "Pear"),
+    ] {
+        set(&view, value, cx);
+        cx.run_until_parked();
+        assert_shows(&view, value, text, cx);
+    }
 }

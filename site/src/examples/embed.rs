@@ -1,5 +1,3 @@
-//! Embed examples.
-
 use crate::*;
 use gpuicn::embed::{LinkPreview, MessageEmbed, QuotedMessage};
 

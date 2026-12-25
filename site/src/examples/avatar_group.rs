@@ -1,5 +1,3 @@
-//! Avatar Group examples.
-
 use crate::*;
 use gpuicn::avatar_group::AvatarGroup;
 

@@ -1,5 +1,3 @@
-//! Toggle Group examples.
-
 use crate::*;
 
 /// Single

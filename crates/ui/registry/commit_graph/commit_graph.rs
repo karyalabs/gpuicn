@@ -612,14 +612,7 @@ fn paint_row(
     let square = |r: Pixels| Bounds::new(point(center.x - r, center.y - r), size(r * 2., r * 2.));
     match kind {
         GraphNodeKind::Commit => {
-            window.paint_quad(quad(
-                square(radius),
-                radius,
-                fill,
-                px(0.),
-                fill,
-                BorderStyle::Solid,
-            ));
+            window.paint_quad(gpui_kit::fill(square(radius), fill).corner_radii(radius));
         }
         GraphNodeKind::Merge => {
             let ring = radius * 1.15;
@@ -632,25 +625,11 @@ fn paint_row(
                 BorderStyle::Solid,
             ));
             let dot = radius * 0.45;
-            window.paint_quad(quad(
-                square(dot),
-                dot,
-                fill,
-                px(0.),
-                fill,
-                BorderStyle::Solid,
-            ));
+            window.paint_quad(gpui_kit::fill(square(dot), fill).corner_radii(dot));
         }
         GraphNodeKind::Stash => {
             let side = radius * 0.9;
-            window.paint_quad(quad(
-                square(side),
-                px(2.),
-                fill,
-                px(0.),
-                fill,
-                BorderStyle::Solid,
-            ));
+            window.paint_quad(gpui_kit::fill(square(side), fill).corner_radii(px(2.)));
         }
         GraphNodeKind::WorkingTree => {
             window.paint_quad(quad(
@@ -670,14 +649,8 @@ fn paint_row(
         for step in 0..3 {
             let y = top + height * (0.3 + 0.2 * step as f32);
             let dot = px(1.25);
-            window.paint_quad(quad(
-                Bounds::new(point(x - dot, y - dot), size(dot * 2., dot * 2.)),
-                dot,
-                fade,
-                px(0.),
-                fade,
-                BorderStyle::Solid,
-            ));
+            let marker = Bounds::new(point(x - dot, y - dot), size(dot * 2., dot * 2.));
+            window.paint_quad(gpui_kit::fill(marker, fade).corner_radii(dot));
         }
     }
 }

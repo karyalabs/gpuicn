@@ -286,16 +286,16 @@ impl gpui_kit::RenderOnce for ShowMore {
                 handler(&next, window, cx);
             }
         });
-        let text_style = |element: gpui_kit::Div| {
+        fn text_style<T: Styled>(element: T, theme: &UiTheme) -> T {
             element
                 .flex()
                 .items_center()
                 .gap(theme.space(1.))
                 .text_size(theme.text(13.))
-                .line_height(text::line_height(&theme, theme.text(13.)))
+                .line_height(text::line_height(theme, theme.text(13.)))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(colors.link())
-        };
+                .text_color(theme.colors.link())
+        }
         let toggle = if self.divider {
             // A rule each side of an outlined button; the whole row clicks.
             let rule = || div().flex_1().h(gpui_kit::px(1.)).bg(colors.border);
@@ -310,7 +310,7 @@ impl gpui_kit::RenderOnce for ShowMore {
                 .rounded(theme.radius.sm)
                 .child(rule())
                 .child(
-                    text_style(div())
+                    text_style(div(), &theme)
                         .px(theme.space(2.5))
                         .py(theme.space(1.))
                         .rounded(theme.radius.sm)
@@ -327,15 +327,8 @@ impl gpui_kit::RenderOnce for ShowMore {
             div()
                 .flex()
                 .child(
-                    button
-                        .flex()
-                        .items_center()
-                        .gap(theme.space(1.))
+                    text_style(button, &theme)
                         .rounded(theme.radius.sm)
-                        .text_size(theme.text(13.))
-                        .line_height(text::line_height(&theme, theme.text(13.)))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(colors.link())
                         .hover(|style| style.underline())
                         .child(chevron)
                         .child(label),

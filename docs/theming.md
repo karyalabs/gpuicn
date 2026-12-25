@@ -198,8 +198,3 @@ version does not claim animated exits for every component.
 ## Source update note
 
 The shared animation clock uses `web-time = "1.1"`, the same cross-platform clock used by GPUI. Keep that dependency in the consuming app; native `std::time::Instant::now()` panics in a browser WASM build.
-
-Input, numeric input, selectors, slider and OTP controls now take retained Kit state.
-Keep those entities and their event subscriptions in the owning view. Dialogs and
-drawers take a retained `DialogHandle`; keep the host mounted to restore focus after
-closing. The catalog's compile-checked examples show each new signature.

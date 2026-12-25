@@ -1,5 +1,3 @@
-//! The skeleton catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -31,8 +29,4 @@ impl Showcase {
             .child(message("preview.skeleton.first", &[1., 0.6]))
             .child(message("preview.skeleton.second", &[0.8]))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.skeleton_preview(window, cx).into_any_element()
 }

@@ -1,5 +1,3 @@
-//! The slider catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -20,8 +18,4 @@ impl Showcase {
             .child("Volume")
             .child(Slider::new(&state).aria_label("Volume"))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.slider_preview(window, cx).into_any_element()
 }

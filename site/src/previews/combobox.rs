@@ -1,5 +1,3 @@
-//! The combobox catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -23,8 +21,4 @@ impl Showcase {
             .placeholder("Search a fruit…")
             .w(px(240.))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.combobox_preview(window, cx).into_any_element()
 }

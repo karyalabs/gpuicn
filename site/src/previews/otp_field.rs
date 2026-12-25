@@ -1,5 +1,3 @@
-//! The otp field catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -12,8 +10,4 @@ impl Showcase {
             .child("Enter the six-digit code")
             .child(OtpField::new(&state).aria_label("Verification code"))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.otp_field_preview(window, cx).into_any_element()
 }

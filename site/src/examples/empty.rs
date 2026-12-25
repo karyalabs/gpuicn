@@ -1,5 +1,3 @@
-//! Empty examples.
-
 use crate::*;
 
 /// Without an action

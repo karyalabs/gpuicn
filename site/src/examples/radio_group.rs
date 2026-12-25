@@ -1,5 +1,3 @@
-//! Radio Group examples.
-
 use crate::*;
 
 /// Plans

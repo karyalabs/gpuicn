@@ -12,7 +12,6 @@ const fresh = components.filter(isNew).length
   pageTitle="GPUI Components for Rust"
   part="Reference"
   lede={`${components.length} components in ${categories.length} groups, ${fresh} of them new in recent releases. Every one has a live preview, a usage example, its API and platform notes.`}
-  current={u("/components/")}
 >
   <div class="finder" slot="head">
     <label class="finder__field">
@@ -102,9 +101,6 @@ const fresh = components.filter(isNew).length
   .group {
     margin-top: 2.5rem;
     scroll-margin-top: calc(var(--head) + 1rem);
-  }
-  .group[hidden] {
-    display: none;
   }
   .group__head {
     display: flex;

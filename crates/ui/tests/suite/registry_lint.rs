@@ -11,9 +11,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 struct Rule {
     name: &'static str,
-    /// A file matches when every needle occurs in it (not necessarily on one line).
-    needles_in_file: &'static [&'static str],
-    /// Counted per line; when empty, the file-level match counts once.
+    /// Counted per line.
     needles_per_line: &'static [&'static str],
     /// Lines containing any of these are not counted (color alpha is not element opacity).
     skip_lines_with: &'static [&'static str],
@@ -30,7 +28,6 @@ const PRIMITIVES: &str = "theme/primitives.rs";
 const RULES: &[Rule] = &[
     Rule {
         name: "raw-color",
-        needles_in_file: &[],
         needles_per_line: &[
             "hsla(",
             "rgb(0x",
@@ -47,7 +44,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "raw-text-size",
-        needles_in_file: &[],
         needles_per_line: &[
             "text_size(px(",
             "* text_scale)",
@@ -61,7 +57,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "disabled-literal",
-        needles_in_file: &[],
         needles_per_line: &["opacity(0.5)", "opacity(0.50)"],
         skip_lines_with: &["colors."],
         needles_within: None,
@@ -70,7 +65,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "mode-branch",
-        needles_in_file: &[],
         needles_per_line: &["ThemeMode::Dark"],
         skip_lines_with: &[],
         needles_within: None,
@@ -79,7 +73,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "popover-surface",
-        needles_in_file: &[],
         needles_per_line: &[
             ".bg(t.colors.popover)",
             ".bg(theme.colors.popover)",
@@ -92,7 +85,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "image-clip",
-        needles_in_file: &[],
         needles_per_line: &[],
         skip_lines_with: &[],
         needles_within: Some(("img(", ".rounded", 6)),
@@ -103,7 +95,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "image-animation",
-        needles_in_file: &[],
         needles_per_line: &[" img(", "(img(", "\timg("],
         skip_lines_with: &["//"],
         needles_within: None,
@@ -112,7 +103,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "hover-state",
-        needles_in_file: &[],
         needles_per_line: &["\"hovered\""],
         skip_lines_with: &[],
         needles_within: None,
@@ -121,7 +111,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "key-glyph",
-        needles_in_file: &[],
         needles_per_line: &["⌘", "⇧", "⌥", "⌃"],
         skip_lines_with: &[],
         needles_within: None,
@@ -130,7 +119,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "crate-private",
-        needles_in_file: &[],
         needles_per_line: &["pub(crate)", "pub(super)"],
         skip_lines_with: &[],
         needles_within: None,
@@ -139,7 +127,6 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "manual-focus-style",
-        needles_in_file: &[],
         needles_per_line: &[".when(focused"],
         skip_lines_with: &[],
         needles_within: None,
@@ -181,9 +168,6 @@ fn non_test(source: &str) -> &str {
 
 fn count(rule: &Rule, source: &str) -> usize {
     let source = non_test(source);
-    if !rule.needles_in_file.iter().all(|n| source.contains(n)) {
-        return 0;
-    }
     if let Some((opener, follower, within)) = rule.needles_within {
         let lines: Vec<&str> = source.lines().collect();
         return lines
@@ -196,9 +180,6 @@ fn count(rule: &Rule, source: &str) -> usize {
                         .any(|next| next.contains(follower))
             })
             .count();
-    }
-    if rule.needles_per_line.is_empty() {
-        return 1;
     }
     source
         .lines()

@@ -1,5 +1,3 @@
-//! Tooltip examples.
-
 use crate::*;
 
 /// Icon buttons

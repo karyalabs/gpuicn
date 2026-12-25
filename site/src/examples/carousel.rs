@@ -1,5 +1,3 @@
-//! Carousel examples.
-
 use crate::*;
 
 fn slide(label: &'static str, detail: &'static str, cx: &App) -> impl IntoElement {

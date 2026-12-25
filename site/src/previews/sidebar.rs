@@ -1,5 +1,3 @@
-//! The sidebar catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -65,13 +63,10 @@ impl Showcase {
             .into_iter()
             .enumerate()
             .map(|(index, label)| {
-                let view = cx.entity().downgrade();
-                MenuItem::new(label, label).on_click(move |_, _, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.sidebar_workspace = index;
-                        cx.notify();
-                    });
-                })
+                MenuItem::new(label, label).on_click(cx.listener(move |this, _, _, cx| {
+                    this.sidebar_workspace = index;
+                    cx.notify();
+                }))
             })
             .collect::<Vec<_>>();
         let state = window
@@ -80,26 +75,19 @@ impl Showcase {
             })
             .read(cx)
             .clone();
-        let team_menu = sidebar_dropdown(&state, "Switch workspace", collapsed, cx).trigger(
+        let trigger = |tile: gpui_kit::Div, title: &'static str, subtitle: &'static str| {
             div()
                 .flex_row_in(t.direction)
                 .w_full()
                 .items_center()
                 .gap(s * 2_f32)
                 .child(
-                    div()
-                        .size(s * 8_f32)
+                    tile.size(s * 8_f32)
                         .flex_shrink_0()
                         .rounded(t.radius.lg)
-                        .bg(t.colors.sidebar_primary)
                         .flex()
                         .items_center()
-                        .justify_center()
-                        .child(
-                            lucide(LucideIcon::Command)
-                                .size(s * 4_f32)
-                                .text_color(t.colors.sidebar_primary_foreground),
-                        ),
+                        .justify_center(),
                 )
                 .when(!collapsed, |el| {
                     el.child(
@@ -113,14 +101,14 @@ impl Showcase {
                                     .truncate()
                                     .font_weight(FontWeight::MEDIUM)
                                     .line_height(px(17.5) * t.text_scale)
-                                    .child(workspace),
+                                    .child(title),
                             )
                             .child(
                                 div()
                                     .truncate()
                                     .text_size(px(12.) * t.text_scale)
                                     .line_height(px(16.) * t.text_scale)
-                                    .child("Enterprise"),
+                                    .child(subtitle),
                             ),
                     )
                     .child(
@@ -128,8 +116,18 @@ impl Showcase {
                             .size(s * 4_f32)
                             .text_color(t.colors.sidebar_foreground),
                     )
-                }),
-        );
+                })
+        };
+        let team_menu =
+            sidebar_dropdown(&state, "Switch workspace", collapsed, cx).trigger(trigger(
+                div().bg(t.colors.sidebar_primary).child(
+                    lucide(LucideIcon::Command)
+                        .size(s * 4_f32)
+                        .text_color(t.colors.sidebar_primary_foreground),
+                ),
+                workspace,
+                "Enterprise",
+            ));
         let header = div().flex().flex_col().gap(s * 2_f32).child(team_menu);
         let mut menu = sidebar_menu();
         let loading = example == "loading" && !self.sidebar_loaded;
@@ -241,15 +239,10 @@ impl Showcase {
             }
         }
         let items = vec![
-            MenuItem::new("view-profile", "View profile").on_click({
-                let view = cx.entity().downgrade();
-                move |_, _, cx| {
-                    let _ = view.update(cx, |this, cx| {
-                        this.sidebar_note = "Alex Morgan · alex@example.com".into();
-                        cx.notify();
-                    });
-                }
-            }),
+            MenuItem::new("view-profile", "View profile").on_click(cx.listener(|this, _, _, cx| {
+                this.sidebar_note = "Alex Morgan · alex@example.com".into();
+                cx.notify();
+            })),
             MenuItem::new("notifications", "Notifications").checked(true),
         ];
         let state = window
@@ -258,55 +251,16 @@ impl Showcase {
             })
             .read(cx)
             .clone();
-        let account = sidebar_dropdown(&state, "Account menu", collapsed, cx).trigger(
+        let account = sidebar_dropdown(&state, "Account menu", collapsed, cx).trigger(trigger(
             div()
-                .flex_row_in(t.direction)
-                .w_full()
-                .items_center()
-                .gap(s * 2_f32)
-                .child(
-                    div()
-                        .size(s * 8_f32)
-                        .flex_shrink_0()
-                        .rounded(t.radius.lg)
-                        .bg(t.colors.sidebar_accent)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(12.) * t.text_scale)
-                        .line_height(px(16.) * t.text_scale)
-                        .font_weight(FontWeight::MEDIUM)
-                        .child("AM"),
-                )
-                .when(!collapsed, |el| {
-                    el.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .line_height(px(17.5) * t.text_scale)
-                                    .child("Alex Morgan"),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(12.) * t.text_scale)
-                                    .line_height(px(16.) * t.text_scale)
-                                    .child("alex@example.com"),
-                            ),
-                    )
-                    .child(
-                        lucide(LucideIcon::ChevronsUpDown)
-                            .size(s * 4_f32)
-                            .text_color(t.colors.sidebar_foreground),
-                    )
-                }),
-        );
+                .bg(t.colors.sidebar_accent)
+                .text_size(px(12.) * t.text_scale)
+                .line_height(px(16.) * t.text_scale)
+                .font_weight(FontWeight::MEDIUM)
+                .child("AM"),
+            "Alex Morgan",
+            "alex@example.com",
+        ));
         navigation = navigation.footer(
             div()
                 .flex()
@@ -567,15 +521,10 @@ impl Showcase {
                                         Switch::new("mail.unread")
                                             .aria_label("Show unread messages only")
                                             .checked(self.sidebar_unread)
-                                            .on_change({
-                                                let view = cx.entity().downgrade();
-                                                move |checked, _, cx| {
-                                                    let _ = view.update(cx, |this, cx| {
-                                                        this.sidebar_unread = *checked;
-                                                        cx.notify();
-                                                    });
-                                                }
-                                            }),
+                                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                                this.sidebar_unread = *checked;
+                                                cx.notify();
+                                            })),
                                     ),
                             ),
                     )
@@ -928,8 +877,4 @@ impl Showcase {
             .collapsible(SidebarCollapsible::Offcanvas)
             .rail(true)
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.sidebar_preview(window, cx).into_any_element()
 }

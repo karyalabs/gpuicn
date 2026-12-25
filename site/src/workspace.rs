@@ -13,15 +13,11 @@ use gpuicn::{
 gpui_kit::actions!(workspace, [Quit, OpenGallery]);
 
 fn workspace_data_path(
-    override_path: Option<std::path::PathBuf>,
     home: &std::path::Path,
     xdg_data_home: Option<&std::path::Path>,
     linux: bool,
     path_exists: impl Fn(&std::path::Path) -> bool,
 ) -> std::path::PathBuf {
-    if let Some(path) = override_path {
-        return path;
-    }
     let legacy = home.join("Library/Application Support/gpuicn Workspace/workspace.json");
     if !linux {
         return legacy;
@@ -62,7 +58,6 @@ pub(super) fn launch(cx: &mut App) {
             let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("home directory"));
             let xdg_data_home = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from);
             workspace_data_path(
-                None,
                 &home,
                 xdg_data_home.as_deref(),
                 cfg!(target_os = "linux"),
@@ -210,14 +205,16 @@ impl Workspace {
             editing_note: false,
             editing_title: false,
         };
-        view.select_task(
-            view.data
-                .tasks
-                .iter()
-                .find(|t| t.project == project && !t.done)
-                .map(|t| t.id),
-        );
+        view.select_task(view.first_open_task(project));
         view
+    }
+
+    fn first_open_task(&self, project: u64) -> Option<u64> {
+        self.data
+            .tasks
+            .iter()
+            .find(|t| t.project == project && !t.done)
+            .map(|t| t.id)
     }
 
     fn persist(&mut self, message: &str, cx: &mut Context<Self>) {
@@ -287,10 +284,7 @@ impl Workspace {
             return false;
         }
         let was_unsaved = self.unsaved;
-        let previous = self
-            .selected
-            .and_then(|id| self.data.tasks.iter().find(|task| task.id == id))
-            .cloned();
+        let previous = self.data.tasks.clone();
         if let Some(task) = self
             .selected
             .and_then(|id| self.data.tasks.iter_mut().find(|task| task.id == id))
@@ -301,15 +295,7 @@ impl Workspace {
         self.persist("Task updated", cx);
         if self.unsaved {
             // A failed Save must leave drafts editable and discardable.
-            if let Some(previous) = previous
-                && let Some(task) = self
-                    .data
-                    .tasks
-                    .iter_mut()
-                    .find(|task| task.id == previous.id)
-            {
-                *task = previous;
-            }
+            self.data.tasks = previous;
             self.unsaved = was_unsaved;
             return false;
         }
@@ -321,13 +307,7 @@ impl Workspace {
         self.project = id;
         self.chat_scroll.scroll_to_bottom();
         self.search.clear();
-        self.select_task(
-            self.data
-                .tasks
-                .iter()
-                .find(|t| t.project == id && !t.done)
-                .map(|t| t.id),
-        );
+        self.select_task(self.first_open_task(id));
         cx.notify();
     }
 
@@ -1043,22 +1023,14 @@ fn tag(label: impl Into<SharedString>, foreground: Rgba, background: Rgba) -> gp
 }
 
 pub(super) fn workspace_theme(mode: ThemeMode) -> UiTheme {
-    let mut theme = if mode == ThemeMode::Dark {
-        UiTheme::neutral_dark()
+    let (mut theme, background, foreground) = if mode == ThemeMode::Dark {
+        (UiTheme::neutral_dark(), 0x000000, 0xffffff)
     } else {
-        UiTheme::neutral_light()
+        (UiTheme::neutral_light(), 0xffffff, 0x000000)
     };
     let c = &mut theme.colors;
-    c.background = rgb(if mode == ThemeMode::Dark {
-        0x000000
-    } else {
-        0xffffff
-    });
-    c.foreground = rgb(if mode == ThemeMode::Dark {
-        0xffffff
-    } else {
-        0x000000
-    });
+    c.background = rgb(background);
+    c.foreground = rgb(foreground);
     c.primary = c.foreground;
     c.primary_foreground = c.background;
     c.ring = c.foreground;
@@ -1095,6 +1067,11 @@ impl Render for Workspace {
             .filter(|t| t.project == self.project && t.done)
             .count();
         let dark = theme.mode == ThemeMode::Dark;
+        let (status_icon, status_color) = if self.error.is_some() {
+            (LucideIcon::CircleAlert, c.destructive)
+        } else {
+            (LucideIcon::Check, c.muted_foreground)
+        };
         let mut sidebar = Sidebar::new("workspace.navigation", "Workspace projects")
             .content_padding(px(12.))
             .header(
@@ -1428,29 +1405,13 @@ impl Render for Workspace {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(icon(
-                        if self.error.is_some() {
-                            LucideIcon::CircleAlert
-                        } else {
-                            LucideIcon::Check
-                        },
-                        12.,
-                        if self.error.is_some() {
-                            c.destructive
-                        } else {
-                            c.muted_foreground
-                        },
-                    ))
+                    .child(icon(status_icon, 12., status_color))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .text_size(px(11.))
-                            .text_color(if self.error.is_some() {
-                                c.destructive
-                            } else {
-                                c.muted_foreground
-                            })
+                            .text_color(status_color)
                             .child(self.error.clone().unwrap_or_else(|| {
                                 if self.details_changed() {
                                     "Unsaved task edits".into()
@@ -1587,12 +1548,24 @@ impl Render for Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audit_tests::test_app;
     use gpui_kit::{Modifiers, TestAppContext, VisualTestContext};
+
+    fn press_enter(cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes("enter");
+        cx.update(|window, cx| {
+            window.dispatch_event(
+                gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
+                    keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
+                }),
+                cx,
+            );
+        });
+    }
 
     #[test]
     fn linux_data_path_prefers_absolute_xdg_home() {
         let path = workspace_data_path(
-            None,
             std::path::Path::new("/home/arya"),
             Some(std::path::Path::new("/data/arya")),
             true,
@@ -1607,7 +1580,6 @@ mod tests {
     #[test]
     fn linux_data_path_ignores_relative_xdg_home() {
         let path = workspace_data_path(
-            None,
             std::path::Path::new("/home/arya"),
             Some(std::path::Path::new("relative")),
             true,
@@ -1620,36 +1592,19 @@ mod tests {
     }
 
     #[test]
-    fn workspace_data_path_preserves_explicit_override() {
-        let path = workspace_data_path(
-            Some("relative/custom.json".into()),
-            std::path::Path::new("/home/arya"),
-            None,
-            true,
-            |_| false,
-        );
-        assert_eq!(path, std::path::Path::new("relative/custom.json"));
-    }
-
-    #[test]
     fn linux_data_path_reuses_existing_legacy_data() {
         let legacy = std::path::Path::new(
             "/home/arya/Library/Application Support/gpuicn Workspace/workspace.json",
         );
-        let path = workspace_data_path(
-            None,
-            std::path::Path::new("/home/arya"),
-            None,
-            true,
-            |path| path == legacy,
-        );
+        let path = workspace_data_path(std::path::Path::new("/home/arya"), None, true, |path| {
+            path == legacy
+        });
         assert_eq!(path, legacy);
     }
 
     #[test]
     fn non_linux_data_path_keeps_existing_location() {
         let path = workspace_data_path(
-            None,
             std::path::Path::new("/Users/arya"),
             Some(std::path::Path::new("/ignored")),
             false,
@@ -1714,15 +1669,7 @@ mod tests {
         );
         visual.simulate_keystrokes("tab");
         visual.update(|window, cx| window.draw(cx).clear(cx));
-        visual.simulate_keystrokes("enter");
-        visual.update(|window, cx| {
-            window.dispatch_event(
-                gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
-                    keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
-                }),
-                cx,
-            );
-        });
+        press_enter(&mut visual);
         cx.run_until_parked();
         assert!(
             cx.read_window(&window, |view, cx| view.read(cx).pending.is_none())
@@ -1765,14 +1712,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("workspace.json");
         let (store, data, error) = Store::open(path.clone());
-        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-        // an app is dropped after its test scheduler.
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| {
-            gpuicn::init(cx);
-            UiTheme::set(cx, workspace_theme(ThemeMode::Light));
-        });
+        let (_dispatcher, mut cx) = test_app(workspace_theme(ThemeMode::Light));
         let window = cx.add_window(|_, cx| Workspace::new(store, data, error, cx));
         let mut visual = VisualTestContext::from_window(window.into(), &cx);
         visual.simulate_resize(size(px(1240.), px(800.)));
@@ -1785,15 +1725,7 @@ mod tests {
                 .unwrap()
         );
         visual.update(|window, cx| window.draw(cx).clear(cx));
-        visual.simulate_keystrokes("enter");
-        visual.update(|window, cx| {
-            window.dispatch_event(
-                gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
-                    keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
-                }),
-                cx,
-            );
-        });
+        press_enter(&mut visual);
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert!(
             cx.read_window(&window, |view, cx| view.read(cx).sidebar.open)
@@ -1851,15 +1783,7 @@ mod tests {
         );
         visual.simulate_keystrokes("backspace");
         visual.update(|window, cx| window.draw(cx).clear(cx));
-        visual.simulate_keystrokes("enter");
-        visual.update(|window, cx| {
-            window.dispatch_event(
-                gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
-                    keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
-                }),
-                cx,
-            );
-        });
+        press_enter(&mut visual);
         cx.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let (_, saved, error) = Store::open(path.clone());
@@ -1919,15 +1843,7 @@ mod tests {
         cx.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
         visual.update(|window, cx| window.draw(cx).clear(cx));
-        visual.simulate_keystrokes("enter");
-        visual.update(|window, cx| {
-            window.dispatch_event(
-                gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
-                    keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
-                }),
-                cx,
-            );
-        });
+        press_enter(&mut visual);
         cx.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
         // Sending a message must leave the new composer ready to type.
@@ -1935,15 +1851,7 @@ mod tests {
         cx.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
         visual.update(|window, cx| window.draw(cx).clear(cx));
-        visual.simulate_keystrokes("enter");
-        visual.update(|window, cx| {
-            window.dispatch_event(
-                gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
-                    keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
-                }),
-                cx,
-            );
-        });
+        press_enter(&mut visual);
         cx.run_until_parked();
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let (_, saved, error) = Store::open(path);

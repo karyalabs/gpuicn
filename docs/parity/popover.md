@@ -14,7 +14,3 @@ moving focus, and the pointer can move into the popup to use it; it closes
 Click, Enter or Space opens it and moves focus into it, a non-modal dialog,
 and it then stays open until Escape, a click outside or the trigger again;
 Escape returns focus to the trigger. `on_open_change` reports every change.
-
-The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
-exact exit animations and cross-platform screen-reader parity are not implied by
-the native component.

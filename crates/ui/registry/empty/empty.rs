@@ -8,7 +8,7 @@ use gpui_kit::{
 use super::theme::UiTheme;
 
 /// A centered empty state with optional header and content slots.
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct Empty {
     style: gpui_kit::StyleRefinement,
     header: Option<EmptyHeader>,
@@ -19,12 +19,7 @@ pub struct Empty {
 impl Empty {
     /// Creates an empty state without a visible background or border.
     pub fn new() -> Self {
-        Self {
-            style: Default::default(),
-            header: None,
-            content: None,
-            children: vec![],
-        }
+        Self::default()
     }
 
     /// Sets the media and copy shown above the content.
@@ -37,12 +32,6 @@ impl Empty {
     pub fn content(mut self, content: EmptyContent) -> Self {
         self.content = Some(content);
         self
-    }
-}
-
-impl Default for Empty {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -86,7 +75,7 @@ impl RenderOnce for Empty {
 }
 
 /// The media, title, and description of an [`Empty`] state.
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct EmptyHeader {
     style: gpui_kit::StyleRefinement,
     media: Option<EmptyMedia>,
@@ -97,12 +86,7 @@ pub struct EmptyHeader {
 impl EmptyHeader {
     /// Creates a centered header with no slots configured.
     pub fn new() -> Self {
-        Self {
-            style: Default::default(),
-            media: None,
-            title: None,
-            description: None,
-        }
+        Self::default()
     }
 
     /// Sets the optional image, icon, or custom media.
@@ -121,12 +105,6 @@ impl EmptyHeader {
     pub fn description(mut self, description: EmptyDescription) -> Self {
         self.description = Some(description);
         self
-    }
-}
-
-impl Default for EmptyHeader {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -168,7 +146,7 @@ pub enum EmptyMediaVariant {
 }
 
 /// A media slot for an icon, image, avatar, or custom element.
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct EmptyMedia {
     style: gpui_kit::StyleRefinement,
     variant: EmptyMediaVariant,
@@ -178,23 +156,13 @@ pub struct EmptyMedia {
 impl EmptyMedia {
     /// Creates an unframed media slot.
     pub fn new() -> Self {
-        Self {
-            style: Default::default(),
-            variant: EmptyMediaVariant::Default,
-            children: vec![],
-        }
+        Self::default()
     }
 
     /// Sets the media treatment without changing its content.
     pub fn with_variant(mut self, variant: EmptyMediaVariant) -> Self {
         self.variant = variant;
         self
-    }
-}
-
-impl Default for EmptyMedia {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -233,7 +201,7 @@ impl RenderOnce for EmptyMedia {
 }
 
 /// The primary message in an [`Empty`] state.
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct EmptyTitle {
     style: gpui_kit::StyleRefinement,
     children: Vec<AnyElement>,
@@ -242,16 +210,7 @@ pub struct EmptyTitle {
 impl EmptyTitle {
     /// Creates an empty title slot.
     pub fn new() -> Self {
-        Self {
-            style: Default::default(),
-            children: vec![],
-        }
-    }
-}
-
-impl Default for EmptyTitle {
-    fn default() -> Self {
-        Self::new()
+        Self::default()
     }
 }
 
@@ -283,7 +242,7 @@ impl RenderOnce for EmptyTitle {
 }
 
 /// Supporting text or rich content for an [`Empty`] state.
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct EmptyDescription {
     style: gpui_kit::StyleRefinement,
     children: Vec<AnyElement>,
@@ -292,16 +251,7 @@ pub struct EmptyDescription {
 impl EmptyDescription {
     /// Creates a muted description slot.
     pub fn new() -> Self {
-        Self {
-            style: Default::default(),
-            children: vec![],
-        }
-    }
-}
-
-impl Default for EmptyDescription {
-    fn default() -> Self {
-        Self::new()
+        Self::default()
     }
 }
 
@@ -333,7 +283,7 @@ impl RenderOnce for EmptyDescription {
 }
 
 /// Application-owned actions or supporting content below an [`EmptyHeader`].
-#[derive(IntoElement)]
+#[derive(Default, IntoElement)]
 pub struct EmptyContent {
     style: gpui_kit::StyleRefinement,
     children: Vec<AnyElement>,
@@ -342,16 +292,7 @@ pub struct EmptyContent {
 impl EmptyContent {
     /// Creates a centered content column.
     pub fn new() -> Self {
-        Self {
-            style: Default::default(),
-            children: vec![],
-        }
-    }
-}
-
-impl Default for EmptyContent {
-    fn default() -> Self {
-        Self::new()
+        Self::default()
     }
 }
 

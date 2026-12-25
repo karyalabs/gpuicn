@@ -111,10 +111,6 @@ impl Positions {
         self.maps.iter().rev().find_map(|map| map.get(id))
     }
 
-    fn contains_key(&self, id: &ElementId) -> bool {
-        self.get(id).is_some()
-    }
-
     /// Adds an ID the caller has checked is not present.
     fn insert_new(&mut self, id: ElementId, index: usize) {
         if self.maps.last().is_none_or(|map| map.len() == CHUNK) {
@@ -123,13 +119,6 @@ impl Positions {
         if let Some(map) = self.maps.last_mut() {
             map.insert(id, index);
         }
-    }
-}
-
-impl std::ops::Index<&ElementId> for Positions {
-    type Output = usize;
-    fn index(&self, id: &ElementId) -> &usize {
-        self.get(id).expect("no row has this ID")
     }
 }
 
@@ -248,6 +237,15 @@ struct Data {
     height: Pixels,
 }
 
+impl Data {
+    /// Whether a row with this ID exists and is not disabled.
+    fn enabled(&self, id: &ElementId) -> bool {
+        self.positions
+            .get(id)
+            .is_some_and(|index| !self.items[*index].disabled)
+    }
+}
+
 /// Caller-owned retained list state. Clones refer to the same state, like GPUI's
 /// scroll handles. Use a separate state for each independently scrolling list.
 #[derive(Clone)]
@@ -355,7 +353,7 @@ impl VirtualListState {
         let start = data.items.len();
         let mut added = HashSet::with_capacity(items.len());
         for item in &items {
-            if data.positions.contains_key(&item.id) || !added.insert(&item.id) {
+            if data.positions.get(&item.id).is_some() || !added.insert(&item.id) {
                 return Err(DuplicateListItemId(item.id.clone()));
             }
         }
@@ -395,11 +393,7 @@ impl VirtualListState {
         let mut data = self.data.borrow_mut();
         data.selected.clear();
         for id in ids {
-            if data
-                .positions
-                .get(&id)
-                .is_some_and(|i| !data.items[*i].disabled)
-            {
+            if data.enabled(&id) {
                 data.selected.insert(id);
                 if data.mode == ListSelectionMode::Single {
                     break;
@@ -430,7 +424,7 @@ impl VirtualListState {
         let mut rows: Vec<(usize, &ElementId)> = data
             .selected
             .iter()
-            .map(|id| (data.positions[id], id))
+            .map(|id| (*data.positions.get(id).expect("no row has this ID"), id))
             .collect();
         rows.sort_unstable_by_key(|(row, _)| *row);
         rows.into_iter().map(|(_, id)| id.clone()).collect()
@@ -885,11 +879,7 @@ impl RenderOnce for VirtualList {
                                 {
                                     return;
                                 }
-                                let valid = down_state
-                                    .index_of(&down_id)
-                                    .and_then(|i| down_state.item(i))
-                                    .is_some_and(|item| !item.disabled);
-                                if !valid {
+                                if !down_state.data.borrow().enabled(&down_id) {
                                     return;
                                 }
                                 down_focus.focus(window, cx);
@@ -925,10 +915,7 @@ impl RenderOnce for VirtualList {
                             })
                             .on_click(move |event, window, cx| {
                                 if event.click_count() == 2
-                                    && activate_state
-                                        .index_of(&id)
-                                        .and_then(|i| activate_state.item(i))
-                                        .is_some_and(|item| !item.disabled)
+                                    && activate_state.data.borrow().enabled(&id)
                                     && let Some(change) = &activate_change
                                 {
                                     change(&VirtualListEvent::Activate(id.clone()), window, cx);
@@ -945,11 +932,7 @@ impl RenderOnce for VirtualList {
                                 let focus = focus.clone();
                                 let change = change.clone();
                                 element = element.on_a11y_action(action, move |_, window, cx| {
-                                    let valid = state
-                                        .index_of(&id)
-                                        .and_then(|i| state.item(i))
-                                        .is_some_and(|item| !item.disabled);
-                                    if !valid {
+                                    if !state.data.borrow().enabled(&id) {
                                         return;
                                     }
                                     let event = if action == gpui_kit::accesskit::Action::Focus {
@@ -959,15 +942,13 @@ impl RenderOnce for VirtualList {
                                         state.select(&id, ListSelectionGesture::Replace);
                                         VirtualListEvent::SelectionChanged
                                     };
-                                    {
-                                        focus.focus(window, cx);
-                                        if let Some(index) = state.index_of(&id) {
-                                            state.reveal_nearest(index);
-                                        }
-                                        cx.notify(view);
-                                        if let Some(change) = &change {
-                                            change(&event, window, cx);
-                                        }
+                                    focus.focus(window, cx);
+                                    if let Some(index) = state.index_of(&id) {
+                                        state.reveal_nearest(index);
+                                    }
+                                    cx.notify(view);
+                                    if let Some(change) = &change {
+                                        change(&event, window, cx);
                                     }
                                 });
                             }
@@ -1185,67 +1166,65 @@ mod tests {
 
     #[test]
     fn large_list_virtualizes_reveals_and_handles_real_keyboard_and_pointer_input() {
-        {
-            // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
-            // an app is dropped after its test scheduler.
-            let dispatcher = gpui_kit::TestDispatcher::new(0);
-            let mut cx = TestAppContext::build(dispatcher.clone(), None);
-            cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
-            let state = VirtualListState::new(
-                (0..100_000u64)
-                    .map(|i| ListItem::new(("row", i), format!("Row {i}")).disabled(i == 2))
-                    .collect(),
-            )
-            .unwrap();
-            state.set_selection_mode(ListSelectionMode::Multiple);
-            let window = cx.add_window({
-                let state = state.clone();
-                move |_, _| View {
-                    state,
-                    activated: None,
-                }
-            });
-            let mut visual = VisualTestContext::from_window(window.into(), &cx);
-            visual.simulate_resize(size(px(480.), px(320.)));
-            let draw = |cx: &mut TestAppContext| {
-                cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-                    .unwrap();
-            };
-            draw(&mut cx);
-            assert!(
-                state.rows_rendered() > 0 && state.rows_rendered() < 40,
-                "{} rows built",
-                state.rows_rendered()
-            );
-            visual.simulate_click(point(px(60.), px(15.)), Modifiers::default());
-            visual.simulate_keystrokes("down shift-down");
-            draw(&mut cx);
-            assert_eq!(state.selected(), [id(1), id(3)]);
-            assert_eq!(state.focused(), Some(id(3)));
-            visual.simulate_keystrokes("enter");
-            assert_eq!(
-                cx.read_window(&window, |view, cx| view.read(cx).activated.clone())
-                    .unwrap(),
-                Some(id(3))
-            );
-            state.reveal(&id(99_999));
-            draw(&mut cx);
-            assert!(state.scroll_top().item_ix <= 99_999 && state.scroll_top().item_ix >= 99_989);
-            assert!(state.rows_rendered() < 40);
-            visual.simulate_keystrokes("end");
-            draw(&mut cx);
-            assert_eq!(state.focused(), Some(id(99_999)));
-            assert!(state.scroll_top().item_ix <= 99_999 && state.scroll_top().item_ix >= 99_989);
-            visual.simulate_keystrokes("home");
-            draw(&mut cx);
-            assert_eq!(state.focused(), Some(id(0)));
-            // Let GPUI Kit's scrollbar idle timer release its runtime handle.
-            cx.run_until_parked();
-            cx.update_window(window.into(), |_, window, _| window.remove_window())
+        // Declared first so it is dropped after `cx`: GPUI Kit 0.8 deadlocks when
+        // an app is dropped after its test scheduler.
+        let dispatcher = gpui_kit::TestDispatcher::new(0);
+        let mut cx = TestAppContext::build(dispatcher.clone(), None);
+        cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
+        let state = VirtualListState::new(
+            (0..100_000u64)
+                .map(|i| ListItem::new(("row", i), format!("Row {i}")).disabled(i == 2))
+                .collect(),
+        )
+        .unwrap();
+        state.set_selection_mode(ListSelectionMode::Multiple);
+        let window = cx.add_window({
+            let state = state.clone();
+            move |_, _| View {
+                state,
+                activated: None,
+            }
+        });
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.simulate_resize(size(px(480.), px(320.)));
+        let draw = |cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
                 .unwrap();
-            cx.executor()
-                .advance_clock(std::time::Duration::from_secs(3));
-            cx.run_until_parked();
-        }
+        };
+        draw(&mut cx);
+        assert!(
+            state.rows_rendered() > 0 && state.rows_rendered() < 40,
+            "{} rows built",
+            state.rows_rendered()
+        );
+        visual.simulate_click(point(px(60.), px(15.)), Modifiers::default());
+        visual.simulate_keystrokes("down shift-down");
+        draw(&mut cx);
+        assert_eq!(state.selected(), [id(1), id(3)]);
+        assert_eq!(state.focused(), Some(id(3)));
+        visual.simulate_keystrokes("enter");
+        assert_eq!(
+            cx.read_window(&window, |view, cx| view.read(cx).activated.clone())
+                .unwrap(),
+            Some(id(3))
+        );
+        state.reveal(&id(99_999));
+        draw(&mut cx);
+        assert!(state.scroll_top().item_ix <= 99_999 && state.scroll_top().item_ix >= 99_989);
+        assert!(state.rows_rendered() < 40);
+        visual.simulate_keystrokes("end");
+        draw(&mut cx);
+        assert_eq!(state.focused(), Some(id(99_999)));
+        assert!(state.scroll_top().item_ix <= 99_999 && state.scroll_top().item_ix >= 99_989);
+        visual.simulate_keystrokes("home");
+        draw(&mut cx);
+        assert_eq!(state.focused(), Some(id(0)));
+        // Let GPUI Kit's scrollbar idle timer release its runtime handle.
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, _| window.remove_window())
+            .unwrap();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
     }
 }

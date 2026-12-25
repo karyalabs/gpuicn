@@ -1,5 +1,3 @@
-//! Message examples.
-
 use crate::*;
 
 /// Reactions

@@ -1,5 +1,3 @@
-//! Spinner examples.
-
 use crate::*;
 
 /// Sizes

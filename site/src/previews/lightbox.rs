@@ -1,5 +1,3 @@
-//! The lightbox catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -85,8 +83,4 @@ fn lightbox_images() -> Vec<LightboxImage> {
         )
         .caption("Sam in ~random, yesterday"),
     ]
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.lightbox_preview(window, cx).into_any_element()
 }

@@ -1,5 +1,3 @@
-//! The message catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -150,8 +148,4 @@ impl Showcase {
                     .child("The time stays in the gutter."),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.message_preview(window, cx).into_any_element()
 }

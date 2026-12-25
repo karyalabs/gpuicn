@@ -11,22 +11,6 @@ export type ComponentDocs = {
   modules: string[]
 }
 
-export type Setup = {
-  dependencies: string
-  config: string
-  aliases: string
-  starter: string
-  theme: string
-}
-
-export type Icon = {
-  name: string
-  rust: string
-  tags: string[]
-  categories: string[]
-  aliases: string[]
-}
-
 const documents = import.meta.glob<ComponentDocs>("../generated/components/*.json", {
   import: "default",
   eager: true,

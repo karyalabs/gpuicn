@@ -77,7 +77,7 @@ fn layout(commits: &[Commit]) -> Vec<GraphRow> {
     let mut lanes: Vec<Option<(usize, usize)>> = Vec::new(); // (expected commit, color)
     let mut colors = 0;
     let mut rows = Vec::with_capacity(commits.len());
-    for (index, commit) in commits.iter().enumerate() {
+    for commit in commits {
         let waiting: Vec<usize> = (0..lanes.len())
             .filter(|&l| lanes[l].is_some_and(|(id, _)| id == commit.id))
             .collect();
@@ -118,9 +118,6 @@ fn layout(commits: &[Commit]) -> Vec<GraphRow> {
         // with the first parent.
         for &l in &waiting {
             lanes[l] = None;
-        }
-        if index == 0 {
-            row.incoming.clear();
         }
         // Lanes that pass by this commit continue straight down.
         let passing: Vec<usize> = (0..lanes.len()).filter(|&l| lanes[l].is_some()).collect();
@@ -232,12 +229,4 @@ impl Showcase {
                 },
             ))
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.commit_graph_preview(window, cx).into_any_element()
 }

@@ -168,7 +168,6 @@ impl TooltipState {
 /// Use this on an existing interactive control to avoid nesting another button
 /// and tab stop. The host control must retain its own full accessible name.
 pub fn text_tooltip(label: gpui_kit::SharedString, cx: &mut App) -> gpui_kit::AnyView {
-    use gpui_kit::AppContext as _;
     cx.new(|_| TextTooltip(label)).into()
 }
 struct TextTooltip(gpui_kit::SharedString);
@@ -178,7 +177,6 @@ impl gpui_kit::Render for TextTooltip {
         _: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> impl gpui_kit::IntoElement {
-        use gpui_kit::ParentElement as _;
         let theme = UiTheme::read(cx);
         surface::tooltip(Tooltip::new("tooltip-content"), theme).child(
             div()
@@ -252,18 +250,18 @@ impl AnchoredTips {
         cx.global::<Self>()
     }
 
-    /// Takes the active tip if `take` says so, returning the view to redraw
-    /// when it had shown. The old tip is dropped outside the borrow.
-    fn take_active_if(cx: &mut App, take: impl FnOnce(&ActiveTip) -> bool) -> Option<EntityId> {
-        let taken = {
-            let mut active = Self::get(cx).active.borrow_mut();
-            if active.as_ref().is_some_and(take) {
-                active.take()
-            } else {
-                None
-            }
-        };
-        taken.and_then(|active| active.view.is_some().then_some(active.view_id))
+    /// Takes the active tip if `take` says so and redraws its view when it
+    /// had shown. The old tip is dropped outside the borrow.
+    fn take_active_if(cx: &mut App, take: impl FnOnce(&ActiveTip) -> bool) {
+        let taken = Self::get(cx)
+            .active
+            .borrow_mut()
+            .take_if(|active| take(active));
+        if let Some(active) = taken
+            && active.view.is_some()
+        {
+            cx.notify(active.view_id);
+        }
     }
 }
 
@@ -407,12 +405,9 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
         }
     }
     let Some(hit) = winner else {
-        let notify = AnchoredTips::take_active_if(cx, |active| {
+        AnchoredTips::take_active_if(cx, |active| {
             active.window == handle && !active.hitbox.is_hovered(window)
         });
-        if let Some(view_id) = notify {
-            cx.notify(view_id);
-        }
         return;
     };
     let keep = AnchoredTips::get(cx)
@@ -428,10 +423,7 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
     if keep {
         return;
     }
-    let prev_notify = AnchoredTips::take_active_if(cx, |_| true);
-    if let Some(prev_view) = prev_notify {
-        cx.notify(prev_view);
-    }
+    AnchoredTips::take_active_if(cx, |_| true);
     let delay = TooltipDefaults::global(cx).show_delay();
     let build = hit.build.clone();
     let trigger = hit.trigger;
@@ -468,43 +460,28 @@ fn hover_batch(batch: &[TriggerSpec], window: &mut Window, cx: &mut App) {
 
 fn exit_window(window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
-    let notify = AnchoredTips::take_active_if(cx, |active| active.window == handle);
-    if let Some(view_id) = notify {
-        cx.notify(view_id);
-    }
+    AnchoredTips::take_active_if(cx, |active| active.window == handle);
 }
 
 fn dismiss_active_if_hovered(window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
-    let target = cx.try_global::<AnchoredTips>().and_then(|tips| {
-        tips.active
-            .borrow()
-            .as_ref()
+    let Some(tips) = cx.try_global::<AnchoredTips>() else {
+        return;
+    };
+    let (view_id, view, _delay) = {
+        let mut active = tips.active.borrow_mut();
+        let Some(active) = active
+            .as_mut()
             .filter(|active| active.window == handle && active.hitbox.is_hovered(window))
-            .map(|active| (active.trigger, active.view_id))
-    });
-    if let Some((trigger, view_id)) = target
-        && dismiss(handle, trigger, cx)
-    {
+        else {
+            return;
+        };
+        active.dismissed = true;
+        (active.view_id, active.view.take(), active._delay.take())
+    };
+    if view.is_some() {
         cx.notify(view_id);
     }
-}
-
-fn dismiss(window: AnyWindowHandle, trigger: Bounds<Pixels>, cx: &mut App) -> bool {
-    let (had_view, _dropped) = {
-        let mut active = AnchoredTips::get(cx).active.borrow_mut();
-        match active.as_mut() {
-            Some(active) if active.is(window, trigger) => {
-                active.dismissed = true;
-                (
-                    active.view.is_some(),
-                    (active.view.take(), active._delay.take()),
-                )
-            }
-            _ => return false,
-        }
-    };
-    had_view
 }
 
 /// The tip placed on its side of the trigger with the arrow drawn from the
@@ -642,13 +619,7 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert!(visual.debug_bounds("tooltip-label").is_none());
         // Hover the first control while keyboard focus stays on the second.
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(10.), px(10.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.executor().advance_clock(Duration::from_millis(550));
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        show_at(visual, gpui_kit::point(px(10.), px(10.)));
         assert!(visual.debug_bounds("tooltip-label").is_some());
         visual.simulate_keystrokes("escape");
         assert!(visual.debug_bounds("tooltip-label").is_none());
@@ -685,10 +656,7 @@ mod tests {
         let (_, visual) = cx.add_window_view(|_, _| Probe);
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let mut show = |at: gpui_kit::Point<Pixels>| {
-            visual.simulate_mouse_move(at, None, Modifiers::default());
-            visual.executor().advance_clock(Duration::from_millis(550));
-            visual.run_until_parked();
-            visual.update(|window, cx| window.draw(cx).clear(cx));
+            show_at(visual, at);
             visual.debug_bounds("anchored-tooltip")
         };
 
@@ -728,10 +696,7 @@ mod tests {
         cx.update(super::super::theme::init);
         let (_, visual) = cx.add_window_view(|_, _| Probe);
         visual.update(|window, cx| window.draw(cx).clear(cx));
-        visual.simulate_mouse_move(gpui_kit::point(px(5.), px(20.)), None, Modifiers::default());
-        visual.executor().advance_clock(Duration::from_millis(550));
-        visual.run_until_parked();
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        show_at(visual, gpui_kit::point(px(5.), px(20.)));
         assert!(visual.debug_bounds("anchored-tooltip").is_some());
 
         // Out of the window across its left edge: no move lands outside the
@@ -784,54 +749,33 @@ mod tests {
         });
         visual.update(|window, cx| window.draw(cx).clear(cx));
         let baseline = renders.load(Ordering::Relaxed);
-
-        // Hover enters: starts timer, no view yet.
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(120.), px(120.)),
-            None,
-            Modifiers::default(),
-        );
-        // Leave before delay: should not notify.
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(300.), px(300.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(renders.load(Ordering::Relaxed), baseline);
-
-        // Re-enter and press before delay: should not notify, and cancels timer.
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(120.), px(120.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.simulate_mouse_down(
-            gpui_kit::point(px(120.), px(120.)),
-            gpui_kit::MouseButton::Left,
-            Modifiers::default(),
-        );
-        visual.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(renders.load(Ordering::Relaxed), baseline);
-
-        // Leave, re-enter, and scroll before delay: should not notify, and cancels timer.
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(300.), px(300.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(120.), px(120.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.simulate_event(gpui_kit::ScrollEvent {
-            position: gpui_kit::point(px(120.), px(120.)),
+        let inside = gpui_kit::point(px(120.), px(120.));
+        let outside = gpui_kit::point(px(300.), px(300.));
+        let scroll = || gpui_kit::ScrollEvent {
+            position: inside,
             delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., 1.)),
             modifiers: Modifiers::default(),
             touch_phase: gpui_kit::TouchPhase::Moved,
             ..Default::default()
-        });
+        };
+
+        // Hover enters: starts timer, no view yet.
+        visual.simulate_mouse_move(inside, None, Modifiers::default());
+        // Leave before delay: should not notify.
+        visual.simulate_mouse_move(outside, None, Modifiers::default());
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(renders.load(Ordering::Relaxed), baseline);
+
+        // Re-enter and press before delay: should not notify, and cancels timer.
+        visual.simulate_mouse_move(inside, None, Modifiers::default());
+        visual.simulate_mouse_down(inside, gpui_kit::MouseButton::Left, Modifiers::default());
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(renders.load(Ordering::Relaxed), baseline);
+
+        // Leave, re-enter, and scroll before delay: should not notify, and cancels timer.
+        visual.simulate_mouse_move(outside, None, Modifiers::default());
+        visual.simulate_mouse_move(inside, None, Modifiers::default());
+        visual.simulate_event(scroll());
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(renders.load(Ordering::Relaxed), baseline);
 
@@ -843,31 +787,14 @@ mod tests {
         assert_eq!(renders.load(Ordering::Relaxed), baseline);
 
         // Leave, re-enter, and let the tooltip appear.
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(300.), px(300.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.simulate_mouse_move(
-            gpui_kit::point(px(120.), px(120.)),
-            None,
-            Modifiers::default(),
-        );
-        visual.executor().advance_clock(Duration::from_millis(550));
-        visual.run_until_parked();
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.simulate_mouse_move(outside, None, Modifiers::default());
+        show_at(visual, inside);
         assert!(visual.debug_bounds("anchored-tooltip").is_some());
         let shown = renders.load(Ordering::Relaxed);
         assert!(shown > baseline);
 
         // Scrolling while visible DOES notify and hide it.
-        visual.simulate_event(gpui_kit::ScrollEvent {
-            position: gpui_kit::point(px(120.), px(120.)),
-            delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., 1.)),
-            modifiers: Modifiers::default(),
-            touch_phase: gpui_kit::TouchPhase::Moved,
-            ..Default::default()
-        });
+        visual.simulate_event(scroll());
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert!(visual.debug_bounds("anchored-tooltip").is_none());
         assert!(renders.load(Ordering::Relaxed) > shown);

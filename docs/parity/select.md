@@ -9,10 +9,6 @@ The `invalid` builder applies the destructive border directly or through
 seam, so the control's accessible name also says “invalid value”; searchable
 presentations expose the same state on their text editor.
 
-The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
-exact exit animations and cross-platform screen-reader parity are not implied by
-the native component.
-
 `SelectState::set_items` replaces the items while open, for results fetched
 as the person types, keeping the query, the value and the highlight when it
 is still shown. `set_loading` shows a "Loading…" status row, and the trigger

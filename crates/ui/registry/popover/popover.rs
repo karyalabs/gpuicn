@@ -271,14 +271,7 @@ impl ActivePopover {
     }
 }
 
-fn set_open(
-    state: &SharedPopover,
-    open: bool,
-    pinned: bool,
-    passive: bool,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn set_open(state: &SharedPopover, open: bool, pinned: bool, window: &mut Window, cx: &mut App) {
     let (focus_target, callback, view, _timer) = {
         let mut entry = state.borrow_mut();
         let timer = entry.timer.take();
@@ -300,13 +293,10 @@ fn set_open(
                     .as_ref()
                     .is_some_and(|focus| focus.contains_focused(window, cx))
             {
-                focus_target = entry.return_focus.take().or_else(|| {
-                    if passive {
-                        None
-                    } else {
-                        entry.trigger_focus.clone()
-                    }
-                });
+                focus_target = entry
+                    .return_focus
+                    .take()
+                    .or_else(|| entry.trigger_focus.clone());
             }
             entry.on_open_change.clone()
         } else {
@@ -349,7 +339,6 @@ fn pointer_moved(
     state: &SharedPopover,
     open_delay: Duration,
     close_delay: Duration,
-    passive: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -382,7 +371,7 @@ fn pointer_moved(
                 entry.over_trigger && !entry.suppressed(window, cx)
             };
             if due {
-                set_open(state, true, false, passive, window, cx);
+                set_open(state, true, false, window, cx);
             }
         }),
         Next::Close => schedule(state, close_delay, window, cx, move |state, window, cx| {
@@ -391,7 +380,7 @@ fn pointer_moved(
                 !entry.over_trigger && !entry.over_content && !entry.pinned
             };
             if due {
-                set_open(state, false, false, passive, window, cx);
+                set_open(state, false, false, window, cx);
             }
         }),
     }
@@ -425,7 +414,7 @@ impl RenderOnce for HoverPopover {
         if self.open_requested && !state.borrow().open {
             let focused = window.focused(cx);
             state.borrow_mut().return_focus = focused;
-            set_open(&state, true, true, passive, window, cx);
+            set_open(&state, true, true, window, cx);
         }
 
         let (open, trigger_focus, content_focus, anchor) = {
@@ -449,14 +438,14 @@ impl RenderOnce for HoverPopover {
         let hover = state.clone();
         let on_hover = move |over: &bool, window: &mut Window, cx: &mut App| {
             hover.borrow_mut().over_trigger = *over;
-            pointer_moved(&hover, open_delay, close_delay, passive, window, cx);
+            pointer_moved(&hover, open_delay, close_delay, window, cx);
         };
         let escape = state.clone();
         let on_trigger_escape = move |window: &mut Window, cx: &mut App| {
             if !escape.borrow().open {
                 return false;
             }
-            set_open(&escape, false, false, passive, window, cx);
+            set_open(&escape, false, false, window, cx);
             true
         };
         let trigger: AnyElement = if passive {
@@ -490,7 +479,7 @@ impl RenderOnce for HoverPopover {
                         let entry = click.borrow();
                         entry.open && entry.pinned
                     };
-                    set_open(&click, !close, true, false, window, cx);
+                    set_open(&click, !close, true, window, cx);
                 })
                 .children(self.trigger);
             dismiss::on_escape(trigger, on_trigger_escape).into_any_element()
@@ -509,7 +498,7 @@ impl RenderOnce for HoverPopover {
             let escape = state.clone();
             let measured = state;
             let popup = dismiss::on_escape(div(), move |window, cx| {
-                set_open(&escape, false, false, passive, window, cx);
+                set_open(&escape, false, false, window, cx);
                 let trigger_focus = escape.borrow().trigger_focus.clone();
                 if !passive && let Some(focus) = trigger_focus {
                     focus.focus(window, cx);
@@ -526,7 +515,7 @@ impl RenderOnce for HoverPopover {
             .on_prepaint(move |bounds, _, _| measured.borrow_mut().content_bounds = bounds)
             .on_hover(move |over, window, cx| {
                 hover.borrow_mut().over_content = *over;
-                pointer_moved(&hover, open_delay, close_delay, passive, window, cx);
+                pointer_moved(&hover, open_delay, close_delay, window, cx);
             })
             .on_mouse_down_out(move |event, window, cx| {
                 let inside = {
@@ -535,7 +524,7 @@ impl RenderOnce for HoverPopover {
                         || entry.content_bounds.contains(&event.position)
                 };
                 if !inside {
-                    set_open(&outside, false, false, passive, window, cx);
+                    set_open(&outside, false, false, window, cx);
                 }
             })
             .child(content(window, cx));
@@ -562,32 +551,6 @@ mod tests {
         Context, Modifiers, Render, TestAppContext, VisualTestContext, point, px,
         test::TestQueryExt as _,
     };
-
-    struct Profile;
-    impl Render for Profile {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .p(px(20.))
-                .flex()
-                .flex_col()
-                .gap(px(200.))
-                .child(
-                    hover_popover("priya", "Priya Nair, online")
-                        .trigger(div().debug_selector(|| "trigger".into()).size(px(32.)))
-                        .content(|_, cx| {
-                            popover_popup("priya.card", "Priya Nair", cx)
-                                .debug_selector(|| "card".into())
-                                .h(px(80.))
-                                .child(
-                                    super::super::button::Button::new("priya.message")
-                                        .label("Message"),
-                                )
-                        }),
-                )
-                .child(div().debug_selector(|| "elsewhere".into()).size(px(10.)))
-                .when(false, |root| root.child(popover_title(cx)))
-        }
-    }
 
     /// A row with its own click and focus, previewed by a passive popover.
     struct Row {
@@ -628,6 +591,12 @@ mod tests {
         }
     }
 
+    fn wait(cx: &mut VisualTestContext, delay: Duration) {
+        cx.executor().advance_clock(delay);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
     #[gpui_kit::test]
     fn a_passive_popover_leaves_clicks_to_the_row(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
@@ -656,24 +625,18 @@ mod tests {
 
         // Hover still opens it.
         cx.simulate_mouse_move(row.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY);
         assert!(cx.debug_bounds("card").is_some(), "hover opens it");
         let elsewhere = cx.debug_bounds("elsewhere").unwrap();
         cx.simulate_mouse_move(elsewhere.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_CLOSE_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_CLOSE_DELAY * 2);
         assert!(cx.debug_bounds("card").is_none());
 
         // While suppressed, resting opens nothing, and a timer already
         // running when it starts opens nothing either.
         busy.set(true);
         cx.simulate_mouse_move(row.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY * 2);
         assert!(
             cx.debug_bounds("card").is_none(),
             "suppressed hover opens nothing"
@@ -682,9 +645,7 @@ mod tests {
         cx.simulate_mouse_move(elsewhere.center(), None, Modifiers::none());
         cx.simulate_mouse_move(row.center(), None, Modifiers::none());
         busy.set(true);
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY * 2);
         assert!(
             cx.debug_bounds("card").is_none(),
             "a pending open is dropped"
@@ -710,22 +671,12 @@ mod tests {
         cx.update(|window, _| assert!(focus.is_focused(window), "focus is back on the row"));
     }
 
-    fn profile(cx: &mut TestAppContext) -> &mut VisualTestContext {
-        cx.update(super::super::theme::init);
-        let (_, cx) = cx.add_window_view(|_, _| Profile);
-        cx.update(|window, cx| {
-            window.activate_window();
-            window.draw(cx).clear(cx);
-        });
-        cx
-    }
-
     // The test window does not track the pointer between frames, so a frame
     // drawn after a move reports the trigger as left. These checks draw only
     // where a frame's hover change is harmless, as GPUI Kit's own do.
     #[gpui_kit::test]
     fn hover_opens_after_a_delay_without_taking_focus(cx: &mut TestAppContext) {
-        let cx = profile(cx);
+        let (cx, _, _) = mountable(cx);
         let trigger = cx.debug_bounds("trigger").unwrap();
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         cx.executor()
@@ -733,9 +684,7 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("card").is_none(), "not before the delay");
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY);
         let card = cx.debug_bounds("card").expect("open after the delay");
         cx.update(|window, cx| {
             assert!(
@@ -746,9 +695,7 @@ mod tests {
 
         // The pointer can travel into the card without closing it.
         cx.simulate_mouse_move(card.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_CLOSE_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_CLOSE_DELAY * 2);
         assert!(
             cx.debug_bounds("card").is_some(),
             "still open over the card"
@@ -756,9 +703,7 @@ mod tests {
 
         let elsewhere = cx.debug_bounds("elsewhere").unwrap();
         cx.simulate_mouse_move(elsewhere.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_CLOSE_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_CLOSE_DELAY * 2);
         assert!(
             cx.debug_bounds("card").is_none(),
             "closed after the pointer left"
@@ -767,20 +712,18 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_quick_pass_over_the_trigger_opens_nothing(cx: &mut TestAppContext) {
-        let cx = profile(cx);
+        let (cx, _, _) = mountable(cx);
         let trigger = cx.debug_bounds("trigger").unwrap();
         let elsewhere = cx.debug_bounds("elsewhere").unwrap();
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         cx.simulate_mouse_move(elsewhere.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY * 2);
         assert!(cx.debug_bounds("card").is_none());
     }
 
     #[gpui_kit::test]
     fn the_keyboard_opens_it_into_focus_and_escape_returns(cx: &mut TestAppContext) {
-        let cx = profile(cx);
+        let (cx, _, _) = mountable(cx);
         cx.update(|window, cx| {
             let trigger = window.find_by_label("Priya Nair, online");
             assert_eq!(trigger.role(), Some(Role::Button));
@@ -811,9 +754,7 @@ mod tests {
         // Opened by the keyboard, it stays open when the pointer moves away.
         let elsewhere = cx.debug_bounds("elsewhere").unwrap();
         cx.simulate_mouse_move(elsewhere.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_CLOSE_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_CLOSE_DELAY * 2);
         assert!(cx.debug_bounds("card").is_some());
 
         cx.simulate_keystrokes("escape");
@@ -829,7 +770,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_click_opens_it_and_a_click_outside_closes_it(cx: &mut TestAppContext) {
-        let cx = profile(cx);
+        let (cx, _, _) = mountable(cx);
         let trigger = cx.debug_bounds("trigger").unwrap();
         cx.simulate_click(trigger.center(), Modifiers::none());
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -927,9 +868,7 @@ mod tests {
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY * 2);
         assert!(cx.debug_bounds("card").is_some(), "open after the delay");
 
         // The row goes and the pointer moves on over what replaced it.
@@ -938,9 +877,7 @@ mod tests {
         cx.simulate_mouse_move(point(px(500.), px(500.)), None, Modifiers::none());
         shown.set(true);
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.executor().advance_clock(HOVER_POPOVER_OPEN_DELAY * 2);
-        cx.run_until_parked();
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        wait(cx, HOVER_POPOVER_OPEN_DELAY * 2);
         assert!(cx.debug_bounds("card").is_none(), "comes back closed");
     }
 }

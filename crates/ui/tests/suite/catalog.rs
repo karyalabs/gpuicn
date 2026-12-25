@@ -7,8 +7,8 @@ use std::{cell::RefCell, rc::Rc};
 use gpui_icons::LucideIcon;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Axis, Context, InteractiveElement as _, IntoElement,
-    Modifiers, ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div, px,
-    rgb,
+    Modifiers, MouseButton, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
+    Window, div, px, rgb,
 };
 use gpuicn::{
     Button, ButtonVariant, UiTheme,
@@ -437,19 +437,8 @@ fn menus_mount_in_a_menubar_a_navigation_menu_and_a_context_area(cx: &mut TestAp
             ))
     });
     let area = cx.debug_bounds("area").expect("context area drawn");
-    cx.simulate_event(gpui_kit::MouseDownEvent {
-        button: gpui_kit::MouseButton::Right,
-        position: area.center(),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    });
-    cx.simulate_event(gpui_kit::MouseUpEvent {
-        button: gpui_kit::MouseButton::Right,
-        position: area.center(),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-    });
+    cx.simulate_mouse_down(area.center(), MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(area.center(), MouseButton::Right, Modifiers::default());
     draw(cx);
     cx.simulate_keystrokes("down enter");
     draw(cx);
@@ -472,13 +461,7 @@ fn a_context_menu_with_no_entries_stays_closed(cx: &mut TestAppContext) {
         ))
     });
     let area = cx.debug_bounds("empty-area").expect("context area drawn");
-    cx.simulate_event(gpui_kit::MouseDownEvent {
-        button: gpui_kit::MouseButton::Right,
-        position: area.center(),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    });
+    cx.simulate_mouse_down(area.center(), MouseButton::Right, Modifiers::default());
     draw(cx);
     let empty = state.borrow().clone().expect("menu state created");
     assert!(
@@ -496,7 +479,7 @@ fn an_attachment_hears_a_right_click_but_does_not_open(cx: &mut TestAppContext) 
         let (open_sink, menu_sink) = (open_sink.clone(), menu_sink.clone());
         div()
             .id("row")
-            .on_mouse_up(gpui_kit::MouseButton::Right, |_, _, _| {
+            .on_mouse_up(MouseButton::Right, |_, _, _| {
                 panic!("the row's own right-click handler ran too")
             })
             .child(
@@ -509,19 +492,8 @@ fn an_attachment_hears_a_right_click_but_does_not_open(cx: &mut TestAppContext) 
             )
     });
     let card = cx.debug_bounds("file-card").expect("card drawn");
-    cx.simulate_event(gpui_kit::MouseDownEvent {
-        button: gpui_kit::MouseButton::Right,
-        position: card.center(),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    });
-    cx.simulate_event(gpui_kit::MouseUpEvent {
-        button: gpui_kit::MouseButton::Right,
-        position: card.center(),
-        modifiers: Modifiers::default(),
-        click_count: 1,
-    });
+    cx.simulate_mouse_down(card.center(), MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(card.center(), MouseButton::Right, Modifiers::default());
     draw(cx);
     assert_eq!(*menus.borrow(), 1, "the right-click reached the handler");
     assert_eq!(*opened.borrow(), 0, "a right-click doesn't open the file");

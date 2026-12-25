@@ -1,5 +1,3 @@
-//! The avatar group catalog preview.
-
 use crate::*;
 use gpuicn::avatar_group::AvatarGroup;
 
@@ -28,12 +26,4 @@ impl Showcase {
             .child(group("avatar-group.default", 6, AvatarSize::Default))
             .child(group("avatar-group.lg", 5, AvatarSize::Lg))
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.avatar_group_preview(window, cx).into_any_element()
 }

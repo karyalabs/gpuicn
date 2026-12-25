@@ -1,5 +1,3 @@
-//! Number Field examples.
-
 use crate::*;
 
 /// Step and limits

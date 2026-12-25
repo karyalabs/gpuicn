@@ -1,5 +1,3 @@
-//! Toggle examples.
-
 use crate::*;
 use gpuicn::toggle::ToggleSize;
 
@@ -37,18 +35,14 @@ pub(crate) fn with_text(
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
     let color = UiTheme::read(cx).colors.foreground;
-    let this = cx.entity().downgrade();
     Toggle::new("text.star")
         .pressed(view.pressed)
         .variant(ToggleVariant::Outline)
         .aria_label("Star")
-        .on_change(move |pressed, _, cx| {
-            this.update(cx, |view, cx| {
-                view.pressed = *pressed;
-                cx.notify();
-            })
-            .ok();
-        })
+        .on_change(cx.listener(|view, pressed: &bool, _, cx| {
+            view.pressed = *pressed;
+            cx.notify();
+        }))
         .child(lucide(LucideIcon::Star).size(px(16.)).text_color(color))
         .child(if view.pressed { "Starred" } else { "Star" })
 }

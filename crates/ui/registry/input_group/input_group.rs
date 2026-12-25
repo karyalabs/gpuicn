@@ -214,12 +214,13 @@ impl RenderOnce for InputGroup {
         let mut block_start = Vec::new();
         let mut block_end = Vec::new();
         for addon in self.addons {
+            let alignment = addon.alignment;
             let rendered = addon.render_in_group(disabled, &theme);
-            match rendered.0 {
-                InputGroupAddonAlignment::InlineStart => inline_start.push(rendered.1),
-                InputGroupAddonAlignment::InlineEnd => inline_end.push(rendered.1),
-                InputGroupAddonAlignment::BlockStart => block_start.push(rendered.1),
-                InputGroupAddonAlignment::BlockEnd => block_end.push(rendered.1),
+            match alignment {
+                InputGroupAddonAlignment::InlineStart => inline_start.push(rendered),
+                InputGroupAddonAlignment::InlineEnd => inline_end.push(rendered),
+                InputGroupAddonAlignment::BlockStart => block_start.push(rendered),
+                InputGroupAddonAlignment::BlockEnd => block_end.push(rendered),
             }
         }
         let control = self
@@ -313,12 +314,7 @@ impl InputGroupAddon {
         self
     }
 
-    fn render_in_group(
-        self,
-        disabled: bool,
-        theme: &UiTheme,
-    ) -> (InputGroupAddonAlignment, AnyElement) {
-        let alignment = self.alignment;
+    fn render_in_group(self, disabled: bool, theme: &UiTheme) -> AnyElement {
         let children = self.children.into_iter().map(|child| match child {
             InputGroupAddonChild::Element(child) => child,
             InputGroupAddonChild::Button(button) => (*button).disabled(disabled).into_any_element(),
@@ -332,38 +328,26 @@ impl InputGroupAddon {
             .font_family(theme.fonts.body.clone())
             .text_size(theme.text(14.))
             .text_color(theme.colors.muted_foreground)
-            .cursor_text()
-            .when(
-                matches!(alignment, InputGroupAddonAlignment::InlineStart),
-                |root| root.padding_start(theme.direction, theme.space(1.5)),
-            )
-            .when(
-                matches!(alignment, InputGroupAddonAlignment::InlineEnd),
-                |root| root.padding_end(theme.direction, theme.space(1.5)),
-            )
-            .when(
-                matches!(alignment, InputGroupAddonAlignment::BlockStart),
-                |root| {
-                    root.w_full()
-                        .justify_start()
-                        .px(theme.space(2.5))
-                        .pt(theme.space(2.))
-                },
-            )
-            .when(
-                matches!(alignment, InputGroupAddonAlignment::BlockEnd),
-                |root| {
-                    root.w_full()
-                        .justify_start()
-                        .px(theme.space(2.5))
-                        .pb(theme.space(2.))
-                },
-            )
-            .children(children);
-        (
-            alignment,
-            super::theme::apply_style(root, &self.style).into_any_element(),
-        )
+            .cursor_text();
+        let root = match self.alignment {
+            InputGroupAddonAlignment::InlineStart => {
+                root.padding_start(theme.direction, theme.space(1.5))
+            }
+            InputGroupAddonAlignment::InlineEnd => {
+                root.padding_end(theme.direction, theme.space(1.5))
+            }
+            InputGroupAddonAlignment::BlockStart => root
+                .w_full()
+                .justify_start()
+                .px(theme.space(2.5))
+                .pt(theme.space(2.)),
+            InputGroupAddonAlignment::BlockEnd => root
+                .w_full()
+                .justify_start()
+                .px(theme.space(2.5))
+                .pb(theme.space(2.)),
+        };
+        super::theme::apply_style(root.children(children), &self.style).into_any_element()
     }
 }
 
@@ -382,7 +366,7 @@ impl Styled for InputGroupAddon {
 
 impl RenderOnce for InputGroupAddon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        self.render_in_group(false, UiTheme::read(cx)).1
+        self.render_in_group(false, UiTheme::read(cx))
     }
 }
 

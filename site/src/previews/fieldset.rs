@@ -1,5 +1,3 @@
-//! The fieldset catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -13,8 +11,4 @@ impl Showcase {
             .child(Field::new("shipping-name", &name).label("Full name"))
             .child(Field::new("shipping-city", &city).label("City"))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.fieldset_preview(window, cx).into_any_element()
 }

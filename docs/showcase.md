@@ -144,12 +144,6 @@ catalog with `cd web && bun run build`, then run `bunx wrangler@4.129.0 deploy`
 from the repository root, with the release download files in
 `web/public/downloads/`.
 
-[The audit record](validation/showcase.md) distinguishes automated checks,
-completed native/browser journeys, and remaining limits. NumberField and toolbar
-inputs now expose native editor roles, names and values.
-Both now use the shared editor for undo/redo and word editing while retaining
-numeric rules and toolbar focus behavior; see their parity notes.
-
 The release also packages Linux x86-64 and ARM64 archives on Ubuntu 24.04
 runners, and the site links to the latest release's archives. These build jobs do not qualify desktop runtime
 behavior; keep the experimental labels until native testing supports changing them.

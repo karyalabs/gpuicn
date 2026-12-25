@@ -138,7 +138,9 @@ const lines = docs.source.split("\n").length
     <Aside>
       <p>
         These notes are kept in <code>docs/parity</code> in the repository and name the shadcn/ui and
-        GPUI Kit versions they were checked against.
+        GPUI Kit versions they were checked against. The Rust source and the usage example define the
+        supported API; browser DOM and CSS behavior, exact exit animations and cross-platform
+        screen-reader parity are not implied.
       </p>
     </Aside>
     <div class="text platform-notes" set:html={docs.parityHtml} />

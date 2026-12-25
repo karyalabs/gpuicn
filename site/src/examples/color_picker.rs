@@ -1,5 +1,3 @@
-//! Color Picker examples.
-
 use crate::*;
 use gpuicn::color_picker::{ColorPicker, ColorPickerState, Oklch};
 

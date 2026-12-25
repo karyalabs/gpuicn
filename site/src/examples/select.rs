@@ -1,5 +1,3 @@
-//! Select examples.
-
 use crate::*;
 
 fn roles() -> [SelectItem; 3] {

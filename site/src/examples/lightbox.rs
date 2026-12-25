@@ -1,5 +1,3 @@
-//! Lightbox examples.
-
 use crate::*;
 
 /// Single image

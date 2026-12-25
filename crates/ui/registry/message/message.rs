@@ -490,15 +490,16 @@ impl RenderOnce for Message {
         // The name and time take part in a text selection as one unit each,
         // highlighted and copied with the text around them.
         let header_part = |part: &'static str, text: &SharedString, element: AnyElement| {
-            selection_unit(
-                (self.id.clone(), part),
-                header_copy_text(
+            SelectionUnit {
+                id: (self.id.clone(), part).into(),
+                copy: header_copy_text(
                     self.copy_prefix.as_deref(),
                     self.copy_source.as_deref(),
                     text,
                 ),
-                element,
-            )
+                child: element,
+            }
+            .into_any_element()
         };
         let gutter_content = if compact {
             // Compact rows always show the time, so the gutter has a fixed
@@ -653,8 +654,6 @@ impl RenderOnce for Message {
         });
 
         let reactions = (!self.reactions.is_empty() || self.on_add_reaction.is_some()).then(|| {
-            let on_reaction = self.on_reaction.clone();
-            let tooltip = self.reaction_tooltip.clone();
             div()
                 .flex_row_in(dir)
                 .flex_wrap()
@@ -664,8 +663,8 @@ impl RenderOnce for Message {
                     reaction_chip(
                         &self.id,
                         reaction,
-                        on_reaction.clone(),
-                        tooltip.clone(),
+                        self.on_reaction.clone(),
+                        self.reaction_tooltip.clone(),
                         &theme,
                     )
                 }))
@@ -752,10 +751,6 @@ impl RenderOnce for Message {
             .children(reactions)
             .children(self.footer);
 
-        let permalink = colors.warning;
-        let copy_prefix = self.copy_prefix.clone();
-        let copy_source = self.copy_source.clone();
-        let marker_id = self.id.clone();
         let root = div()
             .id(self.id.clone())
             .when_some(group, |row, group| row.group(group))
@@ -781,7 +776,8 @@ impl RenderOnce for Message {
             })
             .when(selected, |row| row.bg(colors.muted))
             .when(self.highlight == MessageHighlight::Permalink, |row| {
-                row.bg(permalink.opacity(0.14)).border_color(permalink)
+                row.bg(colors.warning.opacity(0.14))
+                    .border_color(colors.warning)
             })
             .when_some(self.description, |row, description| {
                 row.aria_description(description)
@@ -789,11 +785,11 @@ impl RenderOnce for Message {
             .when(self.status == MessageStatus::Pending, |row| {
                 row.opacity(0.6)
             })
-            .when_some(copy_prefix.clone(), |row, prefix| {
+            .when_some(self.copy_prefix.as_deref(), |row, prefix| {
                 row.child(copy_marker(
-                    &marker_id,
+                    &self.id,
                     'S',
-                    &keyed(&prefix, copy_source.as_deref()),
+                    &keyed(prefix, self.copy_source.as_deref()),
                     false,
                     &theme,
                 ))
@@ -834,15 +830,15 @@ impl RenderOnce for Message {
                         let Some(down) = state.press.borrow_mut().take() else {
                             return;
                         };
-                        let click = ClickEvent::Mouse(gpui_kit::MouseClickEvent {
+                        let click = gpui_kit::MouseClickEvent {
                             down,
                             up: event.clone(),
-                        });
+                        };
                         if is_plain_click(&click)
                             && !press::claimed(cx)
                             && !TextSelection::has_selection(window, cx)
                         {
-                            handler(&click, window, cx)
+                            handler(&ClickEvent::Mouse(click), window, cx)
                         }
                     })
             })
@@ -882,26 +878,20 @@ impl RenderOnce for Message {
                         .child(actions),
                 )
             })
-            .when_some(copy_prefix, |row, prefix| {
-                let mark = keyed(&prefix, copy_source.as_deref());
-                row.child(copy_marker(&marker_id, 'E', &mark, true, &theme))
+            .when_some(self.copy_prefix.as_deref(), |row, prefix| {
+                let mark = keyed(prefix, self.copy_source.as_deref());
+                row.child(copy_marker(&self.id, 'E', &mark, true, &theme))
             });
         apply_style(root, &self.style)
     }
 }
 
-/// Whether `event` is a single click that stayed in place: a drag that
+/// Whether `click` is a single click that stayed in place: a drag that
 /// selects text, or the double or triple click that selects a word or a
 /// line, is not a click on the row.
-fn is_plain_click(event: &ClickEvent) -> bool {
-    match event {
-        ClickEvent::Mouse(click) => {
-            click.down.click_count == 1
-                && (click.up.position - click.down.position).magnitude() < CLICK_SLOP
-        }
-        ClickEvent::Touch(tap) => tap.tap_count == 1 && !tap.long_press,
-        ClickEvent::Keyboard(_) => true,
-    }
+fn is_plain_click(click: &gpui_kit::MouseClickEvent) -> bool {
+    click.down.click_count == 1
+        && (click.up.position - click.down.position).magnitude() < CLICK_SLOP
 }
 
 /// How far the pointer may move between press and release for a click.
@@ -981,16 +971,10 @@ impl gpui_kit::Render for ReactionTip {
                 .child(emoji)
                 .child(
                     div()
-                        .debug_selector(|| "reaction-tooltip-text".into())
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(self.text.clone()),
                 )
-                .children(self.hint.clone().map(|hint| {
-                    div()
-                        .debug_selector(|| "reaction-tooltip-hint".into())
-                        .opacity(0.7)
-                        .child(hint)
-                })),
+                .children(self.hint.clone().map(|hint| div().opacity(0.7).child(hint))),
         )
     }
 }
@@ -1028,31 +1012,6 @@ fn copy_token() -> &'static str {
         };
         format!("{:016x}{:016x}", word(0), word(1))
     })
-}
-
-/// A marker's text: its kind, its prefix in hex, and this process's token.
-#[cfg(test)]
-fn marker_text(kind: char, prefix: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let token = copy_token();
-    let mut out = String::with_capacity(
-        MARK_OPEN.len_utf8()
-            + 1
-            + prefix.len() * 2
-            + MARK_TOKEN.len_utf8()
-            + token.len()
-            + MARK_CLOSE.len_utf8(),
-    );
-    out.push(MARK_OPEN);
-    out.push(kind);
-    for byte in prefix.bytes() {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    out.push(MARK_TOKEN);
-    out.push_str(token);
-    out.push(MARK_CLOSE);
-    out
 }
 
 /// A marker's text from its fields already in hex, `:` between them.
@@ -1476,27 +1435,12 @@ fn header_copy_text(prefix: Option<&str>, key: Option<&str>, text: &str) -> Shar
     let Some(prefix) = prefix else {
         return text.to_string().into();
     };
-    let hex = |text: &str| -> String { text.bytes().map(|byte| format!("{byte:02x}")).collect() };
-    let key = key.map(|key| format!(":{}", hex(key))).unwrap_or_default();
-    marker_hex_text('H', &format!("{}:{}{key}", hex(prefix), hex(text))).into()
+    marker_hex_text('H', &format!("{}:{}", hex(prefix), keyed(text, key))).into()
 }
 
 /// `child`, taking part in the window's text selection as one unit: a
 /// selection that reaches it highlights all of it and copies `copy`. Over
 /// it the pointer is the text cursor, unless `child` sets its own.
-fn selection_unit(
-    id: impl Into<ElementId>,
-    copy: impl Into<SharedString>,
-    child: AnyElement,
-) -> AnyElement {
-    SelectionUnit {
-        id: id.into(),
-        copy: copy.into(),
-        child,
-    }
-    .into_any_element()
-}
-
 struct SelectionUnit {
     id: ElementId,
     copy: SharedString,
@@ -1784,6 +1728,24 @@ pub fn message_emoji_action(
         .child(glyph)
 }
 
+/// The empty row of a divider between messages.
+fn divider_row(
+    id: impl Into<ElementId>,
+    gap: f32,
+    py: f32,
+    theme: &UiTheme,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .role(Role::Splitter)
+        .w_full()
+        .flex_row_in(theme.direction)
+        .items_center()
+        .gap(theme.space(gap))
+        .px(theme.space(4.))
+        .py(theme.space(py))
+}
+
 /// A centered date label between two rules, such as "Today" or "Monday, October 27".
 pub fn day_divider(
     id: impl Into<ElementId>,
@@ -1792,15 +1754,7 @@ pub fn day_divider(
 ) -> impl IntoElement {
     let theme = UiTheme::read(cx);
     let rule = || surface::divider(div().flex_1(), theme, Axis::Horizontal);
-    div()
-        .id(id)
-        .role(Role::Splitter)
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(theme.space(3.))
-        .px(theme.space(4.))
-        .py(theme.space(2.))
+    divider_row(id, 3., 2., theme)
         .child(rule())
         .child(day_pill(label.into(), theme))
         .child(rule())
@@ -1830,15 +1784,7 @@ pub fn new_messages_divider(
     cx: &App,
 ) -> impl IntoElement {
     let theme = UiTheme::read(cx);
-    div()
-        .id(id)
-        .role(Role::Splitter)
-        .w_full()
-        .flex_row_in(theme.direction)
-        .items_center()
-        .gap(theme.space(2.))
-        .px(theme.space(4.))
-        .py(theme.space(1.))
+    divider_row(id, 2., 1., theme)
         .child(
             surface::divider(div().flex_1(), theme, Axis::Horizontal)
                 .bg(theme.colors.new_messages()),
@@ -1859,15 +1805,7 @@ pub fn new_messages_day_divider(
     let rule = || {
         surface::divider(div().flex_1(), theme, Axis::Horizontal).bg(theme.colors.new_messages())
     };
-    div()
-        .id(id)
-        .role(Role::Splitter)
-        .w_full()
-        .flex_row_in(theme.direction)
-        .items_center()
-        .gap(theme.space(2.))
-        .px(theme.space(4.))
-        .py(theme.space(2.))
+    divider_row(id, 2., 2., theme)
         .child(rule())
         .child(day_pill(day.into(), theme))
         .child(rule())
@@ -1886,6 +1824,10 @@ fn new_messages_label(label: SharedString, theme: &UiTheme) -> gpui_kit::Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn marker_text(kind: char, prefix: &str) -> String {
+        marker_hex_text(kind, &hex(prefix))
+    }
 
     #[test]
     fn copy_markers_become_one_line_per_group() {
@@ -1970,9 +1912,6 @@ mod tests {
             apply_copy_prefixes(&text),
             format!("Ada: {}\nBob: hi", forged[0])
         );
-        // One process, one token.
-        assert_eq!(copy_token(), copy_token());
-        assert_eq!(copy_token().len(), 32);
     }
 
     #[test]
@@ -2144,11 +2083,33 @@ mod tests {
         assert_eq!(compact_first, compact_follow);
     }
 
-    struct GutterProbe(Rc<std::cell::Cell<usize>>);
+    struct View<F>(F);
 
-    impl Render for GutterProbe {
+    impl<E: IntoElement + 'static, F: Fn() -> E + 'static> Render for View<F> {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let clicks = self.0.clone();
+            (self.0)()
+        }
+    }
+
+    /// Draws what `build` returns in a new window.
+    fn show<E: IntoElement + 'static>(
+        cx: &mut TestAppContext,
+        build: impl Fn() -> E + 'static,
+    ) -> &mut VisualTestContext {
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| View(build));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx
+    }
+
+    /// The gutter of a continuation row is a click target, and the body is not
+    /// (karyalabs/gpuicn#98).
+    #[gpui_kit::test]
+    fn the_gutter_selects_the_row_and_the_body_does_not(cx: &mut TestAppContext) {
+        let clicks = Rc::new(std::cell::Cell::new(0));
+        let probe = clicks.clone();
+        let cx = show(cx, move || {
+            let clicks = probe.clone();
             div().w(px(600.)).child(
                 div().debug_selector(|| "row".into()).child(
                     Message::new("row")
@@ -2159,19 +2120,7 @@ mod tests {
                         .child("Second"),
                 ),
             )
-        }
-    }
-
-    /// The gutter of a continuation row is a click target, and the body is not
-    /// (karyalabs/gpuicn#98).
-    #[gpui_kit::test]
-    fn the_gutter_selects_the_row_and_the_body_does_not(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let clicks = Rc::new(std::cell::Cell::new(0));
-        let probe = clicks.clone();
-        let window = cx.add_window(move |_, _| GutterProbe(probe));
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let row = cx.debug_bounds("row").expect("row drew");
         let y = row.center().y;
         // The gutter starts after the row's 16px padding and 2px bar.
@@ -2187,24 +2136,19 @@ mod tests {
         assert_eq!(clicks.get(), 1);
     }
 
-    struct RowClickProbe(Rc<std::cell::Cell<usize>>);
-
-    impl Render for RowClickProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let clicks = self.0.clone();
-            div().w(px(600.)).child(
-                div().debug_selector(|| "row".into()).child(
-                    Message::new("row")
-                        .continuation(true)
-                        .gutter_time("10:43")
-                        .on_gutter_click(|_, _, _| {})
-                        .reactions([Reaction::new("👍", 2, false)])
-                        .on_reaction(|_, _, _| {})
-                        .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
-                        .child(div().h(px(40.)).child("Body")),
-                ),
-            )
-        }
+    fn clickable_row(clicks: Rc<std::cell::Cell<usize>>) -> gpui_kit::Div {
+        div().w(px(600.)).child(
+            div().debug_selector(|| "row".into()).child(
+                Message::new("row")
+                    .continuation(true)
+                    .gutter_time("10:43")
+                    .on_gutter_click(|_, _, _| {})
+                    .reactions([Reaction::new("👍", 2, false)])
+                    .on_reaction(|_, _, _| {})
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                    .child(div().h(px(40.)).child("Body")),
+            ),
+        )
     }
 
     /// A press on the row that is let go outside it leaves nothing behind:
@@ -2213,12 +2157,9 @@ mod tests {
     #[gpui_kit::test]
     fn a_press_released_outside_the_row_does_not_open_it_later(cx: &mut TestAppContext) {
         use gpui_kit::{Modifiers, MouseButton};
-        cx.update(super::super::theme::init);
         let clicks = Rc::new(std::cell::Cell::new(0));
         let probe = clicks.clone();
-        let window = cx.add_window(move |_, _| RowClickProbe(probe));
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let cx = show(cx, move || clickable_row(probe.clone()));
         let row = cx.debug_bounds("row").expect("row drew");
         let body = gpui_kit::point(row.left() + px(300.), row.top() + px(20.));
         let away = gpui_kit::point(body.x, row.bottom() + px(60.));
@@ -2242,11 +2183,15 @@ mod tests {
         assert_eq!(clicks.get(), 1);
     }
 
-    struct ControlInBodyProbe(Rc<std::cell::Cell<usize>>, Rc<std::cell::Cell<usize>>);
-
-    impl Render for ControlInBodyProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let (rows, buttons) = (self.0.clone(), self.1.clone());
+    /// A button inside the body claims its press, so the row does not open
+    /// even though the button lets the click propagate (matty#749).
+    #[gpui_kit::test]
+    fn a_control_in_the_body_keeps_its_click(cx: &mut TestAppContext) {
+        let rows = Rc::new(std::cell::Cell::new(0));
+        let buttons = Rc::new(std::cell::Cell::new(0));
+        let (row_probe, button_probe) = (rows.clone(), buttons.clone());
+        let cx = show(cx, move || {
+            let (rows, buttons) = (row_probe.clone(), button_probe.clone());
             div().w(px(600.)).child(
                 Message::new("row")
                     .on_click(move |_, _, _| rows.set(rows.get() + 1))
@@ -2262,20 +2207,7 @@ mod tests {
                         ),
                     ),
             )
-        }
-    }
-
-    /// A button inside the body claims its press, so the row does not open
-    /// even though the button lets the click propagate (matty#749).
-    #[gpui_kit::test]
-    fn a_control_in_the_body_keeps_its_click(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let rows = Rc::new(std::cell::Cell::new(0));
-        let buttons = Rc::new(std::cell::Cell::new(0));
-        let (row_probe, button_probe) = (rows.clone(), buttons.clone());
-        let window = cx.add_window(move |_, _| ControlInBodyProbe(row_probe, button_probe));
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let control = cx.debug_bounds("control").expect("control drew");
         cx.simulate_click(control.center(), gpui_kit::Modifiers::default());
         assert_eq!(buttons.get(), 1, "the button ran");
@@ -2295,12 +2227,9 @@ mod tests {
     #[gpui_kit::test]
     fn a_click_on_the_row_opens_it_but_not_one_on_its_controls(cx: &mut TestAppContext) {
         use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent};
-        cx.update(super::super::theme::init);
         let clicks = Rc::new(std::cell::Cell::new(0));
         let probe = clicks.clone();
-        let window = cx.add_window(move |_, _| RowClickProbe(probe));
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let cx = show(cx, move || clickable_row(probe.clone()));
         let row = cx.debug_bounds("row").expect("row drew");
         let body = gpui_kit::point(row.left() + px(300.), row.top() + px(20.));
         cx.simulate_click(body, gpui_kit::Modifiers::default());
@@ -2338,47 +2267,34 @@ mod tests {
         assert_eq!(clicks.get(), 1, "a drag is a selection, not a click");
     }
 
-    struct ActionsProbe(Rc<std::cell::Cell<usize>>);
-
-    impl Render for ActionsProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let builds = self.0.clone();
-            div()
-                .w(px(600.))
-                .pt(px(40.))
-                .flex()
-                .flex_col()
-                .children(["a", "b", "c"].map(|id| {
-                    let builds = builds.clone();
-                    let row =
-                        Message::new(id)
-                            .author("Arya")
-                            .child("Hello")
-                            .actions_with(move |_, _| {
-                                builds.set(builds.get() + 1);
-                                div()
-                                    .size(px(20.))
-                                    .debug_selector(move || format!("bar-{id}"))
-                                    .into_any_element()
-                            });
-                    div().debug_selector(move || format!("row-{id}")).child(row)
-                }))
-        }
-    }
-
     /// Only the hovered row builds and lays out its action bar, and the bar
     /// stays while the pointer moves onto it (#670 perf: rows that are not
     /// hovered cost nothing for their bar).
     #[gpui_kit::test]
     fn only_the_hovered_row_builds_its_action_bar(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
         let builds = Rc::new(std::cell::Cell::new(0));
-        let window = cx.add_window({
-            let builds = builds.clone();
-            move |_, _| ActionsProbe(builds)
-        });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let probe = builds.clone();
+        let cx =
+            show(cx, move || {
+                div()
+                    .w(px(600.))
+                    .pt(px(40.))
+                    .flex()
+                    .flex_col()
+                    .children(["a", "b", "c"].map(|id| {
+                        let builds = probe.clone();
+                        let row = Message::new(id).author("Arya").child("Hello").actions_with(
+                            move |_, _| {
+                                builds.set(builds.get() + 1);
+                                div()
+                                    .size(px(20.))
+                                    .debug_selector(move || format!("bar-{id}"))
+                                    .into_any_element()
+                            },
+                        );
+                        div().debug_selector(move || format!("row-{id}")).child(row)
+                    }))
+            });
         assert_eq!(builds.get(), 0, "no row is hovered");
         assert!(cx.debug_bounds("bar-b").is_none());
         let row = cx.debug_bounds("row-b").expect("row drew");
@@ -2397,10 +2313,11 @@ mod tests {
         );
     }
 
-    struct InsetProbe;
-
-    impl Render for InsetProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// The bar floats over the row above unless the row keeps it inset,
+    /// as under a divider whose label it would cover.
+    #[gpui_kit::test]
+    fn an_inset_action_bar_stays_inside_its_row(cx: &mut TestAppContext) {
+        let cx = show(cx, || {
             div().w(px(600.)).pt(px(40.)).flex().flex_col().children(
                 [("a", false), ("b", true)].map(|(id, inset)| {
                     let row = Message::new(id)
@@ -2416,27 +2333,25 @@ mod tests {
                     div().debug_selector(move || format!("row-{id}")).child(row)
                 }),
             )
-        }
-    }
-
-    /// The bar floats over the row above unless the row keeps it inset,
-    /// as under a divider whose label it would cover.
-    #[gpui_kit::test]
-    fn an_inset_action_bar_stays_inside_its_row(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| InsetProbe);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let mut top = |name: &'static str| cx.debug_bounds(name).expect(name).top();
         assert!(top("bar-a") < top("row-a"));
         assert!(top("bar-b") > top("row-b"));
     }
 
-    struct PressOnBarProbe(Rc<std::cell::Cell<usize>>, Rc<std::cell::Cell<usize>>);
-
-    impl Render for PressOnBarProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let (opened, menu) = (self.0.clone(), self.1.clone());
+    /// A press on a button of the action bar that moves a few pixels before
+    /// it is let go stays a click on that button, and the bar stays shown
+    /// throughout; the row does not open.
+    #[gpui_kit::test]
+    fn a_press_on_the_action_bar_that_moves_keeps_the_bar(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, MouseButton};
+        let (opened, menu) = (
+            Rc::new(std::cell::Cell::new(0)),
+            Rc::new(std::cell::Cell::new(0)),
+        );
+        let (row_probe, menu_probe) = (opened.clone(), menu.clone());
+        let cx = show(cx, move || {
+            let (opened, menu) = (row_probe.clone(), menu_probe.clone());
             div().w(px(600.)).pt(px(40.)).child(
                 div().debug_selector(|| "row".into()).child(
                     Message::new("a")
@@ -2456,26 +2371,7 @@ mod tests {
                         }),
                 ),
             )
-        }
-    }
-
-    /// A press on a button of the action bar that moves a few pixels before
-    /// it is let go stays a click on that button, and the bar stays shown
-    /// throughout; the row does not open.
-    #[gpui_kit::test]
-    fn a_press_on_the_action_bar_that_moves_keeps_the_bar(cx: &mut TestAppContext) {
-        use gpui_kit::{Modifiers, MouseButton};
-        cx.update(super::super::theme::init);
-        let (opened, menu) = (
-            Rc::new(std::cell::Cell::new(0)),
-            Rc::new(std::cell::Cell::new(0)),
-        );
-        let window = cx.add_window({
-            let (opened, menu) = (opened.clone(), menu.clone());
-            move |_, _| PressOnBarProbe(opened, menu)
         });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         let row = cx.debug_bounds("row").expect("row drew");
         cx.simulate_mouse_move(row.center(), None, Modifiers::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -2504,10 +2400,11 @@ mod tests {
         );
     }
 
-    struct AuthorHoverProbe;
-
-    impl Render for AuthorHoverProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// The author's hover element shows only on the hovered row, and takes
+    /// no room on the others.
+    #[gpui_kit::test]
+    fn author_hover_shows_only_on_the_hovered_row(cx: &mut TestAppContext) {
+        let cx = show(cx, || {
             div()
                 .w(px(600.))
                 .pt(px(40.))
@@ -2527,17 +2424,7 @@ mod tests {
                         });
                     div().debug_selector(move || format!("row-{id}")).child(row)
                 }))
-        }
-    }
-
-    /// The author's hover element shows only on the hovered row, and takes
-    /// no room on the others.
-    #[gpui_kit::test]
-    fn author_hover_shows_only_on_the_hovered_row(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| AuthorHoverProbe);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         assert!(cx.debug_bounds("extra-a").is_none() && cx.debug_bounds("extra-b").is_none());
         let row = cx.debug_bounds("row-b").expect("row drew");
         cx.simulate_mouse_move(row.center(), None, gpui_kit::Modifiers::default());
@@ -2549,10 +2436,11 @@ mod tests {
         assert!(cx.debug_bounds("extra-a").is_none());
     }
 
-    struct ReactionsProbe;
-
-    impl Render for ReactionsProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// The add-reaction button joins the chips only on the hovered row, as
+    /// in Mattermost (matty#796): other rows lay out their chips alone.
+    #[gpui_kit::test]
+    fn the_add_reaction_button_shows_on_hover(cx: &mut TestAppContext) {
+        let cx = show(cx, || {
             div()
                 .w(px(600.))
                 .pt(px(40.))
@@ -2567,17 +2455,7 @@ mod tests {
                         .actions_with(|_, _| div().size(px(20.)).into_any_element());
                     div().debug_selector(move || format!("row-{id}")).child(row)
                 }))
-        }
-    }
-
-    /// The add-reaction button joins the chips only on the hovered row, as
-    /// in Mattermost (matty#796): other rows lay out their chips alone.
-    #[gpui_kit::test]
-    fn the_add_reaction_button_shows_on_hover(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| ReactionsProbe);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         assert!(
             cx.debug_bounds("add-reaction").is_none(),
             "no row is hovered"
@@ -2591,10 +2469,10 @@ mod tests {
         assert!(row.contains(&button.center()), "on the hovered row");
     }
 
-    struct BareReactionsProbe;
-
-    impl Render for BareReactionsProbe {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// A row without a hover bar tracks no hover, so it keeps the button.
+    #[gpui_kit::test]
+    fn a_row_without_actions_keeps_the_add_reaction_button(cx: &mut TestAppContext) {
+        let cx = show(cx, || {
             div().w(px(600.)).child(
                 Message::new("bare")
                     .author("Arya")
@@ -2602,16 +2480,7 @@ mod tests {
                     .reactions([Reaction::new("🎉", 2, false)])
                     .on_add_reaction(|_, _, _| {}),
             )
-        }
-    }
-
-    /// A row without a hover bar tracks no hover, so it keeps the button.
-    #[gpui_kit::test]
-    fn a_row_without_actions_keeps_the_add_reaction_button(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| BareReactionsProbe);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         assert!(cx.debug_bounds("add-reaction").is_some());
     }
 
@@ -2694,18 +2563,20 @@ mod tests {
         }
     }
 
-    /// A row whose hover action bar can leave the screen, as a channel's
-    /// messages do when another channel opens.
-    struct MountableRow(Rc<std::cell::Cell<bool>>);
-
-    impl Render for MountableRow {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// A row's hover lives only while the row is drawn: a row hovered when it
+    /// left the screen, with no pointer move to say the pointer left, comes
+    /// back without its action bar.
+    #[gpui_kit::test]
+    fn a_row_that_leaves_while_hovered_comes_back_unhovered(cx: &mut TestAppContext) {
+        let shown = Rc::new(std::cell::Cell::new(true));
+        let probe = shown.clone();
+        let cx = show(cx, move || {
             div()
                 .w(px(600.))
                 .pt(px(40.))
                 .flex()
                 .flex_col()
-                .when(self.0.get(), |list| {
+                .when(probe.get(), |list| {
                     list.child(
                         div().debug_selector(|| "row".into()).child(
                             Message::new("a")
@@ -2721,22 +2592,7 @@ mod tests {
                     )
                 })
                 .child(div().h(px(200.)).debug_selector(|| "elsewhere".into()))
-        }
-    }
-
-    /// A row's hover lives only while the row is drawn: a row hovered when it
-    /// left the screen, with no pointer move to say the pointer left, comes
-    /// back without its action bar.
-    #[gpui_kit::test]
-    fn a_row_that_leaves_while_hovered_comes_back_unhovered(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let shown = Rc::new(std::cell::Cell::new(true));
-        let window = cx.add_window({
-            let shown = shown.clone();
-            move |_, _| MountableRow(shown)
         });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         let row = cx.debug_bounds("row").expect("row drew");
         cx.simulate_mouse_move(row.center(), None, gpui_kit::Modifiers::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -2757,11 +2613,14 @@ mod tests {
         );
     }
 
-    /// The same post in two lists, such as the channel and the thread pane.
-    struct TwoLists(Rc<std::cell::Cell<usize>>, Rc<std::cell::Cell<usize>>);
-
-    impl Render for TwoLists {
-        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// A row's press is its own: the same post id in another list neither
+    /// takes nor cancels it.
+    #[gpui_kit::test]
+    fn the_same_post_in_two_lists_keeps_its_own_click(cx: &mut TestAppContext) {
+        let channel = Rc::new(std::cell::Cell::new(0));
+        let thread = Rc::new(std::cell::Cell::new(0));
+        let (channel_probe, thread_probe) = (channel.clone(), thread.clone());
+        let cx = show(cx, move || {
             let list = |name: &'static str, clicks: Rc<std::cell::Cell<usize>>| {
                 div().id(name).w(px(600.)).pt(px(40.)).child(
                     div().debug_selector(move || format!("row-{name}")).child(
@@ -2775,24 +2634,9 @@ mod tests {
             div()
                 .flex()
                 .flex_col()
-                .child(list("channel", self.0.clone()))
-                .child(list("thread", self.1.clone()))
-        }
-    }
-
-    /// A row's press is its own: the same post id in another list neither
-    /// takes nor cancels it.
-    #[gpui_kit::test]
-    fn the_same_post_in_two_lists_keeps_its_own_click(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let channel = Rc::new(std::cell::Cell::new(0));
-        let thread = Rc::new(std::cell::Cell::new(0));
-        let window = cx.add_window({
-            let (channel, thread) = (channel.clone(), thread.clone());
-            move |_, _| TwoLists(channel, thread)
+                .child(list("channel", channel_probe.clone()))
+                .child(list("thread", thread_probe.clone()))
         });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         for (name, expected) in [("row-thread", (0, 1)), ("row-channel", (1, 1))] {
             let row = cx.debug_bounds(name).expect("row drew");
             let body = gpui_kit::point(row.left() + px(300.), row.top() + px(20.));

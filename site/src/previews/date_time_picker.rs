@@ -1,5 +1,3 @@
-//! The date and time picker catalog preview.
-
 use crate::*;
 use gpuicn::calendar::CalendarDate;
 use gpuicn::date_time_picker::{CalendarTime, DateTimePicker, DateTimeState, HourCycle};
@@ -16,12 +14,4 @@ impl Showcase {
             .w(px(280.))
             .child(DateTimePicker::new("date-time-picker.send", &state).aria_label("Send at").w_full())
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.date_time_picker_preview(window, cx).into_any_element()
 }

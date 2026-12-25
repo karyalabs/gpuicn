@@ -1,5 +1,3 @@
-//! Input Group examples.
-
 use crate::*;
 
 /// With an icon

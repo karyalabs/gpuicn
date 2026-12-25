@@ -2,12 +2,12 @@
 
 use super::*;
 
-const REPOSITORY: &str = "https://raw.githubusercontent.com/karyalabs/gpuicn";
+pub(super) const REPOSITORY: &str = "https://raw.githubusercontent.com/karyalabs/gpuicn";
 /// Where the repository lived before it moved to karyalabs; apps installed
 /// then still name it in `gpuicn.toml`.
 const OLD_REPOSITORY: &str = "https://raw.githubusercontent.com/devaryakjha/gpuicn";
 const LATEST_RELEASE: &str = "https://api.github.com/repos/karyalabs/gpuicn/releases/latest";
-const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(super) const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The release tag a default-shaped registry URL points at.
 pub(super) fn registry_version(registry: &str) -> Option<&str> {
@@ -19,8 +19,9 @@ pub(super) fn registry_version(registry: &str) -> Option<&str> {
     (!version.is_empty()).then_some(version)
 }
 
-/// A release file for `version`: under `GPUICN_RELEASE` (a checkout) when set.
-fn release_location_for(version: &str, path: &str) -> String {
+/// A release file for `version`: under `GPUICN_RELEASE` (a checkout) when set, which lets
+/// CI set up apps before the release tag exists.
+pub(super) fn release_location_for(version: &str, path: &str) -> String {
     match std::env::var("GPUICN_RELEASE") {
         Ok(base) => format!("{}/{path}", base.trim_end_matches('/')),
         Err(_) => format!("{REPOSITORY}/v{version}/{path}"),
@@ -54,38 +55,6 @@ fn latest_version(client: &mut Option<reqwest::blocking::Client>) -> Result<Stri
     Ok(tag.trim_start_matches('v').to_owned())
 }
 
-/// Replaces the template's dependencies in the manifest (unlike `init`, which
-/// keeps existing choices) and reports what changed.
-fn replace_cargo_dependencies(manifest: &str, template: &str) -> Result<(String, Vec<String>)> {
-    let template: toml_edit::DocumentMut = template.parse()?;
-    let mut document: toml_edit::DocumentMut = manifest
-        .parse()
-        .context("parse Cargo.toml; it was not changed")?;
-    let mut changed = Vec::new();
-    for (table_name, wanted) in template.iter() {
-        let wanted = wanted.as_table().context("dependency template table")?;
-        let table = document
-            .entry(table_name)
-            .or_insert_with(toml_edit::table)
-            .as_table_like_mut()
-            .with_context(|| format!("Cargo.toml [{table_name}] is not a table"))?;
-        for (key, item) in wanted.iter() {
-            if table
-                .get(key)
-                .is_none_or(|existing| dependency_value(existing) != dependency_value(item))
-            {
-                table.insert(key, item.clone());
-                changed.push(if table_name == "dependencies" {
-                    key.to_owned()
-                } else {
-                    format!("{key} ({table_name})")
-                });
-            }
-        }
-    }
-    Ok((document.to_string(), changed))
-}
-
 /// `gpuicn update`: move gpuicn.toml, the Cargo pins and the fonts to a release.
 pub(super) fn update(
     root: &Path,
@@ -108,14 +77,11 @@ pub(super) fn update(
     }
     let verb = if dry_run { "Would write" } else { "Write" };
     match &current {
-        Some(_) => {
+        Some(was) => {
             config.registry = format!("{REPOSITORY}/v{target}/site/pages/r");
             println!(
-                "{verb} {} (registry → v{target}{})",
-                config_path.display(),
-                current
-                    .as_deref()
-                    .map_or(String::new(), |c| format!(", was v{c}"))
+                "{verb} {} (registry → v{target}, was v{was})",
+                config_path.display()
             );
         }
         None => println!(
@@ -136,18 +102,18 @@ pub(super) fn update(
     }
     let manifest_path = root.join("Cargo.toml");
     if let Some(bytes) = current_file(&manifest_path)? {
-        let (text, changed) =
-            replace_cargo_dependencies(std::str::from_utf8(&bytes)?, &template.to_string())?;
-        if changed.is_empty() {
+        let merged =
+            merge_cargo_dependencies(std::str::from_utf8(&bytes)?, &template.to_string(), true)?;
+        if merged.added.is_empty() {
             println!("Cargo.toml pins already match v{target}.");
         } else {
             println!(
                 "{verb} {} (pin {})",
                 manifest_path.display(),
-                changed.join(", ")
+                merged.added.join(", ")
             );
             if !dry_run {
-                fs::write(&manifest_path, text)?;
+                fs::write(&manifest_path, merged.text)?;
             }
         }
     }
@@ -194,35 +160,23 @@ pub(super) fn update(
     Ok(())
 }
 
-struct Finding {
-    text: String,
-    fix: Option<String>,
-}
-
 struct Report {
-    findings: Vec<Finding>,
+    problems: usize,
 }
 
 impl Report {
-    fn ok(&mut self, text: impl Into<String>) {
-        self.findings.push(Finding {
-            text: text.into(),
-            fix: None,
-        });
+    fn ok(&self, text: impl std::fmt::Display) {
+        println!("ok   {text}");
     }
-    fn fix(&mut self, text: impl Into<String>, fix: impl Into<String>) {
-        self.findings.push(Finding {
-            text: text.into(),
-            fix: Some(fix.into()),
-        });
+    fn fix(&mut self, text: impl std::fmt::Display, fix: impl std::fmt::Display) {
+        println!("fix  {text}\n     → {fix}");
+        self.problems += 1;
     }
 }
 
 /// `gpuicn doctor`: checks the app against the CLI's release. Exits 1 on findings.
 pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result<()> {
-    let mut report = Report {
-        findings: Vec::new(),
-    };
+    let mut report = Report { problems: 0 };
     let output = root.join(&config.output);
     let own = config.mode == Mode::Crate;
 
@@ -254,6 +208,7 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
             let merged = merge_cargo_dependencies(
                 std::str::from_utf8(&bytes)?,
                 &dependency_template(config.mode)?,
+                false,
             )?;
             if merged.added.is_empty() && merged.kept.is_empty() {
                 report.ok("Cargo.toml pins match this release");
@@ -420,13 +375,7 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
         }
     }
 
-    let problems = report.findings.iter().filter(|f| f.fix.is_some()).count();
-    for finding in &report.findings {
-        match &finding.fix {
-            None => println!("ok   {}", finding.text),
-            Some(fix) => println!("fix  {}\n     → {fix}", finding.text),
-        }
-    }
+    let problems = report.problems;
     ensure!(problems == 0, "{problems} finding(s) need attention");
     println!("\nEverything matches gpuicn v{CLI_VERSION}.");
     Ok(())
@@ -548,20 +497,21 @@ mod tests {
 
     #[test]
     fn pins_are_replaced_and_unused_components_are_found() -> Result<()> {
-        let (text, changed) = replace_cargo_dependencies(
+        let merged = merge_cargo_dependencies(
             "[package]\nname = \"a\"\n\n[dependencies]\ngpui-icons = \"=0.5.0\"\nserde = \"1\"\n",
             "[dependencies]\ngpui-icons = \"=0.6.0\"\nweb-time = \"1.1\"\n",
+            true,
         )?;
-        assert_eq!(changed, ["gpui-icons", "web-time"]);
-        let manifest: toml::Table = toml::from_str(&text)?;
+        assert_eq!(merged.added, ["gpui-icons", "web-time"]);
+        let manifest: toml::Table = toml::from_str(&merged.text)?;
         assert_eq!(
             manifest["dependencies"]["gpui-icons"].as_str(),
             Some("=0.6.0")
         );
         assert_eq!(manifest["dependencies"]["serde"].as_str(), Some("1"));
-        let (_, unchanged) =
-            replace_cargo_dependencies(&text, "[dependencies]\nweb-time = \"1.1\"\n")?;
-        assert!(unchanged.is_empty());
+        let again =
+            merge_cargo_dependencies(&merged.text, "[dependencies]\nweb-time = \"1.1\"\n", true)?;
+        assert!(again.added.is_empty());
 
         let temp = tempfile::tempdir()?;
         let root = temp.path();

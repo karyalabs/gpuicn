@@ -1,5 +1,3 @@
-//! Switch examples.
-
 use crate::*;
 
 /// Settings rows
@@ -10,7 +8,6 @@ pub(crate) fn settings(
     _window: &mut Window,
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
-    let this = cx.entity().downgrade();
     let row = |label: &'static str, switch: Switch| {
         div()
             .w_full()
@@ -31,13 +28,10 @@ pub(crate) fn settings(
             Switch::new("settings.notifications")
                 .checked(view.checked)
                 .aria_label("Desktop notifications")
-                .on_change(move |checked, _, cx| {
-                    this.update(cx, |view, cx| {
-                        view.checked = *checked;
-                        cx.notify();
-                    })
-                    .ok();
-                }),
+                .on_change(cx.listener(|view, checked: &bool, _, cx| {
+                    view.checked = *checked;
+                    cx.notify();
+                })),
         ))
         .child(row(
             "Play a sound",

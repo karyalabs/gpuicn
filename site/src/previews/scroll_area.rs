@@ -1,5 +1,3 @@
-//! The scroll area catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -15,8 +13,4 @@ impl Showcase {
                     .child(format!("Version 1.0.{i}"))
             }))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.scroll_area_preview(window, cx).into_any_element()
 }

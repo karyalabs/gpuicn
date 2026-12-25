@@ -17,7 +17,7 @@ use gpui_kit::{
     UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
 };
 
-use super::input::{Input, InputEvent, InputState};
+use super::input::{InputEvent, InputState, search_row};
 use super::theme::{
     UiText, UiTheme, apply_style,
     locale::{self, DirectionalStyled as _},
@@ -397,11 +397,6 @@ impl EmojiPickerState {
         self.input.read(cx).focus_handle(cx).focus(window, cx);
     }
 
-    /// Finds an emoji by its name or one of its skin-tone variants' names.
-    fn find(&self, name: &str) -> Option<(usize, usize)> {
-        self.by_name.get(name).copied()
-    }
-
     fn named_section(
         &self,
         names: &[SharedString],
@@ -409,7 +404,10 @@ impl EmojiPickerState {
         icon: LucideIcon,
     ) -> Option<Section> {
         let mut emoji: Vec<_> = Vec::new();
-        for at in names.iter().filter_map(|name| self.find(name)) {
+        for at in names
+            .iter()
+            .filter_map(|name| self.by_name.get(name).copied())
+        {
             if !emoji.contains(&at) {
                 emoji.push(at);
             }
@@ -613,15 +611,10 @@ fn grid_rows(sections: impl IntoIterator<Item = usize>, headings: bool) -> Vec<R
         if headings {
             rows.push(Row::Heading(section));
         }
-        let mut start = 0;
-        while start < len {
-            let end = (start + COLUMNS).min(len);
-            rows.push(Row::Emoji {
-                section,
-                cells: start..end,
-            });
-            start = end;
-        }
+        rows.extend((0..len).step_by(COLUMNS).map(|start| Row::Emoji {
+            section,
+            cells: start..(start + COLUMNS).min(len),
+        }));
     }
     rows
 }
@@ -662,12 +655,6 @@ fn starts_with_ignore_ascii_case(text: &str, query: &str) -> bool {
 }
 
 fn contains_ignore_ascii_case(text: &str, query: &str) -> bool {
-    if query.is_empty() {
-        return true;
-    }
-    if text.len() < query.len() {
-        return false;
-    }
     text.as_bytes()
         .windows(query.len())
         .any(|window| window.eq_ignore_ascii_case(query.as_bytes()))
@@ -863,28 +850,7 @@ impl Render for EmojiPickerState {
             .text_color(colors.popover_foreground)
             .font_family(theme.fonts.body.clone())
             .text_size(theme.text(14.))
-            .child(
-                div()
-                    .flex_row_in(dir)
-                    .items_center()
-                    .gap(theme.space(2.))
-                    .h(theme.space(9.))
-                    .px(theme.space(3.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .child(
-                        lucide(LucideIcon::Search)
-                            .size(theme.space(4.))
-                            .flex_shrink_0()
-                            .text_color(colors.muted_foreground),
-                    )
-                    .child(
-                        Input::new(&self.input)
-                            .aria_label(locale::text(cx, UiText::SearchEmoji))
-                            .bordered(false)
-                            .px_0(),
-                    ),
-            )
+            .child(search_row(&self.input, UiText::SearchEmoji, cx))
             .when(!tabs.is_empty(), |root| {
                 root.child(
                     div()

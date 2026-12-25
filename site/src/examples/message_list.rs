@@ -1,5 +1,3 @@
-//! Message list examples.
-
 use crate::*;
 
 fn row(index: usize) -> impl IntoElement {
@@ -46,11 +44,9 @@ pub(crate) fn unread_pill(
     cx: &mut Context<Showcase>,
 ) -> impl IntoElement {
     let state = window.use_keyed_state("pill.state", cx, |_, cx| MessageListState::new(24, cx));
-    let jump = state.clone();
     div().w_full().max_w(px(480.)).h(px(300.)).child(
         MessageList::new("pill.list", &state, |index, _, _| row(index))
             .unseen(3)
-            .show_jump(true)
-            .on_jump(move |_, cx| jump.update(cx, |state, cx| state.scroll_to_end(cx))),
+            .show_jump(true),
     )
 }

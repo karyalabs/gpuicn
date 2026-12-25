@@ -1,5 +1,3 @@
-//! Badge examples.
-
 use crate::*;
 
 /// Variants

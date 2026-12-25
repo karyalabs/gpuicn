@@ -9,9 +9,9 @@ use std::rc::Rc;
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Decorations, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled, TitlebarOptions, Window, WindowControlArea, WindowOptions, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement, Pixels, Point, RenderOnce, StatefulInteractiveElement as _, Styled,
+    TitlebarOptions, Window, WindowControlArea, WindowOptions, div, prelude::FluentBuilder as _,
+    px,
 };
 
 use super::theme::{UiTheme, apply_style, primitives::press};
@@ -116,14 +116,6 @@ impl Control {
             Self::Close => UiText::Close,
         }
     }
-    fn label(self) -> &'static str {
-        match self {
-            Self::Minimize => "Minimize",
-            Self::Maximize => "Maximize",
-            Self::Restore => "Restore",
-            Self::Close => "Close",
-        }
-    }
     fn area(self) -> WindowControlArea {
         match self {
             Self::Minimize => WindowControlArea::Min,
@@ -156,7 +148,7 @@ fn control(
         (colors.accent, colors.accent_foreground)
     };
     div()
-        .id(SharedString::from(kind.label()))
+        .id(kind.text().english())
         .aria_label(super::theme::locale::text(cx, kind.text()))
         .flex()
         .flex_shrink_0()

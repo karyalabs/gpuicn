@@ -1,5 +1,3 @@
-//! Alert examples.
-
 use crate::*;
 use gpuicn::alert::{Alert, AlertVariant};
 

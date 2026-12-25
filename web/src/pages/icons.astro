@@ -196,7 +196,7 @@ if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost i
   }
   .search input:focus {
     outline: 0;
-    border-color: var(--rubric);
+    border-color: var(--ink);
   }
   .search input::-webkit-search-cancel-button {
     display: none;
@@ -213,9 +213,6 @@ if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost i
     gap: 1px;
     background: var(--rule);
     border: 1px solid var(--rule);
-  }
-  .grid li[hidden] {
-    display: none;
   }
   /* About 1,900 cells: skip layout and paint for the ones off screen. */
   .grid li {
@@ -234,8 +231,8 @@ if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost i
     background: var(--paper-2);
   }
   .cell[aria-current="true"] {
-    background: var(--rubric-soft);
-    box-shadow: inset 0 0 0 1px var(--rubric);
+    background: var(--paper-2);
+    box-shadow: inset 0 0 0 1px var(--ink);
   }
   .cell:focus-visible {
     outline-offset: -3px;
@@ -305,7 +302,7 @@ if (!snippet.includes("data-icon-variant")) throw new Error("Icon snippet lost i
     padding-block: 0.6rem;
   }
   .detail .small a {
-    color: var(--rubric);
+    color: var(--ink);
     text-decoration: underline;
     text-underline-offset: 0.15em;
   }

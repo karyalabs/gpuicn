@@ -1,5 +1,3 @@
-//! The navigation menu catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -40,8 +38,4 @@ impl Showcase {
             .menu(&getting_started, "Getting started")
             .menu(&components, "Components")
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.navigation_menu_preview(window, cx).into_any_element()
 }

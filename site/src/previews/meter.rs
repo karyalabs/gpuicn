@@ -1,5 +1,3 @@
-//! The meter catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -17,8 +15,4 @@ impl Showcase {
                     .aria_label("Storage used: 68 percent"),
             )
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.meter_preview(window, cx).into_any_element()
 }

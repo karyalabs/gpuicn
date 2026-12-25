@@ -1,5 +1,3 @@
-//! Menubar examples.
-
 use crate::*;
 
 /// Icons and shortcuts

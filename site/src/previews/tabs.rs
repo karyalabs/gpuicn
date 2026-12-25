@@ -1,5 +1,3 @@
-//! The tabs catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -34,8 +32,4 @@ impl Showcase {
                 },
             ))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.tabs_preview(window, cx).into_any_element()
 }

@@ -1,5 +1,3 @@
-//! Drawer examples.
-
 use crate::*;
 
 /// From the side

@@ -1,5 +1,3 @@
-//! Toolbar examples.
-
 use crate::*;
 
 /// With icons

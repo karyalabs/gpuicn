@@ -1,5 +1,3 @@
-//! The dialog catalog preview.
-
 use crate::*;
 
 impl Showcase {
@@ -21,8 +19,4 @@ impl Showcase {
             .child(dialog_trigger("dialog_preview.trigger", &handle).label("Edit profile"))
             .child(dialog("dialog_preview", &handle, popup, window, cx))
     }
-}
-
-pub(crate) fn preview(view: &Showcase, window: &mut Window, cx: &mut Context<Showcase>) -> gpui_kit::AnyElement {
-    view.dialog_preview(window, cx).into_any_element()
 }

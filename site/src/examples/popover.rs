@@ -1,5 +1,3 @@
-//! Popover examples.
-
 use crate::*;
 
 /// Text only

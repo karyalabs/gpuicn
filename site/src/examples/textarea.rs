@@ -1,5 +1,3 @@
-//! Textarea examples.
-
 use crate::*;
 
 /// Rows

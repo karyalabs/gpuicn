@@ -7,7 +7,7 @@ use gpui_kit::{
     ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
 };
 use gpuicn::{
-    Button, UiTheme,
+    Button,
     input::{Input, InputEvent, InputState},
     menu::{Menu, MenuItem, MenuState},
 };
@@ -58,24 +58,16 @@ impl Render for View {
 
 #[gpui_kit::test]
 fn tab_shift_tab_and_enter_work_across_controls(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        gpuicn::init(cx);
-        UiTheme::set(cx, UiTheme::neutral_light());
-    });
+    cx.update(gpuicn::init);
     let events = Rc::new(RefCell::new(Vec::new()));
-    let window = cx.add_window({
+    let (view, cx) = cx.add_window_view({
         let events = events.clone();
-        move |window, cx| {
+        move |window, _| {
             window.activate_window();
-            window.refresh();
-            let _ = cx;
             View(events, false)
         }
     });
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
-    cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
     for keys in [
         "tab",
         "enter",
@@ -86,8 +78,8 @@ fn tab_shift_tab_and_enter_work_across_controls(cx: &mut TestAppContext) {
         "shift-tab",
         "enter",
     ] {
-        visual.simulate_keystrokes(keys);
-        visual.update(|window, cx| {
+        cx.simulate_keystrokes(keys);
+        cx.update(|window, cx| {
             window.dispatch_event(
                 gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent {
                     keystroke: gpui_kit::Keystroke::parse(keys).unwrap(),
@@ -95,21 +87,17 @@ fn tab_shift_tab_and_enter_work_across_controls(cx: &mut TestAppContext) {
                 cx,
             );
         });
-        visual.run_until_parked();
-        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-            .unwrap();
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
     }
     assert_eq!(*events.borrow(), ["first", "draft", "last", "draft"]);
     // A request may disable the field while it still has keyboard focus.
-    window
-        .update(cx, |view, _, cx| {
-            view.1 = true;
-            cx.notify();
-        })
-        .unwrap();
-    cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
-    visual.simulate_keystrokes("enter");
+    view.update(cx, |view, cx| {
+        view.1 = true;
+        cx.notify();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("enter");
     assert_eq!(*events.borrow(), ["first", "draft", "last", "draft"]);
 }
 
@@ -158,6 +146,13 @@ fn item(ran: &Ran, name: &'static str, keys: &'static str) -> MenuItem {
     }
 }
 
+fn draw(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+}
+
 struct MenuTest<'a> {
     view: Entity<MenuView>,
     ran: Ran,
@@ -166,10 +161,7 @@ struct MenuTest<'a> {
 
 impl<'a> MenuTest<'a> {
     fn new(cx: &'a mut TestAppContext, items: impl FnOnce(&Ran) -> Vec<MenuItem>) -> Self {
-        cx.update(|cx| {
-            gpuicn::init(cx);
-            UiTheme::set(cx, UiTheme::neutral_light());
-        });
+        cx.update(gpuicn::init);
         let ran = Ran::default();
         let items = items(&ran);
         let (view, cx) = cx.add_window_view({
@@ -192,10 +184,7 @@ impl<'a> MenuTest<'a> {
     }
 
     fn draw(&mut self) {
-        for _ in 0..3 {
-            self.cx.update(|window, cx| window.draw(cx).clear(cx));
-            self.cx.run_until_parked();
-        }
+        draw(self.cx);
     }
 
     fn open(&mut self) {
@@ -419,20 +408,11 @@ fn a_press_on_an_open_menus_trigger_closes_it(cx: &mut TestAppContext) {
             div().size_full().child(Menu::new(&self.0, "Actions"))
         }
     }
-    cx.update(|cx| {
-        gpuicn::init(cx);
-        UiTheme::set(cx, UiTheme::neutral_light());
-    });
+    cx.update(gpuicn::init);
     let (view, cx) = cx.add_window_view(|window, cx| {
         window.activate_window();
         Trigger(cx.new(|cx| MenuState::new([MenuItem::new("one", "One")], cx)))
     });
-    let draw = |cx: &mut VisualTestContext| {
-        for _ in 0..3 {
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            cx.run_until_parked();
-        }
-    };
     draw(cx);
     let at = point(px(12.), px(12.));
     let none = gpui_kit::Modifiers::default();

@@ -1,5 +1,3 @@
-//! Attachment examples.
-
 use crate::*;
 
 /// Files

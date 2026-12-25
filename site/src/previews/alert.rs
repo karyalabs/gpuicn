@@ -1,5 +1,3 @@
-//! The alert catalog preview.
-
 use crate::*;
 use gpuicn::alert::{Alert, AlertVariant};
 
@@ -33,12 +31,4 @@ impl Showcase {
             )
             .child(Alert::new("alert.success").variant(AlertVariant::Success).title("Settings saved"))
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.alert_preview(window, cx).into_any_element()
 }

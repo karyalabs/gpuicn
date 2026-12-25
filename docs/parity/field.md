@@ -10,10 +10,6 @@ control supplies its real focus target and receives the same accessible name,
 disabled state and invalid state. Validation and values remain application-owned;
 there is no hidden form registry.
 
-The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
-exact exit animations and cross-platform screen-reader parity are not implied by
-the native component.
-
 `Field::from_control` also takes a `Checkbox`, which sits before its label on
 one row with the description or error under the label (a click on the label
 toggles it), and a `RadioGroup`, which takes the label as the group's name.

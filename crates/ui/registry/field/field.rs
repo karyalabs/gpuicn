@@ -214,12 +214,8 @@ impl<C: FieldControl> RenderOnce for Field<C> {
         let root = if inline {
             // Checkbox first, then the label with its note beneath it.
             root.items_start().gap(t.space(3.)).child(control).child(
-                div()
-                    .flex_1()
+                field_content(cx)
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(t.space(1.5))
                     .child(label_view)
                     .children(description),
             )
@@ -232,12 +228,8 @@ impl<C: FieldControl> RenderOnce for Field<C> {
             })
             .child(label_view)
             .child(
-                div()
-                    .flex_1()
+                field_content(cx)
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(t.space(1.5))
                     .child(control)
                     .children(description),
             )

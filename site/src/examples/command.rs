@@ -1,5 +1,3 @@
-//! Command examples.
-
 use crate::*;
 use gpuicn::command::{Command, CommandItem};
 

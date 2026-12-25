@@ -1,5 +1,3 @@
-//! The date picker catalog preview.
-
 use crate::*;
 use gpuicn::calendar::{CalendarDate, CalendarState};
 use gpuicn::date_picker::DatePicker;
@@ -21,12 +19,4 @@ impl Showcase {
             .child(DatePicker::new("date-picker.due", &empty).aria_label("Due date").w_full())
             .child(DatePicker::new("date-picker.start", &picked).aria_label("Start date").w_full())
     }
-}
-
-pub(crate) fn preview(
-    view: &Showcase,
-    window: &mut Window,
-    cx: &mut Context<Showcase>,
-) -> gpui_kit::AnyElement {
-    view.date_picker_preview(window, cx).into_any_element()
 }

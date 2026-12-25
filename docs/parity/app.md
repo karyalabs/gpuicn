@@ -13,5 +13,3 @@ light and dark `UiTheme` pair, selects one by the configured `Appearance`
 that manage their own windows. `gpuicn init` generates `src/ui/app_theme.rs`
 from the chosen base color so the starter `main.rs` is a window title, a theme
 pair and a root view.
-
-The Rust source and Usage example define the supported API.

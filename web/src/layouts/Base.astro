@@ -95,7 +95,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
           </svg>
         </a>
         <a class="head__brand" href={u("/")} aria-label="gpuicn home">
-          <Logo size={20} />
+          <Logo />
           <span>gpuicn</span>
         </a>
         <nav class="head__nav" aria-label="Main">
@@ -388,8 +388,6 @@ const canonical = new URL(Astro.url.pathname, Astro.site)
   }
   .head__kbd {
     display: none;
-  }
-  .head__kbd {
     font-family: var(--mono);
     font-size: 0.62rem;
     color: var(--ink-3);

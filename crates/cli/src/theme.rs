@@ -493,10 +493,13 @@ pub(super) fn set(
     root: &Path,
     config_path: &Path,
     mut config: Config,
-    base_color: Option<String>,
-    radius: Option<String>,
-    appearance: Option<AppearanceSetting>,
+    choice: ThemeChoice,
 ) -> Result<()> {
+    let ThemeChoice {
+        base_color,
+        radius,
+        appearance,
+    } = choice;
     ensure!(
         base_color.is_some() || radius.is_some() || appearance.is_some(),
         "pass --base-color, --radius or --appearance"
@@ -534,9 +537,7 @@ pub(super) fn preview(root: &Path, config: &Config) -> Result<()> {
             || format!("imported ({})", css_path.display()),
             |c| format!("base color {c}")
         ),
-        toml::Value::try_from(config.theme.appearance)?
-            .as_str()
-            .unwrap_or("system")
+        config.theme.appearance.name()
     );
     let width = light.keys().map(String::len).max().unwrap_or(0);
     println!("{:width$}  {:<28}  dark", "token", "light");
@@ -704,9 +705,11 @@ mod tests {
             root,
             &root.join("gpuicn.toml"),
             saved,
-            None,
-            Some("2px".into()),
-            Some(AppearanceSetting::Light),
+            ThemeChoice {
+                base_color: None,
+                radius: Some("2px".into()),
+                appearance: Some(AppearanceSetting::Light),
+            },
         )?;
         assert_eq!(
             css_variables(&fs::read_to_string(root.join("assets/theme.css"))?, ":root")["radius"],

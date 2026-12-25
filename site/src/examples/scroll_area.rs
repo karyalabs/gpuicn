@@ -1,5 +1,3 @@
-//! Scroll Area examples.
-
 use crate::*;
 
 /// Horizontal

@@ -11,10 +11,6 @@ insertion on native platforms; it is skipped for disabled and read-only
 controls. Browser image/file paste needs async clipboard permission and remains
 out of scope. Native OS IME and screen-reader workflows require device checks.
 
-The Rust source and Usage example define the supported API. Browser DOM/CSS behavior,
-exact exit animations and cross-platform screen-reader parity are not implied by
-the native component.
-
 A focused bordered input or textarea takes an opaque fill, so the ring's
 shadow does not show through a tall textarea. `Textarea::misspellings`
 attaches a `Misspellings` entity: the application sets the misspelled byte

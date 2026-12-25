@@ -5,7 +5,6 @@
 //! and `LoadMore` with `set_gifs` and `extend_gifs`, and resolves each GIF's
 //! preview image. gpuicn never fetches anything itself.
 
-use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
@@ -14,11 +13,10 @@ use gpui_kit::{
     StyleRefinement, Styled, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
 };
 
-use super::input::{Input, InputEvent, InputState};
+use super::input::{InputEvent, InputState, search_row};
 use super::spinner::Spinner;
 use super::theme::{
-    UiText, UiTheme, apply_style,
-    locale::{self, DirectionalStyled as _},
+    UiText, UiTheme, apply_style, locale,
     primitives::{clipped_image, surface},
 };
 
@@ -654,38 +652,19 @@ impl Render for GifPickerState {
             .text_color(colors.popover_foreground)
             .font_family(theme.fonts.body.clone())
             .text_size(theme.text(14.))
-            .child(
-                div()
-                    .flex_row_in(dir)
-                    .items_center()
-                    .gap(theme.space(2.))
-                    .h(theme.space(9.))
-                    .px(theme.space(3.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .child(
-                        lucide(LucideIcon::Search)
-                            .size(theme.space(4.))
+            .child(search_row(&self.input, UiText::SearchGifs, cx).when_some(
+                self.attribution.clone(),
+                |row, attribution| {
+                    row.child(
+                        div()
                             .flex_shrink_0()
-                            .text_color(colors.muted_foreground),
+                            .whitespace_nowrap()
+                            .text_size(theme.text(11.))
+                            .text_color(colors.muted_foreground)
+                            .child(attribution),
                     )
-                    .child(
-                        Input::new(&self.input)
-                            .aria_label(locale::text(cx, UiText::SearchGifs))
-                            .bordered(false)
-                            .px_0(),
-                    )
-                    .when_some(self.attribution.clone(), |row, attribution| {
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .whitespace_nowrap()
-                                .text_size(theme.text(11.))
-                                .text_color(colors.muted_foreground)
-                                .child(attribution),
-                        )
-                    }),
-            )
+                },
+            ))
             .child(div().h(body_height(&theme)).w_full().child(body))
     }
 }
@@ -872,16 +851,12 @@ mod tests {
             Host(state)
         });
         cx.run_until_parked();
-        let top_count = cx.update(|window, _| {
+        let count = |cx: &mut gpui_kit::VisualTestContext, label: &str| {
             use gpui_kit::test::TestQueryExt as _;
-            window.find_all_by_label("g-0").len()
-        });
-        assert_eq!(top_count, 1);
-        let offscreen = cx.update(|window, _| {
-            use gpui_kit::test::TestQueryExt as _;
-            window.find_all_by_label("g-499").len()
-        });
-        assert_eq!(offscreen, 0);
+            cx.update(|window, _| window.find_all_by_label(label).len())
+        };
+        assert_eq!(count(cx, "g-0"), 1);
+        assert_eq!(count(cx, "g-499"), 0);
         // Scroll to bottom and confirm the last tile renders.
         let picker = state.read_with(cx, |host, _| host.0.clone());
         picker.update(cx, |p, cx| {
@@ -890,10 +865,6 @@ mod tests {
             cx.notify();
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        let bottom_count = cx.update(|window, _| {
-            use gpui_kit::test::TestQueryExt as _;
-            window.find_all_by_label("g-499").len()
-        });
-        assert_eq!(bottom_count, 1);
+        assert_eq!(count(cx, "g-499"), 1);
     }
 }

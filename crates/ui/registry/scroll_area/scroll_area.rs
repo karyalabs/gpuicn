@@ -3,7 +3,7 @@
 use super::theme::UiTheme;
 use gpui_kit::base::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::{
-    AnyElement, App, Axis, ElementId, InteractiveElement as _, IntoElement, ParentElement,
+    Along, AnyElement, App, Axis, ElementId, InteractiveElement as _, IntoElement, ParentElement,
     RenderOnce, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Window,
     div, prelude::FluentBuilder as _, px,
 };
@@ -121,16 +121,8 @@ impl RenderOnce for ScrollArea {
                     return;
                 }
                 let mut offset = keyboard.offset();
-                let max = if axis == Axis::Vertical {
-                    keyboard.max_offset().y
-                } else {
-                    keyboard.max_offset().x
-                };
-                let page = if axis == Axis::Vertical {
-                    keyboard.bounds().size.height
-                } else {
-                    keyboard.bounds().size.width
-                };
+                let max = keyboard.max_offset().along(axis);
+                let page = keyboard.bounds().size.along(axis);
                 let value = if axis == Axis::Vertical {
                     &mut offset.y
                 } else {

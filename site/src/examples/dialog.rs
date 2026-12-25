@@ -1,5 +1,3 @@
-//! Dialog examples.
-
 use crate::*;
 
 /// With a cancel button

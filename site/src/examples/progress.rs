@@ -1,5 +1,3 @@
-//! Progress examples.
-
 use crate::*;
 
 /// Determinate

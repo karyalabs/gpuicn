@@ -789,14 +789,9 @@ mod tests {
     /// (karyalabs/gpuicn#95).
     #[gpui_kit::test]
     fn an_action_runs_and_dismisses_its_notice(cx: &mut TestAppContext) {
-        use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
-        cx.update(super::super::theme::init);
         let ran = Rc::new(std::cell::Cell::new(0));
         let count = ran.clone();
-        let (state, cx) = cx.add_window_view(|window, cx| {
-            window.activate_window();
-            ToastState::new(cx)
-        });
+        let (state, cx) = window(cx, 1280.);
         state.update(cx, |state, cx| {
             state.push(
                 "download",
@@ -816,13 +811,7 @@ mod tests {
         });
         cx.simulate_keystrokes("tab");
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        let keystroke = Keystroke::parse("enter").unwrap();
-        cx.simulate_event(KeyDownEvent {
-            keystroke: keystroke.clone(),
-            is_held: false,
-            prefer_character_input: false,
-        });
-        cx.simulate_event(KeyUpEvent { keystroke });
+        press_enter(cx);
         assert_eq!(ran.get(), 1, "the action ran");
         state.update(cx, |state, _| {
             assert!(
@@ -904,13 +893,8 @@ mod tests {
     /// notice, which the action does not (karyalabs/gpuicn#122).
     #[gpui_kit::test]
     fn buttons_report_which_one_dismissed_the_notice(cx: &mut TestAppContext) {
-        use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
-        cx.update(super::super::theme::init);
         let reasons = Reasons::default();
-        let (state, cx) = cx.add_window_view(|window, cx| {
-            window.activate_window();
-            ToastState::new(cx)
-        });
+        let (state, cx) = window(cx, 1280.);
         let press = |cx: &mut gpui_kit::VisualTestContext, tabs: usize| {
             cx.update(|window, cx| {
                 let focus = state.read(cx).stacks[0].focus.clone();
@@ -921,13 +905,7 @@ mod tests {
                 cx.simulate_keystrokes("tab");
                 cx.update(|window, cx| window.draw(cx).clear(cx));
             }
-            let keystroke = Keystroke::parse("enter").unwrap();
-            cx.simulate_event(KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            });
-            cx.simulate_event(KeyUpEvent { keystroke });
+            press_enter(cx);
         };
         let notice = |id: &'static str| {
             Notice::new("Update ready")
@@ -977,6 +955,16 @@ mod tests {
         });
         cx.simulate_resize(gpui_kit::size(px(width), px(800.)));
         (state, cx)
+    }
+
+    fn press_enter(cx: &mut gpui_kit::VisualTestContext) {
+        let keystroke = gpui_kit::Keystroke::parse("enter").unwrap();
+        cx.simulate_event(gpui_kit::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
     }
 
     fn draw(cx: &mut gpui_kit::VisualTestContext) {
@@ -1221,13 +1209,7 @@ mod tests {
                 cx.simulate_keystrokes("tab");
                 draw(cx);
             }
-            let keystroke = gpui_kit::Keystroke::parse("enter").unwrap();
-            cx.simulate_event(gpui_kit::KeyDownEvent {
-                keystroke: keystroke.clone(),
-                is_held: false,
-                prefer_character_input: false,
-            });
-            cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+            press_enter(cx);
             draw(cx);
         }
         assert_eq!(*pressed.borrow(), ["top", "bottom"]);
