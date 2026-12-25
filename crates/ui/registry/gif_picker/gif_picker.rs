@@ -569,13 +569,7 @@ impl Render for GifPickerState {
                         .when(selected, |cell| cell.aria_active_descendant())
                         .absolute()
                         .top(px(place.top))
-                        .map(|cell| {
-                            if dir.is_rtl() {
-                                cell.right(left)
-                            } else {
-                                cell.left(left)
-                            }
-                        })
+                        .inset_start(dir, left)
                         .w(column_width)
                         .h(px(place.height))
                         .p(px(2.))

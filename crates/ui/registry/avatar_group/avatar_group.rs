@@ -15,7 +15,7 @@ use gpui_kit::{
 use gpui_kit::base::TestSupportExt as _;
 
 use super::avatar::{Avatar, AvatarSize};
-use super::theme::{UiText, UiTheme, apply_style, locale};
+use super::theme::{UiText, UiTheme, apply_style, locale, locale::DirectionalStyled as _};
 use super::tooltip::text_tooltip;
 
 /// A row of overlapping avatars, for "acknowledged by" or "seen by" stacks.
@@ -154,11 +154,7 @@ impl RenderOnce for AvatarGroup {
                 .p(ring_width)
                 .bg(ring)
                 .when(index > 0, |frame| {
-                    if theme.direction.is_rtl() {
-                        frame.mr(-overlap)
-                    } else {
-                        frame.ml(-overlap)
-                    }
+                    frame.margin_start(theme.direction, -overlap)
                 })
                 .child(content)
                 .when(own_tooltips && !tooltip.is_empty(), |frame| {

@@ -313,12 +313,7 @@ impl RenderOnce for Attachment {
             div()
                 .flex_shrink_0()
                 .when(!is_image, |end| {
-                    let end = end.h_full().border_color(colors.border);
-                    if dir.is_rtl() {
-                        end.border_r_1()
-                    } else {
-                        end.border_l_1()
-                    }
+                    end.h_full().border_color(colors.border).border_start_1(dir)
                 })
                 .child(button)
                 .anchored_tooltip(move |_, cx| text_tooltip(label.clone(), cx))

@@ -2,7 +2,7 @@
 
 use super::{
     input::{Input, InputState, Textarea},
-    theme::{UiText, UiTheme, locale, locale::DirectionalStyled as _},
+    theme::{UiText, UiTheme, locale, locale::DirectionalStyled as _, primitives::text},
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, Entity, FocusHandle, FontWeight,
@@ -167,14 +167,11 @@ impl<C: FieldControl> RenderOnce for Field<C> {
             self.label.clone()
         };
         let interactive = !self.disabled && (focus.is_some() || click.is_some());
-        let label_view = div()
-            .id((self.id.clone(), "label"))
+        let label_view = text::control(div().id((self.id.clone(), "label")), &t, t.text(14.))
             .flex_row_in(t.direction)
             .items_center()
             .gap(t.space(1.))
             .font_weight(FontWeight::MEDIUM)
-            .text_size(t.text(14.))
-            .line_height(t.text(20.))
             .child(self.label)
             .when(self.required, |label| label.child(" *"))
             .when(interactive, |label| label.cursor_pointer())
@@ -192,11 +189,8 @@ impl<C: FieldControl> RenderOnce for Field<C> {
         let description = self.error.clone().or(self.description.clone());
         let invalid = self.error.is_some();
         let description = description.map(|description| {
-            div()
-                .id("description")
+            text::control(div().id("description"), &t, t.text(14.))
                 .when(invalid, |description| description.role(Role::Alert))
-                .text_size(t.text(14.))
-                .line_height(t.text(20.))
                 .text_color(if invalid {
                     t.colors.destructive
                 } else {
@@ -261,14 +255,12 @@ pub fn field_content(cx: &App) -> Div {
 /// Creates a themed field heading.
 pub fn field_title(cx: &App) -> Div {
     let t = UiTheme::read(cx);
-    div()
+    text::control(div(), t, t.text(14.))
         .flex_row_in(t.direction)
         .items_center()
         .gap(t.space(2.))
         .font_family(t.fonts.body.clone())
         .font_weight(FontWeight::MEDIUM)
-        .text_size(t.text(14.))
-        .line_height(t.text(20.))
         .text_color(t.colors.foreground)
 }
 /// Creates a horizontal divider between field sections.
