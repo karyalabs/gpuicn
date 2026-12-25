@@ -459,15 +459,28 @@ impl Render for CommandState {
                                         .text_color(row_theme.colors.foreground)
                                 })
                                 .when(!item.disabled, |row| {
+                                    // The items can change after this row
+                                    // was drawn, so its events name the item.
+                                    let hovered_value = item.value.clone();
+                                    let value = item.value.clone();
                                     row.cursor_pointer()
                                         .on_hover(cx.listener(move |this, hovered, _, cx| {
-                                            if *hovered && this.highlighted != Some(index) {
+                                            let shown = this
+                                                .items
+                                                .get(index)
+                                                .is_some_and(|item| item.value == hovered_value);
+                                            if *hovered && shown && this.highlighted != Some(index)
+                                            {
                                                 this.highlighted = Some(index);
                                                 cx.notify();
                                             }
                                         }))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.confirm(index, cx)
+                                            let index =
+                                                this.items.iter().position(|i| i.value == value);
+                                            if let Some(index) = index {
+                                                this.confirm(index, cx)
+                                            }
                                         }))
                                 })
                                 .map(|row| match (leading, item.icon) {
@@ -560,6 +573,9 @@ impl Render for CommandState {
                     cx.propagate();
                 } else {
                     this.set_query("", window, cx);
+                    // `set_query` reports nothing, and this is the reader's
+                    // own change: an app that filters the items needs it.
+                    cx.emit(CommandEvent::Query(SharedString::default()));
                     cx.stop_propagation();
                 }
             }))
@@ -655,7 +671,94 @@ pub fn command_dialog_popup(
 
 #[cfg(test)]
 mod tests {
-    use super::{CommandItem, matches_query};
+    use super::{CommandEvent, CommandItem, CommandState, matches_query};
+    use gpui_kit::{
+        Entity, Focusable as _, Modifiers, MouseButton, MouseUpEvent, TestAppContext,
+        VisualTestContext, test::TestQueryExt as _,
+    };
+    use std::{cell::RefCell, rc::Rc};
+
+    type Events = Rc<RefCell<Vec<CommandEvent>>>;
+
+    /// A focused palette over `labels` that leaves the filtering to the app.
+    fn palette<'a>(
+        cx: &'a mut TestAppContext,
+        labels: &[&'static str],
+    ) -> (Entity<CommandState>, Events, &'a mut VisualTestContext) {
+        cx.update(super::super::theme::init);
+        let items = items(labels);
+        let (state, cx) = cx.add_window_view(|window, cx| CommandState::new(items, window, cx));
+        let events = Events::default();
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| state.set_filter(false, cx));
+            let events = events.clone();
+            cx.subscribe(&state, move |_, event: &CommandEvent, _| {
+                events.borrow_mut().push(event.clone())
+            })
+            .detach();
+            window.activate_window();
+            let field = state.read(cx).focus_handle(cx);
+            field.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        (state, events, cx)
+    }
+
+    fn items(labels: &[&'static str]) -> Vec<CommandItem> {
+        labels
+            .iter()
+            .map(|label| CommandItem::new(*label, *label))
+            .collect()
+    }
+
+    /// Escape empties the field and says so, for an app that filters the
+    /// items itself; the next one cancels.
+    #[gpui_kit::test]
+    fn escape_reports_the_emptied_query(cx: &mut TestAppContext) {
+        let (state, events, cx) = palette(cx, &["General", "Random"]);
+        cx.simulate_input("ran");
+        assert_eq!(
+            events.borrow_mut().drain(..).next_back(),
+            Some(CommandEvent::Query("ran".into()))
+        );
+        cx.simulate_keystrokes("escape");
+        assert_eq!(state.read_with(cx, |state, cx| state.query(cx)), "");
+        assert_eq!(
+            events.borrow_mut().drain(..).collect::<Vec<_>>(),
+            [CommandEvent::Query("".into())]
+        );
+        cx.simulate_keystrokes("escape");
+        assert_eq!(*events.borrow(), [CommandEvent::Cancel]);
+    }
+
+    /// Results that change between a row's last paint and the click on it:
+    /// the click picks the item the row showed, or nothing once it is gone.
+    #[gpui_kit::test]
+    fn a_click_picks_the_item_its_row_showed(cx: &mut TestAppContext) {
+        for (after, picked) in [
+            (&["Random", "General"][..], Some("Random")),
+            (&["General"][..], None),
+        ] {
+            let (state, events, cx) = palette(cx, &["General", "Random"]);
+            let row = cx.update(|window, _| window.find_by_label("Random").bounds().center());
+            cx.simulate_mouse_down(row, MouseButton::Left, Modifiers::none());
+            cx.update(|window, cx| {
+                state.update(cx, |state, cx| state.set_items(items(after), cx));
+                let up = MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: row,
+                    modifiers: Modifiers::none(),
+                    click_count: 1,
+                };
+                window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
+            });
+            let picked: Vec<_> = picked
+                .map(|value| CommandEvent::Confirm(value.into()))
+                .into_iter()
+                .collect();
+            assert_eq!(*events.borrow(), picked);
+        }
+    }
 
     #[test]
     fn query_matches_substrings_subsequences_and_keywords() {

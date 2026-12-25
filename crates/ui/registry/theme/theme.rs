@@ -52,6 +52,9 @@ pub fn init(cx: &mut App) {
     }
     seed_component_fonts(cx);
     gpui_kit::init(cx);
+    // GPUI Kit follows the computer's language and mirrors popups by it, on top
+    // of what components do with `locale::direction`.
+    gpui_kit::base::LayoutDirection::Ltr.set_global(cx);
     cx.set_global(Initialized);
     if !cx.has_global::<UiTheme>() {
         UiTheme::set(cx, UiTheme::neutral_light());
@@ -895,7 +898,9 @@ impl UiTheme {
             dark,
             appearance,
         });
-        Self::apply_appearance(cx);
+        if let Some(theme) = Self::selected(cx) {
+            Self::set(cx, theme);
+        }
     }
 
     /// Chooses which of the installed pair to show. Without a pair, the
@@ -918,14 +923,19 @@ impl UiTheme {
             .map_or(Appearance::System, |pair| pair.appearance)
     }
 
-    /// Installs the pair member the appearance selects, if a pair is installed.
+    /// The pair member the appearance selects, if a pair is installed.
+    fn selected(cx: &App) -> Option<Self> {
+        let pair = cx.try_global::<ThemePair>()?;
+        Some(match pair.appearance.resolve(cx.window_appearance()) {
+            ThemeMode::Light => pair.light.clone(),
+            ThemeMode::Dark => pair.dark.clone(),
+        })
+    }
+
+    /// Installs the selected pair member unless its palette already shows.
     fn apply_appearance(cx: &mut App) {
-        let Some(pair) = cx.try_global::<ThemePair>().cloned() else {
+        let Some(theme) = Self::selected(cx) else {
             return;
-        };
-        let theme = match pair.appearance.resolve(cx.window_appearance()) {
-            ThemeMode::Light => pair.light,
-            ThemeMode::Dark => pair.dark,
         };
         let current = cx.try_global::<Self>();
         if current
@@ -1523,8 +1533,9 @@ fn css_color(value: &str) -> Option<Rgba> {
         ),
         "hsl" | "hsla" => hsl(
             css_number(channels[0], 1.)?,
-            css_number(channels[1], 1.)?,
-            css_number(channels[2], 1.)?,
+            // Without a percent sign, 70 is 70% too.
+            css_number(channels[1], 100.)? / 100.,
+            css_number(channels[2], 100.)? / 100.,
         ),
         "rgb" | "rgba" => [
             css_number(channels[0], 255.)? / 255.,
@@ -1808,6 +1819,13 @@ mod tests {
         ]
         .iter()
         .all(|(left, right)| (left - right).abs() < 1.5 / 255.)
+    }
+
+    #[test]
+    fn hsl_reads_plain_numbers_as_percentages() {
+        let plain = css_color("hsl(220 70 50)").unwrap();
+        let percent = css_color("hsl(220 70% 50%)").unwrap();
+        assert!(close(plain, percent), "{plain:?} {percent:?}");
     }
 
     #[test]

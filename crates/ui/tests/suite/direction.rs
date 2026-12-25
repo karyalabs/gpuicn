@@ -188,3 +188,29 @@ fn the_input_caret_starts_at_the_right_and_arrows_follow_the_direction(cx: &mut 
     cx.simulate_keystrokes("right");
     cx.update(|_, cx| assert_eq!(input.read(cx).cursor(), 0));
 }
+
+/// GPUI Kit takes its direction from the computer's language.
+#[test]
+fn the_language_of_the_computer_does_not_move_menus() {
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut app = TestAppContext::single();
+        app.update(|cx| gpui_kit::base::LayoutDirection::Rtl.set_global(cx));
+        let (view, mut cx) = open(direction, &mut app);
+        cx.update(|window, cx| {
+            let menu = view.read(cx).menu.clone();
+            menu.update(cx, |menu, cx| menu.open(window, cx));
+        });
+        draw(&mut cx);
+        let trigger = bounds(&mut cx, "menu-trigger");
+        let popup = bounds(&mut cx, "menu-popup-0");
+        let apart = if direction == Direction::Rtl {
+            popup.right() - trigger.right()
+        } else {
+            popup.left() - trigger.left()
+        };
+        assert!(
+            apart.abs() < px(1.),
+            "{direction:?}: {popup:?} opens at the start of {trigger:?}"
+        );
+    }
+}

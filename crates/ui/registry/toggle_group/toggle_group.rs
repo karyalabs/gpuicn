@@ -190,9 +190,11 @@ impl RenderOnce for ToggleGroup {
                     .min_w(theme.space(8.))
                     .px(theme.space(2.5))
                     .rounded(if joined { px(0.) } else { theme.radius.lg })
-                    .when(joined && index == 0, |t| t.rounded_l(theme.radius.lg))
+                    .when(joined && index == 0, |t| {
+                        t.rounded_start(theme.direction, theme.radius.lg)
+                    })
                     .when(joined && index + 1 == count, |t| {
-                        t.rounded_r(theme.radius.lg)
+                        t.rounded_end(theme.direction, theme.radius.lg)
                     })
                     .map(|t| control::toggle(t, &theme, pressed, disabled, false))
                     .when(segmented, |t| {

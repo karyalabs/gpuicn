@@ -590,6 +590,9 @@ impl EmojiPickerState {
     }
 
     fn jump_to(&mut self, section: usize, cx: &mut Context<Self>) {
+        if section >= self.sections.len() {
+            return;
+        }
         let row = self
             .rows
             .iter()
@@ -751,7 +754,13 @@ impl Render for EmojiPickerState {
                                     .cursor_pointer()
                                     .when(selected, |cell| cell.bg(row_theme.colors.muted))
                                     .on_hover(cx.listener(move |this, hovered, _, cx| {
-                                        if *hovered && this.highlighted != Some(target) {
+                                        // A search can replace the grid
+                                        // after this cell was drawn.
+                                        let shown = this
+                                            .sections
+                                            .get(target.0)
+                                            .is_some_and(|s| target.1 < s.emoji.len());
+                                        if *hovered && shown && this.highlighted != Some(target) {
                                             this.highlighted = Some(target);
                                             cx.notify();
                                         }
@@ -1062,5 +1071,35 @@ mod tests {
         assert_eq!(index.get("wave"), Some(&(0, 1)));
         assert_eq!(index.get("wave_tone1"), Some(&(0, 1)));
         assert_eq!(index.get("nope"), None);
+    }
+
+    /// The pointer moves over the old grid just after a search replaced it:
+    /// the arrows go on from the results.
+    #[gpui_kit::test]
+    fn a_hover_on_replaced_results_is_ignored(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(super::super::theme::init);
+        let category = |name: &'static str, emoji: &'static str| {
+            EmojiCategory::new(name, LucideIcon::Sparkles, [Emoji::new(emoji, "x")])
+        };
+        let categories = [category("People", "smile"), category("Nature", "sunflower")];
+        let (state, cx) =
+            cx.add_window_view(|window, cx| super::EmojiPickerState::new(categories, window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let old = cx.update(|window, _| window.find_by_label(":sunflower:").bounds().center());
+        cx.update(|window, cx| {
+            state.update(cx, |state, cx| state.set_query("smi", window, cx));
+            let moved = gpui_kit::MouseMoveEvent {
+                position: old,
+                pressed_button: None,
+                modifiers: Default::default(),
+            };
+            window.dispatch_event(gpui_kit::PlatformInput::MouseMove(moved), cx);
+            state.update(cx, |state, cx| {
+                state.step_row(1, cx);
+                state.step(1, cx);
+                assert_eq!(state.highlighted().unwrap().name, "smile");
+            });
+        });
     }
 }

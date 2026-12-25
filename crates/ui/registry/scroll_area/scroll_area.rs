@@ -113,7 +113,9 @@ impl RenderOnce for ScrollArea {
                 viewport.overflow_y_scroll()
             })
             .when(axis == Axis::Horizontal, |viewport| {
-                viewport.overflow_x_scroll()
+                // In a row the content keeps its own width; a block would
+                // give it the area's, with nothing left to scroll.
+                viewport.flex().items_start().overflow_x_scroll()
             })
             .when_some(self.label, |viewport, label| viewport.aria_label(label))
             .on_key_down(move |event, _, cx| {
@@ -144,7 +146,14 @@ impl RenderOnce for ScrollArea {
                 cx.notify(view);
                 cx.stop_propagation();
             })
-            .child(div().flex().flex_col().min_w_full().children(self.children));
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .min_w_full()
+                    .children(self.children),
+            );
         let scrollbar = scroll_area_scrollbar_for("scrollbar", &handle, cx).axis(axis);
         let root = div()
             .id(self.id)
@@ -156,5 +165,45 @@ impl RenderOnce for ScrollArea {
             .child(viewport)
             .child(scrollbar);
         super::theme::apply_style(root, &self.style)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Context, Render, TestAppContext, point, size};
+
+    struct Albums(ScrollHandle);
+
+    impl Render for Albums {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            ScrollArea::new("albums")
+                .axis(Axis::Horizontal)
+                .track_scroll(&self.0)
+                .w(px(240.))
+                .h(px(40.))
+                .child(
+                    div()
+                        .flex()
+                        .children((0..9).map(|_| div().flex_none().size(px(100.)))),
+                )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_row_wider_than_the_area_scrolls_to_its_end(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let handle = ScrollHandle::new();
+        let (_, cx) = cx.add_window_view(|_, _| Albums(handle.clone()));
+        cx.simulate_resize(size(px(800.), px(600.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(handle.max_offset().x, px(660.));
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: point(px(120.), px(20.)),
+            delta: gpui_kit::ScrollDelta::Pixels(point(px(-900.), px(0.))),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(handle.offset().x, px(-660.));
     }
 }

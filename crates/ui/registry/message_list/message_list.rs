@@ -118,7 +118,9 @@ impl MessageList {
     }
 
     /// Sets the selected row, which the application renders with
-    /// `MessageHighlight::Selected`. The transcript scrolls it into view.
+    /// `MessageHighlight::Selected`. Up and Down scroll the row they select
+    /// into view; to show a row the application selects itself, call
+    /// `MessageListState::scroll_to_item`.
     pub fn selected(mut self, index: Option<usize>) -> Self {
         self.selected = index;
         self
@@ -1717,6 +1719,10 @@ mod tests {
             node.sub_count,
             1 + HeightNode::count(node.left.as_deref()) + HeightNode::count(node.right.as_deref())
         );
+        let sum = f64::from(node.height)
+            + HeightNode::sum(node.left.as_deref())
+            + HeightNode::sum(node.right.as_deref());
+        assert!((node.sub_sum - sum).abs() < 1e-6);
         assert!(node.left.as_deref().is_none_or(|l| l.index < node.index));
         assert!(node.right.as_deref().is_none_or(|r| r.index > node.index));
         left.max(right) + 1

@@ -141,14 +141,17 @@ locale::set_strings(cx, |text| {
     Some(match text {
         UiText::Close => "إغلاق".into(),
         UiText::Remove(name) => format!("إزالة {name}").into(),
-        UiText::Month(month) => ARABIC_MONTHS[usize::from(*month) - 1].into(),
+        // A calendar's heading. `LongDate` and `ShortDate` are its other dates.
+        UiText::MonthYear { month, year } => {
+            format!("{} {year}", ARABIC_MONTHS[usize::from(*month) - 1]).into()
+        }
         _ => return None,
     })
 });
 locale::set_direction(cx, Direction::Rtl);
 ```
 
-`UiText::key()` gives each string a stable kebab-case id (`"search-emoji"`)
+`UiText::key()` gives each string a stable kebab-case id (`"emoji-search"`)
 for looking it up in a catalog, and `UiText::english()` is the default.
 `UiText` is `#[non_exhaustive]`, so keep a wildcard arm. `locale::clear_strings`
 restores English.

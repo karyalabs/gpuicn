@@ -172,6 +172,48 @@ fn slider_keys_respect_range_and_disabled_state(cx: &mut TestAppContext) {
     cx.update(|_, cx| assert_eq!(view.read(cx).state.read(cx).value().end(), 10.));
 }
 
+/// A key press is a whole change: the app hears the new value and its
+/// release, as at the end of a drag, and hears nothing when the thumb stays.
+#[gpui_kit::test]
+fn slider_keys_report_the_change(cx: &mut TestAppContext) {
+    use gpuicn::slider::{SliderEvent, SliderState, SliderValue};
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|_, cx| SliderView {
+        state: cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(9.)
+                .step(4.)
+                .default_value(4.)
+        }),
+        disabled: false,
+    });
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    cx.update(|_, cx| {
+        let events = events.clone();
+        cx.subscribe(&view.read(cx).state.clone(), move |_, event, _| {
+            events.borrow_mut().push(match event {
+                SliderEvent::Change(SliderValue::Single(value)) => ("change", *value),
+                SliderEvent::Release(SliderValue::Single(value)) => ("release", *value),
+                _ => unreachable!("a single-value slider"),
+            })
+        })
+        .detach();
+    });
+    activate(cx);
+    // The range is not a whole number of steps, and End is still its end.
+    cx.simulate_keystrokes("tab right end end");
+    assert_eq!(
+        *events.borrow(),
+        [
+            ("change", 8.),
+            ("release", 8.),
+            ("change", 9.),
+            ("release", 9.)
+        ]
+    );
+}
+
 struct ModalView {
     handle: gpuicn::dialog::DialogHandle,
     outside: Entity<InputState>,
