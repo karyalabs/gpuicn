@@ -6,8 +6,13 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Menu: opening a menu, and scrolling it with the wheel or a key, each draw it once, where they drew it two or three times. The highlight, the fades and an open submenu follow a scroll in the same frame.
+
 ### Fixed
 
+- Menu: turning the wheel over a menu whose items all fit no longer leaves a fade at its edge. A key that lands on the item already highlighted scrolls it back into view at once, not at the next redraw.
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
 - Message Actions: the bar no longer stays shown after you scroll with the pointer resting on it.
 - Toast: pointing at a notice, or focusing it, holds its time for exactly as long as you are there. A notice that asked for a position keeps it when the app moves the others.
