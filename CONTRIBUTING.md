@@ -21,7 +21,7 @@ requests are welcome; say which checks you ran.
 
 ## Setup
 
-Use Rust 1.100.1 for development (CI's toolchain); the minimum supported Rust is
+Use Rust 1.101.0 for development (CI's toolchain); the minimum supported Rust is
 1.100, the first release that builds GPUI 0.3. On macOS, install Xcode's Metal toolchain. On Linux, install GPUI's system
 libraries, for example on Ubuntu:
 
