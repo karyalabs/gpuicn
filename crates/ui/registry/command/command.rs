@@ -16,7 +16,7 @@ use gpui_kit::{
     prelude::FluentBuilder as _, px, relative, uniform_list,
 };
 
-use super::input::{InputEvent, InputState, search_row};
+use super::input::{Input, InputEvent, InputState};
 use super::kbd::{format_shortcut, key_label};
 use super::theme::{
     UiText, UiTheme, apply_style,
@@ -579,7 +579,29 @@ impl Render for CommandState {
                     cx.stop_propagation();
                 }
             }))
-            .child(search_row(&self.input, UiText::SearchCommands, cx))
+            // Drawn here, not shared from Input: an app may keep an older Input.
+            .child(
+                div()
+                    .flex_row_in(dir)
+                    .items_center()
+                    .gap(theme.space(2.))
+                    .h(theme.space(9.))
+                    .px(theme.space(3.))
+                    .border_b_1()
+                    .border_color(colors.border)
+                    .child(
+                        lucide(LucideIcon::Search)
+                            .size(theme.space(4.))
+                            .flex_shrink_0()
+                            .text_color(colors.muted_foreground),
+                    )
+                    .child(
+                        Input::new(&self.input)
+                            .aria_label(locale::text(cx, UiText::SearchCommands))
+                            .bordered(false)
+                            .px_0(),
+                    ),
+            )
             .child(
                 div()
                     .id((id, "list"))
