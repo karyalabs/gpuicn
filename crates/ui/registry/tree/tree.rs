@@ -202,11 +202,9 @@ struct Data {
     info: HashMap<SharedString, NodeInfo>,
     expanded: HashSet<SharedString>,
     visible: Vec<Visible>,
-    /// Visible row position by list ID.
-    positions: HashMap<ElementId, usize>,
     /// The label of a loading row, in the app's language once drawn.
     loading: SharedString,
-    /// Whether `visible`, `positions` and the list are behind `nodes`.
+    /// Whether `visible` and the list are behind `nodes`.
     stale: bool,
     typeahead: String,
     typed_at: Option<web_time::Instant>,
@@ -291,7 +289,6 @@ impl TreeState {
             info,
             expanded,
             visible: Vec::new(),
-            positions: HashMap::new(),
             loading: "Loading…".into(),
             stale: false,
             typeahead: String::new(),
@@ -519,8 +516,7 @@ impl TreeState {
 
     fn row(&self, row: &ListRow) -> Option<TreeRow> {
         let data = self.data.borrow();
-        let position = *data.positions.get(&row.item.id)?;
-        let visible = data.visible.get(position)?;
+        let visible = data.visible.get(row.index)?;
         Some(TreeRow {
             id: visible.id.clone(),
             label: visible.label.clone(),
@@ -538,8 +534,7 @@ impl TreeState {
     }
 
     fn focused_position(&self) -> Option<usize> {
-        let focused = self.list.focused()?;
-        self.data.borrow().positions.get(&focused).copied()
+        self.list.index_of(&self.list.focused()?)
     }
 
     fn select_row(&self, id: &SharedString) -> bool {
@@ -772,11 +767,6 @@ fn flatten(data: &mut Data) -> Vec<ListItem> {
     }
     let mut visible = Vec::new();
     walk(&data.nodes, 0, &data.expanded, &data.loading, &mut visible);
-    data.positions = visible
-        .iter()
-        .enumerate()
-        .map(|(position, row)| (row_list_id(row), position))
-        .collect();
     let items = visible
         .iter()
         .map(|row| ListItem::new(row_list_id(row), row.label.clone()).disabled(row.disabled))
@@ -891,9 +881,7 @@ impl RenderOnce for Tree {
             data.loading = loading;
             data.stale = true;
         }
-        let render_row = self.render_row.clone();
         let on_event = self.on_event.clone();
-        let row_theme = theme.clone();
         let row_state = state.clone();
         let row_events = on_event.clone();
         let mut list = VirtualList::new(
@@ -912,13 +900,13 @@ impl RenderOnce for Tree {
                 let toggle_state = row_state.clone();
                 let toggle_events = row_events.clone();
                 let toggle_id = tree_row.id.clone();
-                let content = render_row(&tree_row, window, cx);
+                let content = (self.render_row)(&tree_row, window, cx);
                 div()
                     .w_full()
                     .min_w_0()
-                    .flex_row_in(row_theme.direction)
+                    .flex_row_in(theme.direction)
                     .items_center()
-                    .padding_start(row_theme.direction, indent * depth as f32)
+                    .padding_start(theme.direction, indent * depth as f32)
                     .child(
                         div()
                             .id(ElementId::NamedChild(
@@ -935,14 +923,14 @@ impl RenderOnce for Tree {
                                     lucide(if expanded {
                                         LucideIcon::ChevronDown
                                     } else {
-                                        row_theme.direction.icon(
+                                        theme.direction.icon(
                                             true,
                                             LucideIcon::ChevronLeft,
                                             LucideIcon::ChevronRight,
                                         )
                                     })
                                     .size(chevron * 0.75)
-                                    .text_color(row_theme.colors.muted_foreground),
+                                    .text_color(theme.colors.muted_foreground),
                                 )
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -991,8 +979,6 @@ impl RenderOnce for Tree {
         });
 
         let mouse_state = state.clone();
-        let key_state = state;
-        let key_events = on_event;
         let mut root = div()
             .size_full()
             .min_w_0()
@@ -1008,13 +994,13 @@ impl RenderOnce for Tree {
                     .as_deref()
                     .filter(|_| keystroke.key.chars().count() == 1);
                 let key = theme.direction.logical_key(&keystroke.key);
-                let events = key_state.key(key, keystroke.modifiers, typed);
+                let events = state.key(key, keystroke.modifiers, typed);
                 if !events.is_empty() || matches!(keystroke.key.as_str(), "left" | "right") {
                     cx.notify(view);
                     window.prevent_default();
                     cx.stop_propagation();
                 }
-                emit(key_events.as_ref(), &events, window, cx);
+                emit(on_event.as_ref(), &events, window, cx);
             })
             .child(list);
         root.style().refine(&self.style);
@@ -1473,8 +1459,7 @@ mod tests {
         .unwrap();
         assert_eq!(state.visible_len(), 10_000);
         let probe = state.clone();
-        let window = cx.add_window(move |_, _| Probe(probe));
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (_, cx) = cx.add_window_view(move |_, _| Probe(probe));
         for mode in [
             super::super::theme::ThemeMode::Light,
             super::super::theme::ThemeMode::Dark,

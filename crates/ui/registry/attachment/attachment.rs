@@ -382,9 +382,7 @@ impl RenderOnce for Attachment {
             .when_some(self.on_click.clone(), |root, handler| {
                 root.cursor_pointer()
                     .hover(|root| root.bg(colors.muted.opacity(0.5)))
-                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
-                        super::theme::primitives::press::claim_now(cx)
-                    })
+                    .map(super::theme::primitives::press::claim)
                     .on_click(move |event, window, cx| handler(event, window, cx))
             })
             .when_some(self.on_secondary.clone(), |root, handler| {
@@ -529,9 +527,7 @@ impl RenderOnce for Attachment {
                             div()
                                 .text_size(theme.text(14.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                .truncate()
                                 .child(self.name.clone())
                                 .child(name_measure(self.name.clone(), cut)),
                         )
@@ -543,9 +539,7 @@ impl RenderOnce for Attachment {
                                 } else {
                                     colors.muted_foreground
                                 })
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                .truncate()
                                 .child(description)
                         })),
                 )
