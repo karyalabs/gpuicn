@@ -17,7 +17,7 @@ use gpui_kit::{
     UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
 };
 
-use super::input::{InputEvent, InputState, search_row};
+use super::input::{Input, InputEvent, InputState};
 use super::theme::{
     UiText, UiTheme, apply_style,
     locale::{self, DirectionalStyled as _},
@@ -856,7 +856,29 @@ impl Render for EmojiPickerState {
             .text_color(colors.popover_foreground)
             .font_family(theme.fonts.body.clone())
             .text_size(theme.text(14.))
-            .child(search_row(&self.input, UiText::SearchEmoji, cx))
+            // Drawn here, not shared from Input: an app may keep an older Input.
+            .child(
+                div()
+                    .flex_row_in(dir)
+                    .items_center()
+                    .gap(theme.space(2.))
+                    .h(theme.space(9.))
+                    .px(theme.space(3.))
+                    .border_b_1()
+                    .border_color(colors.border)
+                    .child(
+                        lucide(LucideIcon::Search)
+                            .size(theme.space(4.))
+                            .flex_shrink_0()
+                            .text_color(colors.muted_foreground),
+                    )
+                    .child(
+                        Input::new(&self.input)
+                            .aria_label(locale::text(cx, UiText::SearchEmoji))
+                            .bordered(false)
+                            .px_0(),
+                    ),
+            )
             .when(!tabs.is_empty(), |root| {
                 root.child(
                     div()

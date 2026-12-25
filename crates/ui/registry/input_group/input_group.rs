@@ -3,7 +3,7 @@
 use super::{
     button::{Button, ButtonSize, ButtonVariant},
     field::FieldControl,
-    input::{Input, InputCore, Textarea},
+    input::{Input, Textarea},
     theme::{
         UiTheme,
         locale::DirectionalStyled as _,
@@ -62,10 +62,24 @@ impl InputGroupControl {
         matches!(self, Self::Textarea(_))
     }
 
-    fn core(&self) -> &InputCore {
+    fn is_disabled(&self) -> bool {
         match self {
-            Self::Input(input) => input.core(),
-            Self::Textarea(textarea) => textarea.core(),
+            Self::Input(input) => input.is_disabled(),
+            Self::Textarea(textarea) => textarea.is_disabled(),
+        }
+    }
+
+    fn is_read_only(&self) -> bool {
+        match self {
+            Self::Input(input) => input.is_read_only(),
+            Self::Textarea(textarea) => textarea.is_read_only(),
+        }
+    }
+
+    fn is_invalid(&self) -> bool {
+        match self {
+            Self::Input(input) => input.is_invalid(),
+            Self::Textarea(textarea) => textarea.is_invalid(),
         }
     }
 
@@ -186,10 +200,9 @@ impl RenderOnce for InputGroup {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
         let focus = self.control.focus_handle(cx);
-        let core = self.control.core();
-        let disabled = self.disabled || core.disabled;
-        let read_only = self.read_only || core.read_only;
-        let invalid = self.invalid || core.invalid;
+        let disabled = self.disabled || self.control.is_disabled();
+        let read_only = self.read_only || self.control.is_read_only();
+        let invalid = self.invalid || self.control.is_invalid();
         let focused = focus.is_focused(window) && !disabled;
         let multiline = self.control.is_multiline();
         let has_block = self.addons.iter().any(|addon| {

@@ -69,9 +69,18 @@ pub fn alert_dialog(
 }
 /// Explicit confirm button; the host's callback may veto dismissal.
 pub fn alert_dialog_action(id: impl Into<ElementId>) -> DialogControl {
-    DialogControl::new(id, DialogControlAction::Confirm)
+    DialogControl::new(
+        id,
+        DialogControlAction::Confirm,
+        "gpuicn-alert-dialog-action-anchor",
+    )
 }
 /// Cancel button with keyboard and focus behavior from Kit.
 pub fn alert_dialog_cancel(id: impl Into<ElementId>) -> DialogControl {
-    DialogControl::new(id, DialogControlAction::Cancel).variant(ButtonVariant::Outline)
+    DialogControl::new(
+        id,
+        DialogControlAction::Cancel,
+        "gpuicn-alert-dialog-cancel-anchor",
+    )
+    .variant(ButtonVariant::Outline)
 }

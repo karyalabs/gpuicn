@@ -3,14 +3,12 @@ use super::theme::{
     UiTheme, apply_style,
     primitives::{disabled, focus},
 };
-use gpui_kit::base::TestSupportExt as _;
 pub use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
-use gpui_kit::base::{SliderIndicator, SliderThumb, SliderTrack};
+use gpui_kit::base::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_kit::{
-    AccessibleAction, App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, Window, div, linear_color_stop, linear_gradient,
-    prelude::FluentBuilder as _, relative,
+    App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    RenderOnce, Rgba, SharedString, StyleRefinement, Styled, Window, div, linear_color_stop,
+    linear_gradient, prelude::FluentBuilder as _, relative,
 };
 
 #[derive(IntoElement)]
@@ -96,14 +94,7 @@ impl RenderOnce for Slider {
             .clone()
             .tab_stop(!self.disabled);
         let focused = focus.is_focused(window) && window.last_input_was_keyboard();
-        let click_focus = focus.clone();
         let thumb_focus = focus.clone();
-        let input_state = self.state.clone();
-        let increment = self.state.clone();
-        let decrement = self.state.clone();
-        let set_value = self.state.clone();
-        let release = self.state.clone();
-        let release_out = self.state.clone();
         let thumb = SliderThumb::new(&self.state)
             .disabled(self.disabled)
             .absolute()
@@ -125,16 +116,9 @@ impl RenderOnce for Slider {
                     thumb_focus.focus(window, cx)
                 })
             });
-        let root = div()
-            .id(("slider", self.state.entity_id()))
-            .test_support()
-            .role(Role::Slider)
-            .aria_numeric_value(value as f64)
-            .aria_min_numeric_value(min as f64)
-            .aria_max_numeric_value(max as f64)
-            .aria_numeric_value_step(step as f64)
-            .aria_orientation(gpui_kit::Orientation::Horizontal)
-            .when_some(self.label, |root, label| root.aria_label(label))
+        let root = BaseSlider::new(&self.state)
+            .disabled(self.disabled)
+            .when_some(self.label, |root, label| root.accessibility_label(label))
             .relative()
             .w_full()
             .h(theme.space(5.))
@@ -142,49 +126,7 @@ impl RenderOnce for Slider {
             .items_center()
             .when(self.disabled, disabled::style)
             .when(!self.disabled, |root| {
-                root.track_focus(&focus)
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        click_focus.focus(window, cx)
-                    })
-                    .on_key_down(move |event, window, cx| {
-                        if event.keystroke.modifiers.modified() {
-                            return;
-                        }
-                        let state = input_state.read(cx);
-                        let value = match event.keystroke.key.as_str() {
-                            "right" | "up" => state.value().end() + state.step_value(),
-                            "left" | "down" => state.value().end() - state.step_value(),
-                            "pageup" => state.value().end() + state.step_value() * 10.,
-                            "pagedown" => state.value().end() - state.step_value() * 10.,
-                            "home" => state.min_value(),
-                            "end" => state.max_value(),
-                            _ => return,
-                        };
-                        update_value(&input_state, value, window, cx);
-                        cx.stop_propagation();
-                    })
-                    .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
-                        let state = increment.read(cx);
-                        let value = state.value().end() + state.step_value();
-                        update_value(&increment, value, window, cx);
-                    })
-                    .on_a11y_action(AccessibleAction::Decrement, move |_, window, cx| {
-                        let state = decrement.read(cx);
-                        let value = state.value().end() - state.step_value();
-                        update_value(&decrement, value, window, cx);
-                    })
-                    .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
-                        if let Some(gpui_kit::accesskit::ActionData::NumericValue(value)) = data {
-                            update_value(&set_value, *value as f32, window, cx);
-                        }
-                    })
-                    .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                        release.update(cx, |state, cx| state.handle_release(cx))
-                    })
-                    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                        release_out.update(cx, |state, cx| state.handle_release(cx))
-                    })
+                root.track_focus(&focus).cursor_pointer()
             })
             .child(
                 SliderTrack::new(&self.state)
@@ -236,25 +178,4 @@ impl RenderOnce for Slider {
             );
         apply_style(root, &self.style)
     }
-}
-fn update_value(state: &Entity<SliderState>, value: f32, window: &mut Window, cx: &mut App) {
-    if !value.is_finite() {
-        return;
-    }
-    state.update(cx, |state, cx| {
-        let (min, max) = (state.min_value(), state.max_value());
-        // The ends count even where the steps from `min` don't land on them.
-        let value = if value <= min || value >= max {
-            value
-        } else {
-            min + ((value - min) / state.step_value()).round() * state.step_value()
-        };
-        let value = SliderValue::Single(value.clamp(min, max));
-        if value != state.value() {
-            state.set_value(value, window, cx);
-            // A key press is a whole change, as a drag and its release are.
-            cx.emit(SliderEvent::Change(value));
-            cx.emit(SliderEvent::Release(value));
-        }
-    });
 }

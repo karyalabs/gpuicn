@@ -5,6 +5,7 @@
 //! and `LoadMore` with `set_gifs` and `extend_gifs`, and resolves each GIF's
 //! preview image. gpuicn never fetches anything itself.
 
+use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
@@ -13,7 +14,7 @@ use gpui_kit::{
     StyleRefinement, Styled, Subscription, Window, div, point, prelude::FluentBuilder as _, px,
 };
 
-use super::input::{InputEvent, InputState, search_row};
+use super::input::{Input, InputEvent, InputState};
 use super::spinner::Spinner;
 use super::theme::{
     UiText, UiTheme, apply_style,
@@ -647,19 +648,39 @@ impl Render for GifPickerState {
             .text_color(colors.popover_foreground)
             .font_family(theme.fonts.body.clone())
             .text_size(theme.text(14.))
-            .child(search_row(&self.input, UiText::SearchGifs, cx).when_some(
-                self.attribution.clone(),
-                |row, attribution| {
-                    row.child(
-                        div()
+            // Drawn here, not shared from Input: an app may keep an older Input.
+            .child(
+                div()
+                    .flex_row_in(dir)
+                    .items_center()
+                    .gap(theme.space(2.))
+                    .h(theme.space(9.))
+                    .px(theme.space(3.))
+                    .border_b_1()
+                    .border_color(colors.border)
+                    .child(
+                        lucide(LucideIcon::Search)
+                            .size(theme.space(4.))
                             .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_size(theme.text(11.))
-                            .text_color(colors.muted_foreground)
-                            .child(attribution),
+                            .text_color(colors.muted_foreground),
                     )
-                },
-            ))
+                    .child(
+                        Input::new(&self.input)
+                            .aria_label(locale::text(cx, UiText::SearchGifs))
+                            .bordered(false)
+                            .px_0(),
+                    )
+                    .when_some(self.attribution.clone(), |row, attribution| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .text_size(theme.text(11.))
+                                .text_color(colors.muted_foreground)
+                                .child(attribution),
+                        )
+                    }),
+            )
             .child(div().h(body_height(&theme)).w_full().child(body))
     }
 }

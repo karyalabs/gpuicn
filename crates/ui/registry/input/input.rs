@@ -7,11 +7,9 @@ use std::rc::Rc;
 use super::menu::MenuItem;
 use super::menu::MenuState;
 use super::theme::{
-    UiColors, UiText, UiTheme,
-    locale::{self, DirectionalStyled as _},
+    UiColors, UiText, UiTheme, locale,
     primitives::{control, disabled, focus},
 };
-use gpui_icons::{LucideIcon, lucide};
 pub use gpui_kit::base::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::base::{
     InputBase, RoleOverride,
@@ -20,10 +18,10 @@ use gpui_kit::base::{
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
-    App, ClipboardItem, ContentMask, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
+    App, ClipboardItem, ContentMask, Context, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    UnderlineStyle, Window, canvas, div, point, prelude::FluentBuilder as _, px,
+    UnderlineStyle, Window, canvas, point, prelude::FluentBuilder as _, px,
 };
 
 type PasteHandler = Rc<dyn Fn(&ClipboardItem, &mut Window, &mut App) -> bool>;
@@ -504,8 +502,16 @@ impl Textarea {
         self
     }
     #[doc(hidden)]
-    pub fn core(&self) -> &InputCore {
-        &self.core
+    pub fn is_disabled(&self) -> bool {
+        self.core.disabled
+    }
+    #[doc(hidden)]
+    pub fn is_read_only(&self) -> bool {
+        self.core.read_only
+    }
+    #[doc(hidden)]
+    pub fn is_invalid(&self) -> bool {
+        self.core.invalid
     }
     #[doc(hidden)]
     pub fn field_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -564,8 +570,16 @@ impl Input {
         self
     }
     #[doc(hidden)]
-    pub fn core(&self) -> &InputCore {
-        &self.core
+    pub fn is_disabled(&self) -> bool {
+        self.core.disabled
+    }
+    #[doc(hidden)]
+    pub fn is_read_only(&self) -> bool {
+        self.core.read_only
+    }
+    #[doc(hidden)]
+    pub fn is_invalid(&self) -> bool {
+        self.core.invalid
     }
     #[doc(hidden)]
     pub fn field_focus_handle(&self, cx: &App) -> FocusHandle {
@@ -914,32 +928,6 @@ impl InputCore {
             .child(state)
             .when_some(menu, |root, menu| root.child(menu))
     }
-}
-
-/// The search row at the top of a picker: an icon, then a borderless field.
-#[doc(hidden)]
-pub fn search_row(input: &Entity<InputState>, label: UiText, cx: &App) -> Div {
-    let theme = UiTheme::read(cx);
-    div()
-        .flex_row_in(theme.direction)
-        .items_center()
-        .gap(theme.space(2.))
-        .h(theme.space(9.))
-        .px(theme.space(3.))
-        .border_b_1()
-        .border_color(theme.colors.border)
-        .child(
-            lucide(LucideIcon::Search)
-                .size(theme.space(4.))
-                .flex_shrink_0()
-                .text_color(theme.colors.muted_foreground),
-        )
-        .child(
-            Input::new(input)
-                .aria_label(locale::text(cx, label))
-                .bordered(false)
-                .px_0(),
-        )
 }
 
 #[cfg(test)]

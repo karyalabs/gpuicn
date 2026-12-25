@@ -51,8 +51,8 @@ impl FieldControl for Input {
     }
 
     fn into_field_control(self, label: SharedString, disabled: bool, invalid: bool) -> AnyElement {
-        let disabled = self.core().disabled || disabled;
-        let invalid = self.core().invalid || invalid;
+        let disabled = self.is_disabled() || disabled;
+        let invalid = self.is_invalid() || invalid;
         self.aria_label(label)
             .disabled(disabled)
             .invalid(invalid)
@@ -66,8 +66,8 @@ impl FieldControl for Textarea {
     }
 
     fn into_field_control(self, label: SharedString, disabled: bool, invalid: bool) -> AnyElement {
-        let disabled = self.core().disabled || disabled;
-        let invalid = self.core().invalid || invalid;
+        let disabled = self.is_disabled() || disabled;
+        let invalid = self.is_invalid() || invalid;
         self.aria_label(label)
             .disabled(disabled)
             .invalid(invalid)
