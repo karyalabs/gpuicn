@@ -99,15 +99,13 @@ impl ToolbarButton {
         Self {
             id: id.clone(),
             disabled: false,
-            button: BaseButton::new(id)
+            button: text::control(BaseButton::new(id), theme, theme.text(14.))
                 .accessibility_label(label)
                 .h(theme.space(7.))
                 .px(theme.space(2.))
                 .rounded(theme.radius.sm)
                 .border_1()
                 .border_color(colors.background.opacity(0.))
-                .text_size(theme.text(14.))
-                .line_height(text::line_height(theme, theme.text(14.)))
                 .text_color(colors.foreground)
                 .cursor_pointer()
                 .hover(move |s| s.bg(colors.muted))

@@ -439,7 +439,6 @@ impl RenderOnce for WindowControls {
 impl RenderOnce for TitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
-        let is_web = cfg!(target_family = "wasm");
         let left_inset = traffic_light_inset(window).max(theme.space(3.));
         let bar = div()
             .id("title-bar")
@@ -477,9 +476,6 @@ impl RenderOnce for TitleBar {
                     .flex()
                     .items_center()
                     .gap(theme.space(2.))
-                    .when(!is_web, |content| {
-                        content.window_control_area(WindowControlArea::Drag)
-                    })
                     .children(self.children),
             )
             .child(controls);

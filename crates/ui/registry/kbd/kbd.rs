@@ -131,7 +131,7 @@ pub fn kbd_group(keys: impl IntoIterator<Item = Kbd>, cx: &App) -> Div {
 impl RenderOnce for Kbd {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx);
-        let root = div()
+        let root = text::control(div(), theme, theme.text(12.))
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -144,8 +144,6 @@ impl RenderOnce for Kbd {
             .text_color(theme.colors.muted_foreground)
             .font_family(theme.fonts.body.clone())
             .font_weight(FontWeight::MEDIUM)
-            .text_size(theme.text(12.))
-            .line_height(text::line_height(theme, theme.text(12.)))
             .whitespace_nowrap()
             .gap(theme.space(0.5))
             .children(key_parts(
