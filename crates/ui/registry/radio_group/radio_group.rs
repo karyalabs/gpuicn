@@ -5,7 +5,7 @@ use super::theme::{
     primitives::{control, disabled, focus, text},
 };
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Role,
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _,
 };
@@ -144,7 +144,7 @@ impl RenderOnce for RadioGroup {
                     .checked(checked)
                     .disabled(disabled)
                     .accessibility_label(item.label.clone())
-                    .set_position(index + 1, count)
+                    .aria_position_in_set(index)
                     .when_some(handle, |radio, h| radio.track_focus(h).tab_stop(h.tab_stop))
                     .flex_row_in(theme.direction)
                     .items_center()
@@ -160,7 +160,14 @@ impl RenderOnce for RadioGroup {
             })
             .collect::<Vec<_>>();
         let on_change = self.on_change;
-        let root = gpui_kit::base::RadioGroup::new(self.id)
+        // Not `gpui_kit::base::RadioGroup`: it picks a tab stop of its own once
+        // the radios are laid out, and redraws the whole window for it after
+        // every change. The roving focus above has already picked the same one.
+        let root = div()
+            .id(self.id)
+            .role(Role::RadioGroup)
+            .aria_orientation(gpui_kit::Orientation::Vertical)
+            .aria_size_of_set(count)
             .flex()
             .flex_col()
             .gap(theme.space(2.))
@@ -190,5 +197,95 @@ impl super::field::FieldControl for RadioGroup {
     ) -> gpui_kit::AnyElement {
         let disabled = self.disabled || disabled;
         self.aria_label(label).disabled(disabled).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Context, Render, TestAppContext, VisualTestContext};
+    use std::cell::Cell;
+
+    struct Probe {
+        value: SharedString,
+        renders: Rc<Cell<usize>>,
+    }
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.renders.set(self.renders.get() + 1);
+            let view = cx.entity();
+            RadioGroup::new("size")
+                .value(self.value.clone())
+                .aria_label("Size")
+                .item(RadioItem::new("s", "s").label("Small"))
+                .item(RadioItem::new("m", "m").label("Medium").disabled(true))
+                .item(RadioItem::new("l", "l").label("Large"))
+                .on_change(move |value, _, cx| {
+                    let value = value.clone();
+                    view.update(cx, |this, cx| {
+                        this.value = value;
+                        cx.notify();
+                    })
+                })
+        }
+    }
+
+    fn frames(cx: &mut VisualTestContext) {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+        cx.run_until_parked();
+    }
+
+    /// One frame shows the group, and one frame shows a change.
+    #[gpui_kit::test]
+    fn a_change_draws_one_frame(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let renders = Rc::new(Cell::new(0));
+        let counter = renders.clone();
+        let (view, cx) = cx.add_window_view(move |_, _| Probe {
+            value: "s".into(),
+            renders: counter,
+        });
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let shown = renders.get();
+        frames(cx);
+        assert_eq!(renders.get(), shown, "nothing changed since it showed");
+        cx.simulate_keystrokes("tab");
+        frames(cx);
+        let before = renders.get();
+        cx.simulate_keystrokes("down");
+        frames(cx);
+        assert_eq!(view.read_with(cx, |this, _| this.value.clone()), "l");
+        assert_eq!(renders.get(), before + 1);
+    }
+
+    /// The group is one Tab stop, and says how many options it holds.
+    #[gpui_kit::test]
+    fn the_group_is_one_stop_and_knows_its_size(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Probe {
+            value: "l".into(),
+            renders: Rc::default(),
+        });
+        cx.simulate_accessibility_activation();
+        frames(cx);
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        let tree = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("accessibility is on");
+        for part in [
+            "\"role\": \"RadioGroup\"",
+            "\"size_of_set\": 3",
+            "\"position_in_set\": 2",
+            "\"tab_stop_count\": 1",
+        ] {
+            assert!(tree.contains(part), "{part} in {tree}");
+        }
     }
 }
