@@ -502,6 +502,11 @@
           "target": "~/src/ui/theme.rs"
         },
         {
+          "path": "registry/button/button.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/button.rs"
+        },
+        {
           "path": "registry/calendar/calendar.rs",
           "type": "registry:file",
           "target": "~/src/ui/calendar.rs"
@@ -1064,14 +1069,14 @@
           "target": "~/src/ui/theme.rs"
         },
         {
-          "path": "registry/calendar/calendar.rs",
-          "type": "registry:file",
-          "target": "~/src/ui/calendar.rs"
-        },
-        {
           "path": "registry/button/button.rs",
           "type": "registry:file",
           "target": "~/src/ui/button.rs"
+        },
+        {
+          "path": "registry/calendar/calendar.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/calendar.rs"
         },
         {
           "path": "registry/kbd/kbd.rs",
@@ -1092,6 +1097,11 @@
           "path": "registry/field/field.rs",
           "type": "registry:file",
           "target": "~/src/ui/field.rs"
+        },
+        {
+          "path": "registry/popover/popover.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/popover.rs"
         },
         {
           "path": "registry/date_picker/date_picker.rs",
@@ -1131,14 +1141,14 @@
           "target": "~/src/ui/theme.rs"
         },
         {
-          "path": "registry/calendar/calendar.rs",
-          "type": "registry:file",
-          "target": "~/src/ui/calendar.rs"
-        },
-        {
           "path": "registry/button/button.rs",
           "type": "registry:file",
           "target": "~/src/ui/button.rs"
+        },
+        {
+          "path": "registry/calendar/calendar.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/calendar.rs"
         },
         {
           "path": "registry/kbd/kbd.rs",
@@ -1159,6 +1169,11 @@
           "path": "registry/field/field.rs",
           "type": "registry:file",
           "target": "~/src/ui/field.rs"
+        },
+        {
+          "path": "registry/popover/popover.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/popover.rs"
         },
         {
           "path": "registry/date_picker/date_picker.rs",
@@ -1911,6 +1926,11 @@
           "target": "~/src/ui/title_bar.rs"
         },
         {
+          "path": "registry/tooltip/tooltip.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/tooltip.rs"
+        },
+        {
           "path": "registry/lightbox/lightbox.rs",
           "type": "registry:file",
           "target": "~/src/ui/lightbox.rs"
@@ -2159,6 +2179,11 @@
           "path": "registry/button/button.rs",
           "type": "registry:file",
           "target": "~/src/ui/button.rs"
+        },
+        {
+          "path": "registry/scroll_area/scroll_area.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/scroll_area.rs"
         },
         {
           "path": "registry/message_list/message_list.rs",
