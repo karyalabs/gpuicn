@@ -691,7 +691,7 @@ impl RenderOnce for DateTimePicker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{Render, TestAppContext, VisualTestContext, test::TestQueryExt as _};
+    use gpui_kit::{Render, TestAppContext, test::TestQueryExt as _};
 
     #[test]
     fn clocks_follow_the_locale() {
@@ -726,7 +726,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_date_and_time_are_entered_by_keyboard(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, cx| Schedule {
+        let (view, cx) = cx.add_window_view(|_, cx| Schedule {
             state: cx.new(|cx| {
                 let mut state = DateTimeState::new(cx);
                 state.set_hour_cycle(HourCycle::H12, cx);
@@ -738,8 +738,6 @@ mod tests {
                 state
             }),
         });
-        let view = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, cx| {
             window.activate_window();
             window.draw(cx).clear(cx);

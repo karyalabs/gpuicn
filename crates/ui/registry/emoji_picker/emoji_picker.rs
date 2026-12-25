@@ -926,9 +926,7 @@ impl Render for EmojiPickerState {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                .truncate()
                                 .text_color(colors.muted_foreground)
                                 .child(format!(":{}:", emoji.name)),
                         )

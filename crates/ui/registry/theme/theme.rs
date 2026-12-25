@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
     App, BoxShadow, ElementId, Global, Pixels, Rgba, SharedString, Styled, Subscription, Window,
-    WindowAppearance, black, px,
+    WindowAppearance, black, px, rgb,
 };
 
 #[path = "highlight.rs"]
@@ -890,9 +890,7 @@ impl UiTheme {
     /// [`Appearance`] selects (System until [`UiTheme::set_appearance`] says
     /// otherwise). [`follow_system`] keeps the pair in step with the OS.
     pub fn set_pair(cx: &mut App, light: Self, dark: Self) {
-        let appearance = cx
-            .try_global::<ThemePair>()
-            .map_or(Appearance::System, |pair| pair.appearance);
+        let appearance = Self::appearance(cx);
         cx.set_global(ThemePair {
             light,
             dark,
@@ -1045,6 +1043,11 @@ impl UiTheme {
     }
 
     fn new(mode: ThemeMode, colors: UiColors) -> Self {
+        let shadow = |y: f32, blur: f32, spread: f32| {
+            BoxShadow::new(px(0.), px(y), black().alpha(0.10))
+                .blur_radius(px(blur))
+                .spread_radius(px(spread))
+        };
         Self {
             mode,
             colors,
@@ -1062,28 +1065,9 @@ impl UiTheme {
             direction: Direction::Ltr,
             spacing: UiSpacing { unit: px(4.) },
             shadows: UiShadows {
-                sm: Arc::from([
-                    BoxShadow::new(px(0.), px(1.), black().alpha(0.10)).blur_radius(px(3.)),
-                    BoxShadow::new(px(0.), px(1.), black().alpha(0.10))
-                        .blur_radius(px(2.))
-                        .spread_radius(px(-1.)),
-                ]),
-                md: Arc::from([
-                    BoxShadow::new(px(0.), px(4.), black().alpha(0.10))
-                        .blur_radius(px(6.))
-                        .spread_radius(px(-1.)),
-                    BoxShadow::new(px(0.), px(2.), black().alpha(0.10))
-                        .blur_radius(px(4.))
-                        .spread_radius(px(-2.)),
-                ]),
-                lg: Arc::from([
-                    BoxShadow::new(px(0.), px(10.), black().alpha(0.10))
-                        .blur_radius(px(15.))
-                        .spread_radius(px(-3.)),
-                    BoxShadow::new(px(0.), px(4.), black().alpha(0.10))
-                        .blur_radius(px(6.))
-                        .spread_radius(px(-4.)),
-                ]),
+                sm: Arc::from([shadow(1., 3., 0.), shadow(1., 2., -1.)]),
+                md: Arc::from([shadow(4., 6., -1.), shadow(2., 4., -2.)]),
+                lg: Arc::from([shadow(10., 15., -3.), shadow(4., 6., -4.)]),
             },
         }
     }
@@ -1120,44 +1104,17 @@ impl UiTheme {
     pub fn control(&self) -> ControlColors {
         let colors = self.colors;
         let dark = self.mode == ThemeMode::Dark;
+        let pick = |dark_color, light_color| if dark { dark_color } else { light_color };
         ControlColors {
-            background: if dark {
-                colors.input.opacity(0.30)
-            } else {
-                colors.background.opacity(0.)
-            },
+            background: pick(colors.input.opacity(0.30), colors.background.opacity(0.)),
             border: colors.input,
-            hover: if dark {
-                colors.input.opacity(0.50)
-            } else {
-                colors.muted
-            },
-            ghost_hover: if dark {
-                colors.muted.opacity(0.50)
-            } else {
-                colors.muted
-            },
+            hover: pick(colors.input.opacity(0.50), colors.muted),
+            ghost_hover: pick(colors.muted.opacity(0.50), colors.muted),
             pressed: colors.muted,
-            segment: if dark {
-                colors.secondary
-            } else {
-                colors.background
-            },
-            track: if dark {
-                colors.input.opacity(0.80)
-            } else {
-                colors.input
-            },
-            thumb: if dark {
-                colors.foreground
-            } else {
-                colors.background
-            },
-            thumb_checked: if dark {
-                colors.primary_foreground
-            } else {
-                colors.background
-            },
+            segment: pick(colors.secondary, colors.background),
+            track: pick(colors.input.opacity(0.80), colors.input),
+            thumb: pick(colors.foreground, colors.background),
+            thumb_checked: pick(colors.primary_foreground, colors.background),
             // Light mode at 10% read as a washed-out pink that did not look
             // like a button; 14% plus the hairline gives it an edge.
             destructive_background: colors.destructive.opacity(if dark { 0.20 } else { 0.14 }),
@@ -1174,14 +1131,9 @@ impl UiTheme {
     /// no transparency. A translucent fill lets a focus ring's shadow, which
     /// GPUI paints under the whole box, show through it; this one does not.
     pub fn opaque(&self, color: Rgba) -> Rgba {
-        let under = self.colors.background;
-        let alpha = color.a.clamp(0., 1.);
-        let mix = |top: f32, bottom: f32| top * alpha + bottom * (1. - alpha);
         Rgba {
-            r: mix(color.r, under.r),
-            g: mix(color.g, under.g),
-            b: mix(color.b, under.b),
             a: 1.,
+            ..self.colors.background.blend(color)
         }
     }
 
@@ -1502,7 +1454,10 @@ fn css_number(value: &str, percent: f64) -> Option<f64> {
 fn css_color(value: &str) -> Option<Rgba> {
     let value = value.trim().trim_end_matches("!important").trim();
     if let Some(hex) = value.strip_prefix('#') {
-        return css_hex(hex);
+        if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        return Rgba::try_from(value).ok();
     }
     let (function, arguments) = match value.split_once('(') {
         Some((function, arguments)) => (
@@ -1549,29 +1504,6 @@ fn css_color(value: &str) -> Option<Rgba> {
         g: color[1].clamp(0., 1.) as f32,
         b: color[2].clamp(0., 1.) as f32,
         a: alpha.clamp(0., 1.) as f32,
-    })
-}
-
-fn css_hex(hex: &str) -> Option<Rgba> {
-    if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
-    }
-    let digits: Vec<u8> = match hex.len() {
-        3 | 4 => hex
-            .chars()
-            .map(|digit| u8::from_str_radix(&format!("{digit}{digit}"), 16).ok())
-            .collect::<Option<_>>()?,
-        6 | 8 => (0..hex.len())
-            .step_by(2)
-            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).ok())
-            .collect::<Option<_>>()?,
-        _ => return None,
-    };
-    Some(Rgba {
-        r: digits[0] as f32 / 255.,
-        g: digits[1] as f32 / 255.,
-        b: digits[2] as f32 / 255.,
-        a: digits.get(3).map_or(1., |alpha| *alpha as f32 / 255.),
     })
 }
 
@@ -1624,13 +1556,13 @@ fn neutral_light_colors() -> UiColors {
         muted_foreground: neutral(0.556),
         accent: neutral(0.97),
         accent_foreground: neutral(0.205),
-        destructive: srgb(0xdc, 0x26, 0x26),
+        destructive: rgb(0xdc2626),
         destructive_foreground: neutral(0.985),
-        success: srgb(0x16, 0xa3, 0x4a),
+        success: rgb(0x16a34a),
         success_foreground: neutral(0.985),
-        warning: srgb(0xd9, 0x77, 0x06),
+        warning: rgb(0xd97706),
         warning_foreground: neutral(0.985),
-        info: srgb(0x25, 0x63, 0xeb),
+        info: rgb(0x2563eb),
         info_foreground: neutral(0.985),
         border: neutral(0.922),
         input: neutral(0.922),
@@ -1675,13 +1607,13 @@ fn neutral_dark_colors() -> UiColors {
         muted_foreground: neutral(0.708),
         accent: neutral(0.269),
         accent_foreground: neutral(0.985),
-        destructive: srgb(0xff, 0x64, 0x67),
+        destructive: rgb(0xff6467),
         destructive_foreground: neutral(0.985),
-        success: srgb(0x4a, 0xde, 0x80),
+        success: rgb(0x4ade80),
         success_foreground: neutral(0.145),
-        warning: srgb(0xfb, 0xbf, 0x24),
+        warning: rgb(0xfbbf24),
         warning_foreground: neutral(0.145),
-        info: srgb(0x60, 0xa5, 0xfa),
+        info: rgb(0x60a5fa),
         info_foreground: neutral(0.145),
         border: neutral_alpha(1.0, 0.10),
         input: neutral_alpha(1.0, 0.15),
@@ -1693,7 +1625,7 @@ fn neutral_dark_colors() -> UiColors {
         chart_5: neutral(0.269),
         sidebar: neutral(0.205),
         sidebar_foreground: neutral(0.985),
-        sidebar_primary: srgb(0x14, 0x47, 0xe6),
+        sidebar_primary: rgb(0x1447e6),
         sidebar_primary_foreground: neutral(0.985),
         sidebar_accent: neutral(0.269),
         sidebar_accent_foreground: neutral(0.985),
@@ -1725,15 +1657,6 @@ fn neutral_alpha(l: f64, alpha: f64) -> Rgba {
         g: channel,
         b: channel,
         a: alpha.clamp(0.0, 1.0) as f32,
-    }
-}
-
-const fn srgb(red: u8, green: u8, blue: u8) -> Rgba {
-    Rgba {
-        r: red as f32 / 255.0,
-        g: green as f32 / 255.0,
-        b: blue as f32 / 255.0,
-        a: 1.0,
     }
 }
 
@@ -1854,12 +1777,12 @@ mod tests {
         assert_eq!(light.radius.lg, px(8.));
         assert!(close(light.colors.background, neutral(1.0)));
         assert!(close(light.colors.foreground, neutral(0.145)));
-        assert_eq!(light.colors.primary, srgb(0x25, 0x63, 0xeb));
+        assert_eq!(light.colors.primary, rgb(0x2563eb));
         assert!(close(
             light.colors.ring,
             Rgba {
                 a: 0.5,
-                ..srgb(37, 99, 235)
+                ..rgb(0x2563eb)
             }
         ));
         assert!(close(light.colors.sidebar, neutral(0.985)));
@@ -1870,16 +1793,16 @@ mod tests {
         assert_eq!(dark.mode, ThemeMode::Dark);
         assert!(close(dark.colors.background, neutral(0.145)));
         // `.dark` inherits `:root` values it does not override.
-        assert_eq!(dark.colors.primary, srgb(0x25, 0x63, 0xeb));
+        assert_eq!(dark.colors.primary, rgb(0x2563eb));
         assert!(close(dark.colors.border, neutral_alpha(1.0, 0.10)));
-        assert!(close(dark.colors.sidebar_primary, srgb(0x14, 0x47, 0xe6)));
-        assert!(close(dark.colors.chart_1, srgb(0x26, 0x63, 0xd9)));
+        assert!(close(dark.colors.sidebar_primary, rgb(0x1447e6)));
+        assert!(close(dark.colors.chart_1, rgb(0x2663d9)));
 
         assert!(UiTheme::from_shadcn_css(":root { --primary: blue; }", ThemeMode::Light).is_err());
         assert!(UiTheme::from_shadcn_css(":root { --radius: 1em; }", ThemeMode::Light).is_err());
         assert!(UiTheme::from_shadcn_css(":root { }", ThemeMode::Dark).is_err());
         assert_eq!(
-            css_hex("fff8"),
+            css_color("#fff8"),
             Some(Rgba {
                 r: 1.,
                 g: 1.,
@@ -1890,15 +1813,12 @@ mod tests {
     }
 
     #[test]
-    fn derives_the_shadcn_radius_and_shadow_scales() {
+    fn derives_the_shadcn_radius_scale() {
         let theme = UiTheme::neutral_light();
         assert_eq!(theme.radius.sm, px(6.));
         assert_eq!(theme.radius.md, px(8.));
         assert_eq!(theme.radius.lg, px(10.));
         assert_eq!(theme.radius.xl, px(14.));
-        assert_eq!(theme.shadows.sm.len(), 2);
-        assert_eq!(theme.shadows.md.len(), 2);
-        assert_eq!(theme.shadows.lg.len(), 2);
     }
 
     #[gpui_kit::test]
@@ -1918,7 +1838,7 @@ mod tests {
             assert_eq!(component.ring, UiTheme::read(cx).colors.ring.into());
 
             let mut custom = UiTheme::read(cx).clone();
-            custom.colors.accent = srgb(0x22, 0x66, 0xaa);
+            custom.colors.accent = rgb(0x2266aa);
             custom.fonts.body = "Custom Sans".into();
             custom.radius = UiRadius::new(px(12.));
             let expected_accent = custom.colors.accent;

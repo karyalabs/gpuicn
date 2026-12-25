@@ -275,8 +275,7 @@ mod choice_tests {
     use super::super::radio_group::{RadioGroup, RadioItem};
     use super::*;
     use gpui_kit::{
-        Context, Entity, Focusable as _, Render, TestAppContext, VisualTestContext,
-        test::TestQueryExt as _,
+        Context, Entity, Focusable as _, Render, TestAppContext, test::TestQueryExt as _,
     };
 
     struct Form {
@@ -364,9 +363,7 @@ mod choice_tests {
     #[gpui_kit::test]
     fn checkboxes_and_radio_groups_take_the_field_label_and_note(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Form { checked: false });
-        let view: Entity<Form> = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (view, cx) = cx.add_window_view(|_, _| Form { checked: false });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let checkbox = cx.update(|window, _| {
             window.find_by_label("Small");

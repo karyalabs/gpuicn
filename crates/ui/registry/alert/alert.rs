@@ -154,9 +154,7 @@ impl RenderOnce for Alert {
                 body.child(
                     div()
                         .min_h(theme.space(4.))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
+                        .truncate()
                         .font_weight(FontWeight::MEDIUM)
                         .child(title),
                 )
@@ -211,7 +209,7 @@ impl RenderOnce for Alert {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{Context, Render, TestAppContext, VisualTestContext, test::TestQueryExt as _};
+    use gpui_kit::{Context, Render, TestAppContext, test::TestQueryExt as _};
 
     struct Probe;
 
@@ -231,8 +229,7 @@ mod tests {
     #[gpui_kit::test]
     fn reads_as_an_alert_or_a_status_in_both_themes(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Probe);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (_, cx) = cx.add_window_view(|_, _| Probe);
         for mode in [
             super::super::theme::ThemeMode::Light,
             super::super::theme::ThemeMode::Dark,

@@ -300,17 +300,16 @@ mod tests {
     #[gpui_kit::test]
     fn each_face_and_the_chip_have_their_own_tooltip(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Faces);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        let (_, cx) = cx.add_window_view(|_, _| Faces);
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
             // What is read is the whole group, as without.
             window.find_by_label("Acknowledged by Ana, Ben, Cy, Dee, Eve and Fay");
         });
-        let ana = tooltip_at(206., &mut cx);
-        let ben = tooltip_at(228., &mut cx);
+        let ana = tooltip_at(206., cx);
+        let ben = tooltip_at(228., cx);
         let chip = cx.debug_bounds("avatar-group-overflow").unwrap();
-        let rest = tooltip_at(f32::from(chip.center().x), &mut cx);
+        let rest = tooltip_at(f32::from(chip.center().x), cx);
         assert!(ben.center().x > ana.center().x, "it follows the face");
         assert_eq!(ana.size.height, ben.size.height);
         // Dee, Eve and Fay, on a line each.
