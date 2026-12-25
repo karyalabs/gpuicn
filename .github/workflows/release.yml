@@ -366,7 +366,7 @@ jobs:
           set -euo pipefail
           branch="bump/gpuicn-$VERSION"
           gh auth setup-git
-          git add -- Cargo.toml Cargo.lock docs/PINS.md
+          git add -- Cargo.toml Cargo.lock docs/PINS.md crates/matty-app/gpuicn.toml
           git diff --cached --check
           git diff --exit-code
           if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
