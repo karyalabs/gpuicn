@@ -1165,9 +1165,12 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
     };
     let output = root.join(&config.output);
     if config.mode == Mode::Source {
-        // The theme and `app::run`, which the generated app_theme.rs and starter use.
+        // The theme and `app::run`, which the generated app_theme.rs and starter
+        // use, and the starter's button.
         let source = Source::new(&config.registry, root)?;
-        let files = collect_files(&source, &["app".into()], false)?;
+        let mut components = vec!["app".to_owned()];
+        components.extend(starter.then(|| "button".to_owned()));
+        let files = collect_files(&source, &components, false)?;
         install(&output, files, false, false)?;
     }
     if config.mode == Mode::Crate {
@@ -1187,11 +1190,6 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
     }
     write_theme_files(root, config, false)?;
     if starter {
-        if config.mode == Mode::Source {
-            let source = Source::new(&config.registry, root)?;
-            let files = collect_files(&source, &["button".into()], false)?;
-            install(&output, files, false, false)?;
-        }
         fs::write(&main_path, STARTER)?;
         println!("Write {} (starter window)", main_path.display());
         println!("\nReady. Run `cargo run`, then {next}; `gpuicn list` shows them all.");

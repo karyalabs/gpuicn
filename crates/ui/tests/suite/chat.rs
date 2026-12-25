@@ -1,10 +1,14 @@
 //! Keyboard and rendering checks for the chat components.
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
     MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, px,
+    ScrollDelta, ScrollEvent, Styled as _, TestAppContext, VisualTestContext, Window, div, point,
+    px, size,
 };
 use gpuicn::{
     attachment::{Attachment, AttachmentStatus, attachment_group},
@@ -19,6 +23,7 @@ use gpuicn::{
         Message, MessageHighlight, MessageStatus, Reaction, day_divider, new_messages_divider,
     },
     message_list::{MessageList, MessageListState},
+    theme::UiTheme,
     title_bar::TitleBar,
 };
 
@@ -896,6 +901,163 @@ fn composer_autocompletes_submits_and_hands_keys_to_the_app(cx: &mut TestAppCont
             assert!(!state.is_composing(window, cx));
         });
     });
+}
+
+/// Opens `count` suggestions in three runs, with a leading slot that counts
+/// the rows built and marks where they are drawn.
+fn open_people(
+    cx: &mut TestAppContext,
+    count: usize,
+) -> (
+    Entity<ComposerState>,
+    Rc<Cell<usize>>,
+    &mut VisualTestContext,
+) {
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|window, cx| ComposerView {
+        state: cx.new(|cx| ComposerState::new(6, window, cx)),
+    });
+    let state = cx.read(|cx| view.read(cx).state.clone());
+    let built = Rc::new(Cell::new(0));
+    cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            let built = built.clone();
+            state.set_suggestion_leading(move |person, _, _| {
+                built.set(built.get() + 1);
+                let value = person.value.to_string();
+                Some(div().size_4().debug_selector(|| value).into_any_element())
+            });
+            state.set_value("@", window, cx);
+            let people = (0..count).map(|index| {
+                let person =
+                    ComposerSuggestion::new(format!("@{index}"), format!("Person {index}"));
+                match index {
+                    0..9 => person.section("Members"),
+                    9..12 => person,
+                    _ => person.section("Others"),
+                }
+            });
+            state.set_suggestions(people, cx);
+        })
+    });
+    focus(cx, &state, ComposerState::focus);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    (state, built, cx)
+}
+
+#[gpui_kit::test]
+fn composer_builds_only_the_suggestions_in_view(cx: &mut TestAppContext) {
+    let (state, built, cx) = open_people(cx, 5_000);
+    // The arrows wrap to the end of the list and back.
+    for key in ["down", "up", "up", "up", "down"] {
+        cx.simulate_keystrokes(key);
+        built.set(0);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!((6..=10).contains(&built.get()), "{key}: {}", built.get());
+    }
+    cx.simulate_keystrokes("enter");
+    cx.update(|_, cx| assert_eq!(state.read(cx).value(cx), "@4999 "));
+}
+
+#[gpui_kit::test]
+fn composer_draws_the_same_suggestions_with_and_without_a_screen_reader(
+    all: &mut TestAppContext,
+    some: &mut TestAppContext,
+) {
+    const COUNT: usize = 60;
+    for (unit, scale) in [(4., 1.), (4.6, 1.5)] {
+        let (all_state, _, all) = open_people(all, COUNT);
+        all.simulate_accessibility_activation();
+        let (some_state, _, some) = open_people(some, COUNT);
+        let names: Vec<&'static str> = (0..COUNT)
+            .map(|index| &*format!("@{index}").leak())
+            .collect();
+        let mut list = Bounds::default();
+        // Does the same in both windows and compares what they draw.
+        let mut both = |step: &str, act: &dyn Fn(&mut VisualTestContext)| {
+            let mut highlighted = Vec::new();
+            for (state, cx) in [(&all_state, &mut *all), (&some_state, &mut *some)] {
+                act(cx);
+                cx.run_until_parked();
+                highlighted.push(cx.read(|cx| {
+                    let state = state.read(cx);
+                    state.highlighted_suggestion().map(|one| one.value.clone())
+                }));
+            }
+            assert_eq!(highlighted[0], highlighted[1], "{step}");
+            // The mark is centered in the first row, which is under a heading.
+            let mark = all.debug_bounds("@0").expect("the first row is built");
+            if step == "open" {
+                list = Bounds::new(
+                    point(
+                        mark.left() - px(1. + 3. * unit),
+                        mark.center().y - px(1. + 12. * unit),
+                    ),
+                    size(px(72. * unit), px(56. * unit)),
+                );
+            }
+            for name in &names {
+                let expected = all.debug_bounds(name).expect("every row is built");
+                match some.debug_bounds(name) {
+                    Some(bounds) => assert_eq!(bounds, expected, "{step}: {name}"),
+                    None => assert!(!list.intersects(&expected), "{step}: {name} is missing"),
+                }
+            }
+            let highlighted = highlighted[0].as_ref().expect("the list is open");
+            let mark = names
+                .iter()
+                .find(|name| **name == highlighted.as_ref())
+                .and_then(|name| all.debug_bounds(name))
+                .expect("every row is built");
+            (list, mark)
+        };
+        let half = px(4. * unit - 1.);
+        let in_view = |step: &str, (list, mark): (Bounds<Pixels>, Bounds<Pixels>)| {
+            assert!(
+                mark.center().y - half >= list.top() && mark.center().y + half <= list.bottom(),
+                "{step}: the highlighted row at {mark:?} is out of {list:?}"
+            );
+        };
+
+        let (list, _) = both("open", &|cx| {
+            cx.simulate_scale_factor_change(scale);
+            cx.update(|_, cx| {
+                let mut theme = UiTheme::read(cx).clone();
+                theme.spacing.unit = px(unit);
+                UiTheme::set(cx, theme);
+            });
+        });
+        // Past every heading, around the end, and back.
+        for key in ["down", "up"] {
+            for step in 0..COUNT + 3 {
+                let step = format!("{key} {step}");
+                in_view(&step, both(&step, &|cx| cx.simulate_keystrokes(key)));
+            }
+        }
+        // The wheel leaves the highlight behind; the pointer brings it back.
+        for delta in [-150., -400., -5_000., 700., 5_000., -250.] {
+            let position = list.center();
+            both(&format!("wheel {delta}"), &|cx| {
+                cx.simulate_event(ScrollEvent {
+                    position,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+                    ..Default::default()
+                })
+            });
+            let step = format!("hover after {delta}");
+            let at = position + point(px(3.), px(3.));
+            let drawn = both(&step, &|cx| {
+                cx.simulate_mouse_move(at, None, Modifiers::default())
+            });
+            in_view(&step, drawn);
+        }
+        let expected = some.read(|cx| {
+            let one = some_state.read(cx).highlighted_suggestion().cloned();
+            format!("{} ", one.expect("the list is open").value)
+        });
+        some.simulate_click(list.center() + point(px(3.), px(3.)), Modifiers::default());
+        some.update(|_, cx| assert_eq!(some_state.read(cx).value(cx), expected));
+    }
 }
 
 struct CappedComposer {
