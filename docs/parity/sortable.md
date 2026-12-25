@@ -29,3 +29,8 @@ with the same announcements. `wrap(false)` keeps the row on one line at its
 content width, so a parent with `overflow_x_scroll` scrolls it sideways, and
 `gap(px)` sets the space between items (8px by default) with the drop line
 centred in it.
+
+`SortableGroup::rows_in_view` takes a row count, one row height and a closure
+that builds a row by index, and builds only the rows the surrounding scroll
+viewport shows (`RowsInView`, see `scroll_area.md`). Reordering reports the
+same positions as with `rows`. A horizontal list builds every row.

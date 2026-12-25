@@ -8,6 +8,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Added
 
+- Scroll Area: `RowsInView` is a column of rows of one height that builds only those in view, for a long list that shares a scroll viewport with other content. The scrollbar, Tab, the arrows, Home and End work as if every row were built, and while assistive technology reads the window every row is.
+- Sortable: `SortableGroup::rows_in_view(count, row_height, keep, build)` gives a group such rows, so a sidebar of thousands of channels draws as fast as a short one. Dragging, also to a row scrolled into view on the way, and moving by keyboard are unchanged.
 - Markdown: `MarkdownBlocks::plain_text_directly()` draws table cells and headings that hold only plain, bold, italic or struck-through text as styled text also when the app sets an `inline` renderer, which then draws only the ones with a link, an image, code or other rich content. For a renderer that leaves plain text as `markdown_with` draws it, large tables take much less time per frame.
 
 ### Changed
@@ -19,9 +21,11 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Composer: the suggestion list builds only the entries in view, so typing and the arrow keys stay quick with thousands of suggestions. With a screen reader on, every entry is still built.
 - Menu: opening a menu, and scrolling it with the wheel or a key, each draw it once, where they drew it two or three times. The highlight, the fades and an open submenu follow a scroll in the same frame.
 - Tree: `set_children` and `set_expanded` change only their folder, and a run of changes rebuilds the visible rows once, when they are next read or drawn. Loading many folders one at a time no longer copies the whole tree for each one.
+- Sidebar: with `roving_focus`, rows that are built only while in view take part, and the arrows follow the rows' places on screen.
 
 ### Fixed
 
+- Sidebar: with `roving_focus`, when the row that Tab goes to is removed, Tab goes to the selected row at once, where it skipped the rows until something else redrew the sidebar.
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
 - Message Actions: the bar no longer stays shown after you scroll with the pointer resting on it.
 - Toast: pointing at a notice, or focusing it, holds its time for exactly as long as you are there. A notice that asked for a position keeps it when the app moves the others.
