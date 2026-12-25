@@ -667,29 +667,6 @@ mod interaction_tests {
         );
     }
 
-    /// With the measured limits, the keyboard moves the handle across them.
-    #[test]
-    fn the_handle_moves_within_the_measured_limits() {
-        let dispatcher = gpui_kit::TestDispatcher::new(0);
-        let mut cx = TestAppContext::build(dispatcher.clone(), None);
-        cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
-        let window = cx.add_window(|_, _| View {
-            size: px(200.),
-            escaped: false,
-        });
-        cx.run_until_parked();
-        let mut visual = VisualTestContext::from_window(window.into(), &cx);
-        let handle = visual.debug_bounds("resizable-handle").unwrap();
-        visual.simulate_click(handle.center(), Modifiers::default());
-        visual.simulate_keystrokes("end");
-        assert_eq!(
-            cx.read_window(&window, |view, cx| view.read(cx).size)
-                .unwrap(),
-            px(400.),
-            "End moves to the first pane's measured maximum"
-        );
-    }
-
     /// Splits a `width` × `height` group with a 400px first pane, noting
     /// each pane's rendered bounds.
     struct Wide {

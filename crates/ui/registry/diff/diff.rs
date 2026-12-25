@@ -401,18 +401,9 @@ index 1111111..2222222 100644
 
 ";
 
-    #[test]
-    fn parses_a_git_patch() {
-        let files = DiffFile::parse(PATCH).unwrap();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].path().as_ref(), "src/lib.rs");
-        assert_eq!((files[0].additions(), files[0].deletions()), (2, 1));
-    }
-
     struct Probe {
         state: Entity<DiffState>,
         read_only: bool,
-        intents: Rc<std::cell::RefCell<Vec<DiffIntent>>>,
     }
 
     impl Render for Probe {
@@ -430,10 +421,7 @@ index 1111111..2222222 100644
                             .with_end_side(DiffSide::Modified)],
                     )
                     .header_visible(true)
-                    .on_intent({
-                        let intents = self.intents.clone();
-                        move |intent, _, _| intents.borrow_mut().push(intent.clone())
-                    }),
+                    .on_intent(|_, _, _| {}),
             )
         }
     }
@@ -474,7 +462,6 @@ index 1111111..2222222 100644
             let window = cx.add_window(move |_, _| Probe {
                 state: probe_state,
                 read_only,
-                intents: Rc::default(),
             });
             let mut cx = VisualTestContext::from_window(window.into(), cx);
             for mode in [

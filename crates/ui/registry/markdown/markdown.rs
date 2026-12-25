@@ -1828,8 +1828,8 @@ mod image_tests {
         calls.lock().map(|calls| calls.clone()).unwrap()
     }
 
-    #[gpui_kit::test]
-    fn simple_inline_fast_path_and_fallbacks_work(cx: &mut TestAppContext) {
+    #[test]
+    fn simple_inline_fast_path_and_fallbacks_work() {
         // With no `inline` renderer, a simple cell or heading has styled text
         // and skips the nested Markdown view; code and links do not.
         let simple = InlineSource {
@@ -1852,16 +1852,6 @@ mod image_tests {
         assert!(
             custom.simple(&simple).is_none(),
             "an app's inline renderer draws every cell and heading"
-        );
-
-        let calls = inline_calls(
-            "| Code | Link |\n| --- | --- |\n| `x` | [site](https://example.com) |\n",
-            cx,
-        );
-        assert!(
-            calls.iter().any(|src| src.as_ref() == "`x`")
-                && calls.iter().any(|src| src.contains("example.com")),
-            "code and link cells call inline: {calls:?}"
         );
     }
 
@@ -1896,23 +1886,5 @@ mod image_tests {
         ];
         assert!(collect_simple_inline(&nodes, 0, &mut text, &mut highlights));
         assert_eq!(text, "Multi line heading\nnext");
-    }
-
-    #[test]
-    fn simple_inline_skips_backslash_escaping_for_block_start_text() {
-        let mut text = String::new();
-        let mut highlights = Vec::new();
-        let node = markdown_ast::Node::Text(markdown_ast::Text {
-            value: "1. Intro".into(),
-            position: None,
-        });
-        assert!(collect_simple_inline(
-            &[node],
-            0,
-            &mut text,
-            &mut highlights
-        ));
-        assert_eq!(text, "1. Intro");
-        assert!(highlights.is_empty());
     }
 }

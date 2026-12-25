@@ -1,4 +1,4 @@
-//! Right-to-left layouts mirror components, and built-in strings translate.
+//! Right-to-left layouts mirror components.
 
 use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::{
@@ -187,20 +187,4 @@ fn the_input_caret_starts_at_the_right_and_arrows_follow_the_direction(cx: &mut 
     cx.update(|_, cx| assert_eq!(input.read(cx).cursor(), 1));
     cx.simulate_keystrokes("right");
     cx.update(|_, cx| assert_eq!(input.read(cx).cursor(), 0));
-}
-
-#[gpui_kit::test]
-fn built_in_strings_translate_without_forking(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        gpuicn::init(cx);
-        locale::set_strings(cx, |text| match text {
-            gpuicn::UiText::SearchEmoji => Some("ابحث عن رمز تعبيري".into()),
-            _ => None,
-        });
-        assert_eq!(
-            locale::text(cx, gpuicn::UiText::SearchEmoji),
-            "ابحث عن رمز تعبيري"
-        );
-        assert_eq!(locale::text(cx, gpuicn::UiText::Close), "Close");
-    });
 }

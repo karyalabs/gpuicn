@@ -738,6 +738,8 @@ mod tests {
         // Non-ASCII query, any case, against non-ASCII text.
         assert!(matches_query(&cafe, "CAFÉ"));
         assert!(matches_query(&cafe, "BRÛLÉE"));
+        // An accent in the text is not dropped to match.
+        assert!(!matches_query(&cafe, "cafe chat"));
         // Non-ASCII query against an ASCII label, and the ASCII fast path.
         let general = CommandItem::new("general", "General").keywords(["Town Square"]);
         assert!(!matches_query(&general, "Généra"));
@@ -747,15 +749,5 @@ mod tests {
         // A non-ASCII uppercase that lowercases to ASCII (Kelvin sign).
         let kitchen = CommandItem::new("kitchen", "Kitchen");
         assert!(matches_query(&kitchen, "\u{212A}IT"));
-    }
-
-    #[test]
-    fn non_ascii_text_still_matches_a_lowercased_query() {
-        let item = CommandItem::new("cafe", "Café Chat").keywords(["Ärger"]);
-        assert!(matches_query(&item, "café"));
-        assert!(matches_query(&item, "caf"));
-        assert!(matches_query(&item, "cfc"));
-        assert!(matches_query(&item, "ärg"));
-        assert!(!matches_query(&item, "cafe chat"));
     }
 }

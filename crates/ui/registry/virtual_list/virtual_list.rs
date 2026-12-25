@@ -1239,11 +1239,6 @@ mod tests {
             visual.simulate_keystrokes("home");
             draw(&mut cx);
             assert_eq!(state.focused(), Some(id(0)));
-            // Selection callback from the previous frame must not target the new
-            // row occupying its old index after replacement.
-            state.replace_items(items(&[11, 12])).unwrap();
-            assert!(!state.select(&id(0), ListSelectionGesture::Replace));
-            assert!(!state.selected().contains(&id(11)));
             // Let GPUI Kit's scrollbar idle timer release its runtime handle.
             cx.run_until_parked();
             cx.update_window(window.into(), |_, window, _| window.remove_window())

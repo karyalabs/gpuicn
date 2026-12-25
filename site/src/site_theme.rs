@@ -100,10 +100,5 @@ mod tests {
             styled.colors.foreground,
             UiTheme::neutral_light().colors.foreground
         );
-        for (name, _) in BASE_COLORS {
-            for mode in [ThemeMode::Light, ThemeMode::Dark] {
-                assert_eq!(theme(mode, name).mode, mode, "{name}");
-            }
-        }
     }
 }

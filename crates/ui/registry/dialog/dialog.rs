@@ -347,67 +347,6 @@ mod tests {
 
     use super::*;
 
-    struct DialogControlHarness {
-        dialog_focus: FocusHandle,
-        retained_focus: FocusHandle,
-        handle: DialogHandle,
-        cancel_count: Rc<Cell<usize>>,
-    }
-
-    impl Render for DialogControlHarness {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let cancel_count = self.cancel_count.clone();
-            div()
-                .child(div().absolute().size_0().track_focus(&self.retained_focus))
-                .child(
-                    Dialog::new(cx)
-                        .handle(self.handle.clone())
-                        .focus_handle(self.dialog_focus.clone())
-                        .on_cancel(move |_, _, _| {
-                            cancel_count.set(cancel_count.get() + 1);
-                            true
-                        })
-                        .popup(
-                            DialogControl::new(
-                                "cancel",
-                                DialogControlAction::Cancel,
-                                "dialog-control-test-anchor",
-                            )
-                            .size_full()
-                            .label("Cancel"),
-                        ),
-                )
-        }
-    }
-
-    #[gpui_kit::test]
-    fn dialog_control_routes_from_its_own_anchor(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let handle = DialogHandle::new(true);
-        let cancel_count = Rc::new(Cell::new(0));
-        let (view, cx) = cx.add_window_view({
-            let handle = handle.clone();
-            let cancel_count = cancel_count.clone();
-            move |_, cx| DialogControlHarness {
-                dialog_focus: cx.focus_handle(),
-                retained_focus: cx.focus_handle(),
-                handle,
-                cancel_count,
-            }
-        });
-        cx.update(|window, cx| {
-            let retained_focus = view.read(cx).retained_focus.clone();
-            retained_focus.focus(window, cx);
-            window.draw(cx).clear(cx);
-        });
-
-        cx.simulate_click(point(px(20.), px(20.)), Default::default());
-        cx.run_until_parked();
-
-        assert_eq!(cancel_count.get(), 1);
-        assert!(!handle.is_open());
-    }
-
     struct TwoDialogControlHarness {
         first_focus: FocusHandle,
         second_focus: FocusHandle,

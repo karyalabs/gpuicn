@@ -265,6 +265,13 @@ fn groups_report_their_selected_values(cx: &mut TestAppContext) {
         Some(&vec!["email".to_string(), "sms".to_string()]),
         "the group reports the next value set from its rendered value"
     );
+    let center = cx.update(|window, _| {
+        use gpui_kit::test::TestQueryExt as _;
+        window.find_by_label("Center").bounds().center()
+    });
+    cx.simulate_click(center, Modifiers::default());
+    draw(cx);
+    assert_eq!(log.borrow().last(), Some(&vec!["center".to_string()]));
 }
 
 #[gpui_kit::test]
@@ -636,7 +643,7 @@ fn forms_and_overlays_mount(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn static_components_draw_in_both_themes(cx: &mut TestAppContext) {
-    let cx = mount(cx, move |_, cx| {
+    mount(cx, move |_, cx| {
         let theme = UiTheme::read(cx).clone();
         selection_root("page")
             .flex()
@@ -720,5 +727,4 @@ fn static_components_draw_in_both_themes(cx: &mut TestAppContext) {
             .child(ScrollArea::new("wide").axis(Axis::Horizontal).w(px(240.)).h(px(40.)).child(div().w(px(900.)).child("Wide")))
             .child(div().text_color(theme.colors.muted_foreground).child("End"))
     });
-    assert!(cx.debug_bounds("missing").is_none());
 }

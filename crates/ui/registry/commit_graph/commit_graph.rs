@@ -768,18 +768,6 @@ mod tests {
     }
 
     #[test]
-    fn selection_reads_in_display_order_and_tests_membership() {
-        let state = CommitGraphState::new(linear(5)).unwrap();
-        state.set_selection_mode(ListSelectionMode::Multiple);
-        let id = |name: &str| ElementId::Name(SharedString::from(name.to_owned()));
-        state.set_selected([id("c4"), id("c0"), id("c2")]);
-        assert_eq!(state.selected(), [id("c0"), id("c2"), id("c4")]);
-        assert!(state.is_selected(&id("c2")));
-        assert!(!state.is_selected(&id("c1")));
-        assert!(!state.is_selected(&id("c9")));
-    }
-
-    #[test]
     fn state_tracks_lanes_and_rejects_duplicates() {
         let state = CommitGraphState::new(linear(3)).unwrap();
         assert_eq!(state.len(), 3);

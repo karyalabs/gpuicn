@@ -369,7 +369,7 @@ mod tests {
         }
         let white = Oklch::new(1., 0., 0.).to_rgba();
         assert!(white.r > 0.99 && white.g > 0.99 && white.b > 0.99);
-        assert_eq!(Oklch::from_rgba(white).chroma.round(), 0.);
+        assert!(Oklch::from_rgba(white).chroma < 0.01);
     }
 
     struct Probe {
