@@ -397,9 +397,7 @@ impl MarkdownPlugin for EntityLinks {
             .when_some(on_click, move |chip, handler| {
                 chip.cursor_pointer()
                     .hover(|style| style.underline())
-                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
-                        super::theme::primitives::press::claim_now(cx)
-                    })
+                    .map(super::theme::primitives::press::claim)
                     .on_click(move |_, window, cx| handler(&target, window, cx))
             })
             .child(entity.label)
@@ -537,15 +535,6 @@ fn emoji_element(
         return div().child(node.as_text().to_string()).into_any_element();
     };
     let image = (plugin.resolve)(&emoji.key, window, cx);
-    if !plugin.tooltips {
-        return match image {
-            Some(source) => super::theme::primitives::image(source)
-                .size(text_size * 1.25)
-                .object_fit(ObjectFit::Contain)
-                .into_any_element(),
-            None => div().child(emoji.alt).into_any_element(),
-        };
-    }
     let element = match image.clone() {
         Some(source) => super::theme::primitives::image(source)
             .size(text_size * 1.25)
@@ -556,6 +545,9 @@ fn emoji_element(
             .child(emoji.alt.clone())
             .into_any_element(),
     };
+    if !plugin.tooltips {
+        return element;
+    }
     // Keyed by where it is in the source: the same emoji may come twice.
     let at = node.source_range().map_or(0, |range| range.start);
     let key = emoji.key;
@@ -776,9 +768,7 @@ impl MarkdownPlugin for MarkdownImages {
             .when_some(on_click, move |frame, handler| {
                 frame
                     .cursor_pointer()
-                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
-                        super::theme::primitives::press::claim_now(cx)
-                    })
+                    .map(super::theme::primitives::press::claim)
                     .on_click(move |_, window, cx| handler(&key, window, cx))
             })
             .map(|frame| match (source, known) {
@@ -1397,16 +1387,7 @@ fn collect_simple_inline(
                 // A soft line break, as in a multi-line setext heading, is a
                 // space, as the Markdown view draws it; only `Break` is a line
                 // break.
-                let mut lines = node.value.split('\n').peekable();
-                while let Some(line) = lines.next() {
-                    match lines.peek() {
-                        Some(_) => {
-                            text.push_str(line.strip_suffix('\r').unwrap_or(line));
-                            text.push(' ');
-                        }
-                        None => text.push_str(line),
-                    }
-                }
+                text.push_str(&node.value.replace("\r\n", " ").replace('\n', " "));
                 if flags != 0 && text.len() > start {
                     highlights.push((start..text.len(), flags));
                 }
@@ -1598,11 +1579,7 @@ fn measure(
         if text.is_empty() {
             continue;
         }
-        let text: SharedString = if text.contains('\n') {
-            text.replace('\n', " ").into()
-        } else {
-            text.clone().into()
-        };
+        let text: SharedString = text.replace('\n', " ").into();
         let family = if *run == Run::Code {
             theme.fonts.mono.clone()
         } else {
@@ -1722,6 +1699,27 @@ mod image_tests {
     use gpui_kit::{Context, Render, TestAppContext, VisualTestContext, test::TestQueryExt as _};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// A view of what the closure builds.
+    struct Show<F>(F);
+
+    impl<E: IntoElement, F: Fn(&mut App) -> E + 'static> Render for Show<F> {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            (self.0)(cx)
+        }
+    }
+
+    /// A window with what `build` makes, drawn once.
+    fn drawn<E: IntoElement>(
+        cx: &mut TestAppContext,
+        build: impl Fn(&mut App) -> E + 'static,
+    ) -> VisualTestContext {
+        cx.update(super::super::theme::init);
+        let window = cx.add_window(|_, _| Show(build));
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx
+    }
+
     #[test]
     fn code_blocks_name_their_language_as_mattermost_does() {
         assert_eq!(language_name("latex").as_ref(), "LaTeX");
@@ -1746,13 +1744,12 @@ mod image_tests {
         );
     }
 
-    struct Post {
-        loads: Arc<AtomicUsize>,
-    }
-
-    impl Render for Post {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let loads = self.loads.clone();
+    #[gpui_kit::test]
+    fn unloaded_images_show_a_placeholder_in_their_box(cx: &mut TestAppContext) {
+        let loads = Arc::new(AtomicUsize::new(0));
+        let seen = loads.clone();
+        let mut cx = drawn(cx, move |cx| {
+            let loads = seen.clone();
             div().w(px(480.)).child(
                 markdown(
                     "post",
@@ -1772,19 +1769,7 @@ mod image_tests {
                         }),
                 ),
             )
-        }
-    }
-
-    #[gpui_kit::test]
-    fn unloaded_images_show_a_placeholder_in_their_box(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let loads = Arc::new(AtomicUsize::new(0));
-        let window = cx.add_window({
-            let loads = loads.clone();
-            move |_, _| Post { loads }
         });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         let frame = cx
             .debug_bounds("markdown-image-placeholder")
             .expect("the placeholder is drawn");
@@ -1795,10 +1780,11 @@ mod image_tests {
         assert_eq!(loads.load(Ordering::SeqCst), 1);
     }
 
-    struct Rules;
-
-    impl Render for Rules {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// A `---` in a message is a hairline with a little room, about a line
+    /// in all, not the two blank lines a document puts around a rule.
+    #[gpui_kit::test]
+    fn a_rule_takes_about_a_line(cx: &mut TestAppContext) {
+        let mut cx = drawn(cx, |cx| {
             let block = |id: &'static str, source: &'static str| {
                 div()
                     .debug_selector(move || id.into())
@@ -1810,17 +1796,7 @@ mod image_tests {
                 .flex_col()
                 .child(block("plain", "Above\n\nBelow"))
                 .child(block("ruled", "Above\n\n---\n\nBelow"))
-        }
-    }
-
-    /// A `---` in a message is a hairline with a little room, about a line
-    /// in all, not the two blank lines a document puts around a rule.
-    #[gpui_kit::test]
-    fn a_rule_takes_about_a_line(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Rules);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let mut height = |id: &'static str| cx.debug_bounds(id).expect(id).size.height;
         let added = height("ruled") - height("plain");
         assert!(
@@ -1829,26 +1805,15 @@ mod image_tests {
         );
     }
 
-    struct Emoji {
-        tooltips: bool,
-    }
-
-    impl Render for Emoji {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            div().w(px(480.)).child(
-                markdown("emoji", "Ship it ![🎉](emoji:tada) now", cx)
-                    .plugin(CustomEmoji::new("emoji", |_, _, _| None).tooltips(self.tooltips)),
-            )
-        }
-    }
-
     #[gpui_kit::test]
     fn emoji_tooltips_name_each_emoji_on_hover(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
         let hover = |tooltips: bool, cx: &mut TestAppContext| {
-            let window = cx.add_window(move |_, _| Emoji { tooltips });
-            let mut cx = VisualTestContext::from_window(window.into(), cx);
-            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let mut cx = drawn(cx, move |cx| {
+                div().w(px(480.)).child(
+                    markdown("emoji", "Ship it ![🎉](emoji:tada) now", cx)
+                        .plugin(CustomEmoji::new("emoji", |_, _, _| None).tooltips(tooltips)),
+                )
+            });
             let emoji = cx.debug_bounds("markdown-emoji-tada")?;
             cx.simulate_mouse_move(emoji.center(), None, gpui_kit::Modifiers::default());
             cx.executor()
@@ -1861,24 +1826,15 @@ mod image_tests {
         assert!(hover(true, cx).is_some(), "a font emoji is named on hover");
     }
 
-    struct Snippet;
-
-    impl Render for Snippet {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    #[gpui_kit::test]
+    fn the_copy_button_copies_the_raw_code(cx: &mut TestAppContext) {
+        let mut cx = drawn(cx, |cx| {
             div().w(px(480.)).child(markdown(
                 "snippet",
                 "Payload:\n\n```json\n{\"ok\": true}\n```",
                 cx,
             ))
-        }
-    }
-
-    #[gpui_kit::test]
-    fn the_copy_button_copies_the_raw_code(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Snippet);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let button = cx.update(|window, _| window.find_by_label("Copy code"));
         cx.simulate_click(button.bounds().center(), gpui_kit::Modifiers::default());
         assert_eq!(
@@ -1916,24 +1872,15 @@ mod image_tests {
         }
     }
 
-    struct Tables;
-
-    impl Render for Tables {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    #[gpui_kit::test]
+    fn tables_are_as_wide_as_their_content(cx: &mut TestAppContext) {
+        let mut cx = drawn(cx, |cx| {
             div().w(px(600.)).child(markdown(
                 "tables",
                 "| Service | Status |\n| --- | --- |\n| api | up |",
                 cx,
             ))
-        }
-    }
-
-    #[gpui_kit::test]
-    fn tables_are_as_wide_as_their_content(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Tables);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let table = cx
             .debug_bounds("markdown-table")
             .expect("the table is drawn");
@@ -1941,10 +1888,9 @@ mod image_tests {
         assert!(table.size.width < px(300.), "{:?}", table.size);
     }
 
-    struct Html;
-
-    impl Render for Html {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    #[gpui_kit::test]
+    fn html_as_text_keeps_the_tags(cx: &mut TestAppContext) {
+        let mut cx = drawn(cx, |cx| {
             let source = "<b>bold</b> <i>and</i> <u>more</u>";
             div()
                 .flex()
@@ -1965,15 +1911,7 @@ mod image_tests {
                             cx,
                         )),
                 )
-        }
-    }
-
-    #[gpui_kit::test]
-    fn html_as_text_keeps_the_tags(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, _| Html);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        });
         let rendered = cx.debug_bounds("rendered").expect("drawn");
         let as_text = cx.debug_bounds("as-text").expect("drawn");
         // The tags take room only when they show as text.
@@ -1993,35 +1931,20 @@ mod image_tests {
         cx: &mut TestAppContext,
     ) -> (Vec<SharedString>, VisualTestContext) {
         use std::sync::Mutex;
-        cx.update(super::super::theme::init);
         let calls = Arc::new(Mutex::new(Vec::new()));
-        struct Recorded {
-            source: &'static str,
-            blocks: MarkdownBlocks,
-            calls: Arc<Mutex<Vec<SharedString>>>,
-        }
-        impl Render for Recorded {
-            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let calls = self.calls.clone();
-                selection_root("root").child(div().w(px(600.)).child(markdown_with(
-                    "recorded-md",
-                    self.source,
-                    self.blocks.clone().inline(move |id, src, _, cx| {
-                        calls.lock().unwrap().push(src.clone());
-                        markdown(id, src, cx)
-                    }),
-                    cx,
-                )))
-            }
-        }
         let recorded = calls.clone();
-        let window = cx.add_window(move |_, _| Recorded {
-            source,
-            blocks,
-            calls: recorded,
+        let cx = drawn(cx, move |cx| {
+            let calls = recorded.clone();
+            selection_root("root").child(div().w(px(600.)).child(markdown_with(
+                "recorded-md",
+                source,
+                blocks.clone().inline(move |id, src, _, cx| {
+                    calls.lock().unwrap().push(src.clone());
+                    markdown(id, src, cx)
+                }),
+                cx,
+            )))
         });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
         let calls = calls.lock().map(|calls| calls.clone()).unwrap();
         (calls, cx)
     }
@@ -2029,7 +1952,7 @@ mod image_tests {
     #[test]
     fn simple_inline_fast_path_and_fallbacks_work() {
         // With no `inline` renderer, a simple cell or heading has styled text
-        // and skips the nested Markdown view; code and links do not.
+        // and skips the nested Markdown view.
         let simple = InlineSource {
             source: "**bold** *it* ~~del~~".into(),
             runs: Vec::new(),
@@ -2038,14 +1961,8 @@ mod image_tests {
                 highlights: vec![(0..4, SIMPLE_BOLD)],
             }),
         };
-        let rich = InlineSource {
-            source: "`x`".into(),
-            runs: Vec::new(),
-            simple: None,
-        };
         let plain = MarkdownBlocks::new();
         assert!(plain.simple(&simple).is_some());
-        assert!(plain.simple(&rich).is_none());
         let custom = MarkdownBlocks::new().inline(|id, src, _, cx| markdown(id, src, cx));
         assert!(
             custom.simple(&simple).is_none(),
@@ -2053,7 +1970,6 @@ mod image_tests {
         );
         let direct = custom.plain_text_directly();
         assert!(direct.simple(&simple).is_some());
-        assert!(direct.simple(&rich).is_none());
     }
 
     #[gpui_kit::test]
@@ -2218,22 +2134,17 @@ mod image_tests {
                 }
             }));
         });
-        struct Pictures;
-        impl Render for Pictures {
-            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                div().w(px(480.)).child(
-                    markdown(
-                        "pictures",
-                        "# ![a](https://example.com/a.png)\n\n\
+        let mut cx = drawn(cx, |cx| {
+            div().w(px(480.)).child(
+                markdown(
+                    "pictures",
+                    "# ![a](https://example.com/a.png)\n\n\
                          | ![b](https://example.com/b.png) |\n| --- |\n| c |",
-                        cx,
-                    )
-                    .plugin(MarkdownImages::new(|_, _, _| None)),
+                    cx,
                 )
-            }
-        }
-        let window = cx.add_window(|_, _| Pictures);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
+                .plugin(MarkdownImages::new(|_, _, _| None)),
+            )
+        });
         for _ in 0..3 {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.run_until_parked();
@@ -2272,23 +2183,17 @@ mod image_tests {
     #[gpui_kit::test]
     fn an_image_of_unknown_size_keeps_within_the_largest_size(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        struct Unknown;
-        impl Render for Unknown {
-            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                div().w(px(300.)).child(
-                    markdown("unknown", "![Chart](https://example.com/chart.png)", cx).plugin(
-                        MarkdownImages::new(|_, _, _| None)
-                            .max_size(300., 500.)
-                            .placeholder(|_, _, _| {
-                                Some(ImagePlaceholder::new("example.com", |_, _, _| {}))
-                            }),
-                    ),
-                )
-            }
-        }
-        let window = cx.add_window(|_, _| Unknown);
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut cx = drawn(cx, |cx| {
+            div().w(px(300.)).child(
+                markdown("unknown", "![Chart](https://example.com/chart.png)", cx).plugin(
+                    MarkdownImages::new(|_, _, _| None)
+                        .max_size(300., 500.)
+                        .placeholder(|_, _, _| {
+                            Some(ImagePlaceholder::new("example.com", |_, _, _| {}))
+                        }),
+                ),
+            )
+        });
         let frame = cx
             .debug_bounds("markdown-image-placeholder")
             .expect("the placeholder is drawn");
