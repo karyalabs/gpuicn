@@ -2,13 +2,13 @@
 //! ones answer a click. The registry lint requires each component to be named
 //! in a test; this file covers the ones whose behavior is Kit's or purely visual.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 use gpui_icons::LucideIcon;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Axis, Context, InteractiveElement as _, IntoElement,
-    Modifiers, MouseButton, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
-    Window, div, px, rgb,
+    Modifiers, MouseButton, ParentElement, Render, SharedString, Styled, TestAppContext,
+    VisualTestContext, Window, div, px, rgb,
 };
 use gpuicn::{
     Button, ButtonVariant, UiTheme,
@@ -272,6 +272,85 @@ fn groups_report_their_selected_values(cx: &mut TestAppContext) {
     cx.simulate_click(center, Modifiers::default());
     draw(cx);
     assert_eq!(log.borrow().last(), Some(&vec!["center".to_string()]));
+}
+
+#[gpui_kit::test]
+fn groups_keep_the_rest_of_their_value(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestQueryExt as _;
+    // A value no item has, one given twice, and an order unlike the items'.
+    const VALUE: [&str; 4] = ["gone", "b", "a", "b"];
+    let log = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = log.clone();
+    let cx = mount(cx, move |_, _| {
+        let report = |name: &'static str| {
+            let sink = sink.clone();
+            move |values: &[SharedString], _: &mut Window, _: &mut App| {
+                sink.borrow_mut()
+                    .push(format!("{name}: {}", values.join(" ")))
+            }
+        };
+        let mut checks = CheckboxGroup::new("checks")
+            .value(VALUE)
+            .on_change(report("checks"));
+        let mut many = ToggleGroup::new("many")
+            .multiple(true)
+            .value(VALUE)
+            .on_change(report("many"));
+        let mut one = ToggleGroup::new("one")
+            .value(VALUE)
+            .on_change(report("one"));
+        for value in ["a", "b", "c"] {
+            checks = checks.item(
+                CheckboxGroupItem::new(format!("checks-{value}"), value)
+                    .label(format!("checks {value}")),
+            );
+            let toggle = |group: &str| {
+                ToggleGroupItem::new(format!("{group}-{value}"), value)
+                    .aria_label(format!("{group} {value}"))
+                    .child(value)
+            };
+            many = many.item(toggle("many"));
+            one = one.item(toggle("one"));
+        }
+        div().child(checks).child(many).child(one)
+    });
+    for (label, expected) in [
+        ("checks b", "checks: gone a"),
+        ("checks c", "checks: gone b a b c"),
+        ("many b", "many: gone a"),
+        ("many c", "many: gone b a b c"),
+        ("one b", "one: "),
+        ("one c", "one: c"),
+    ] {
+        let center = cx.update(|window, _| window.find_by_label(label).bounds().center());
+        cx.simulate_click(center, Modifiers::default());
+        draw(cx);
+        assert_eq!(log.borrow().last().map(String::as_str), Some(expected));
+    }
+}
+
+#[gpui_kit::test]
+fn groups_do_not_copy_their_value_for_every_item(cx: &mut TestAppContext) {
+    // Long enough that every copy shares, and so counts on, this allocation.
+    let value: Arc<str> = "a value too long to be stored inline".into();
+    let shared = value.clone();
+    let cx = mount(cx, move |_, _| {
+        let mut checks = CheckboxGroup::new("checks")
+            .value([shared.clone()])
+            .on_change(|_, _, _| {});
+        let mut toggles = ToggleGroup::new("toggles")
+            .multiple(true)
+            .value([shared.clone()])
+            .on_change(|_, _, _| {});
+        for i in 0..50usize {
+            checks = checks.item(CheckboxGroupItem::new(("check", i), format!("{i}")));
+            toggles = toggles.item(ToggleGroupItem::new(("toggle", i), format!("{i}")));
+        }
+        div().child(checks).child(toggles)
+    });
+    draw(cx);
+    let copies = Arc::strong_count(&value);
+    assert!(copies < 10, "{copies} copies are held for 100 items");
 }
 
 #[gpui_kit::test]

@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Changed
+
+- Checkbox Group and Toggle Group: long groups with many chosen values draw faster. Each item searched and copied the whole list of chosen values on every draw; the next value is now made only when an item is changed.
+
 ### Fixed
 
 - CLI: `gpuicn add` for Date Picker, Date Time Picker, Lightbox and Message List also installs Popover, Tooltip and Scroll Area, which their source uses, and Calendar installs Button. The app did not compile without them. `gpuicn build` now fails when a component uses another one it does not list.
