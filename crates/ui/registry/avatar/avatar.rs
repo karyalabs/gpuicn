@@ -437,8 +437,7 @@ mod tests {
     fn a_resized_avatar_gets_a_dot_a_third_of_its_width(cx: &mut TestAppContext) {
         for (status_size, expected) in [(None, 6.), (Some(px(9.)), 9.)] {
             cx.update(super::super::theme::init);
-            let window = cx.add_window(move |_, _| Small { status_size });
-            let mut cx = VisualTestContext::from_window(window.into(), cx);
+            let (_, cx) = cx.add_window_view(move |_, _| Small { status_size });
             cx.update(|window, cx| window.draw(cx).clear(cx));
             let bounds = cx.debug_bounds("avatar-status").expect("the dot is drawn");
             assert_eq!(bounds.size.width, px(expected));

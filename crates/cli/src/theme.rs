@@ -168,7 +168,7 @@ pub(super) fn with_radius(css: &str, radius: &str) -> Result<String> {
 
 // The value grammar below mirrors `UiTheme::from_shadcn_css` in
 // crates/ui/registry/theme/theme.rs (`css_length`, `css_color`, `css_number`,
-// `css_hex`, `UiColors::slot` and `optional_slot`), so a theme the CLI accepts is one
+// `UiColors::slot` and `optional_slot`), so a theme the CLI accepts is one
 // the app can load. `src/theme_values.txt` holds samples both sides are tested on.
 
 /// Like the runtime's `css_length`: rem, px, or a bare zero.

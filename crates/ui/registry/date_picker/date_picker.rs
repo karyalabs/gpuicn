@@ -173,10 +173,7 @@ impl RenderOnce for DatePicker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{
-        AppContext as _, Context, Render, TestAppContext, VisualTestContext,
-        test::TestQueryExt as _,
-    };
+    use gpui_kit::{AppContext as _, Context, Render, TestAppContext, test::TestQueryExt as _};
 
     struct Form {
         state: Entity<CalendarState>,
@@ -193,7 +190,7 @@ mod tests {
     #[gpui_kit::test]
     fn picking_by_keyboard_fills_the_trigger_and_closes(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, cx| Form {
+        let (view, cx) = cx.add_window_view(|_, cx| Form {
             state: cx.new(|cx| {
                 let mut state = CalendarState::new(cx);
                 let today = CalendarDate::new(2026, 3, 14).unwrap();
@@ -201,8 +198,6 @@ mod tests {
                 state
             }),
         });
-        let view = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, cx| {
             window.activate_window();
             window.draw(cx).clear(cx);
@@ -247,10 +242,9 @@ mod tests {
     #[gpui_kit::test]
     fn in_a_field_the_label_names_the_trigger(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|_, cx| FieldForm {
+        let (_, cx) = cx.add_window_view(|_, cx| FieldForm {
             state: cx.new(CalendarState::new),
         });
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
             window.find_by_label("Code freeze");

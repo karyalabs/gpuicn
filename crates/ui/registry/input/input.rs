@@ -1263,13 +1263,11 @@ mod spelling_tests {
     #[gpui_kit::test]
     fn a_plain_input_has_an_edit_menu(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|window, cx| {
+        let (view, cx) = cx.add_window_view(|window, cx| {
             let input = cx.new(|cx| InputState::new(window, cx));
             input.update(cx, |input, cx| input.set_value("hello there", window, cx));
             Plain(input)
         });
-        let view = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         let input = cx.update(|window, cx| {
             window.activate_window();
             let input = view.read(cx).0.clone();
