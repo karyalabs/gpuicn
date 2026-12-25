@@ -1,0 +1,35 @@
+name: Restore the WASM build cache
+description: >-
+  Restores what the browser build compiled last time. Swatinem/rust-cache
+  can't: it deletes the standard library that `-Z build-std` compiles, which
+  every other crate is built on. Run it after rust-toolchain, and save
+  `path` under `key` after the build on main.
+outputs:
+  key:
+    description: The key to save under.
+    value: ${{ steps.key.outputs.key }}
+  hit:
+    description: Whether exactly this build was cached.
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        # Cargo compares file times, and rustup has just written the standard
+        # library's source. It never changes within a toolchain, so give it
+        # one fixed time.
+        find "$(rustc --print sysroot)/lib/rustlib/src" -exec touch -d 2020-01-01 {} +
+        echo "prefix=wasm-$RUNNER_OS-$RUSTUP_TOOLCHAIN-" >> "$GITHUB_OUTPUT"
+        echo "key=wasm-$RUNNER_OS-$RUSTUP_TOOLCHAIN-$LOCK" >> "$GITHUB_OUTPUT"
+      env:
+        LOCK: ${{ hashFiles('Cargo.lock', 'site/.cargo/config.toml') }}
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          target
+          ~/.cargo/registry
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}

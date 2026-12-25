@@ -116,8 +116,7 @@ jobs:
 
   wasm-size:
     # The full release build of the site preview; Cloudflare rejects any asset
-    # over 25 MiB. Pinned to 24.04 because Playwright 1.56 has no Chromium
-    # build for the ubuntu-latest 26.04 image, which failed the release.
+    # over 25 MiB. The deploy at the end of a release serves this build.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -128,16 +127,15 @@ jobs:
           toolchain: nightly-2026-11-28
           targets: wasm32-unknown-unknown
           components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: wasm-release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - id: cache
+        uses: ./.github/actions/wasm-cache
       - uses: jetli/trunk-action@v0.5.0
         with:
           version: "v0.21.14"
       - name: Build the WASM preview
         working-directory: site
         env:
+          CARGO_BUILD_JOBS: "4"
           CARGO_UNSTABLE_BUILD_STD: std,panic_abort
         run: trunk build --release --public-url /gpuicn/demo/ --dist ../web/public/demo
       - name: Check every file fits Cloudflare's 25 MiB asset limit
@@ -147,18 +145,59 @@ jobs:
             echo "::error::These files exceed Cloudflare Workers' 25 MiB asset limit, so the site can't deploy."
             exit 1
           fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-demo
+          path: web/public/demo
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.hit != 'true'
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+          key: ${{ steps.cache.outputs.key }}
+
+  previews:
+    # Pictures of every preview, from the build above. Pinned to 24.04 because
+    # Playwright 1.56 has no Chromium build for the ubuntu-latest 26.04 image,
+    # which failed the release.
+    needs: wasm-size
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pictures: [screenshots, thumbnails]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-demo
+          path: web/public/demo
       - uses: ./.github/actions/setup-bun
-      - name: Shoot every preview in light and dark mode
-        # The sheet is the before/after evidence for release notes and pull
-        # requests. It compares against the newest folder under docs/screenshots.
+      - name: Install Playwright's Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/playwright"
           printf '{"name":"screenshots","private":true}\n' > "$RUNNER_TEMP/playwright/package.json"
           (cd "$RUNNER_TEMP/playwright" && bun add playwright@1.56.1 && bunx playwright install --with-deps chromium)
+          echo "NODE_PATH=$RUNNER_TEMP/playwright/node_modules" >> "$GITHUB_ENV"
+      - name: Shoot every preview in light and dark mode
+        # The sheet is the before/after evidence for release notes and pull
+        # requests. It compares against the newest folder under docs/screenshots.
+        if: matrix.pictures == 'screenshots'
+        run: |
           previous=$(ls -d docs/screenshots/v* | sort -V | tail -n 1)
-          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" bun scripts/screenshots.mjs --dist web/public/demo --out screenshots --compare "$previous" || echo "::warning::Some previews changed or failed; see the screenshots artifact."
+          bun scripts/screenshots.mjs --dist web/public/demo --out screenshots --compare "$previous" || echo "::warning::Some previews changed or failed; see the screenshots artifact."
+      - name: Shoot the component thumbnails
+        # For the cards on the home page and the component index. The site
+        # shows plain cards without them, so a failure must not stop a release.
+        if: matrix.pictures == 'thumbnails'
+        run: bun scripts/thumbnails.mjs --out thumbnails || echo "::warning::Some thumbnails are missing."
       - uses: actions/upload-artifact@v4
         with:
-          name: screenshots
-          path: screenshots
+          name: ${{ matrix.pictures }}
+          path: ${{ matrix.pictures }}
           retention-days: 30
