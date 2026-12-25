@@ -14,8 +14,11 @@ and `check` is the one required check:
 There is no merge queue: a pull request merges as soon as `check` is green
 (turn on auto-merge to have it merge itself). Pull requests from this
 repository run on Karya's machines, with macOS on the `karya-ci-macos`
-runners (a separate `ci` user on the Mac mini); forks run on GitHub's.
-Setup steps
+runners (a separate `ci` user on the Mac mini) and the short `linux` job on
+GitHub's, where it doesn't wait behind Matty's; forks run every job on
+GitHub's. A pull request there can read only the build caches saved on main,
+and main runs on our machines, so the nightly Canary also runs `ci.yml` on
+GitHub's machines (`hosted`) to save them. Setup steps
 come from the shared actions in
 [karyalabs/.github](https://github.com/karyalabs/.github/tree/main/actions);
 the Rust toolchain is read from `release-pins.toml`.
@@ -49,7 +52,8 @@ What runs where once both are set:
 | Workflow | Job | Runner |
 | --- | --- | --- |
 | CI | `rust` | self-hosted macOS |
-| CI | `linux`, `wasm` | self-hosted Linux |
+| CI | `linux` | GitHub's Ubuntu on pull requests, self-hosted Linux on main |
+| CI | `wasm` | self-hosted Linux |
 | Verify release | `registry-install` | self-hosted macOS |
 | Verify release | `new-apps` | self-hosted Linux |
 | Verify release | `wasm-size` | GitHub's Ubuntu 24.04 (Playwright needs that image) |
