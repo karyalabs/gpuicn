@@ -25,14 +25,29 @@ const sidebarExamples = [
   ["loading", "Loading", "Fixed navigation with stable placeholders until the menu loads."],
 ];
 const exampleList = read("site/src/examples/mod.rs");
+// `code`, then the private functions it calls and constants it reads from `sources`.
+const withHelpers = (code, ...sources) => {
+  const helpers = sources.flatMap((source) =>
+    [...source.matchAll(/^(fn|const) (\w+)(?:.*;$|[\s\S]*?^[}\]];?$)/gm)]
+      .map(([text, kind, name]) => ({ text, use: new RegExp(kind === "fn" ? `(?<!fn |\\.)\\b${name}(?:::<.*>)?\\(` : `\\b${name}\\b`) })));
+  const used = [code];
+  for (const text of used) {
+    for (const helper of helpers) {
+      if (!used.includes(helper.text) && helper.use.test(text)) used.push(helper.text);
+    }
+  }
+  return used.join("\n\n");
+};
+const showcaseShell = read("site/src/main.rs");
 const namedExamples = (module) => {
   const path = `site/src/examples/${module}.rs`;
   if (!existsSync(`${root}${path}`)) return [];
-  const found = [...read(path).matchAll(/((?:^\/\/\/.*\n)+)^pub\(crate\) (fn (\w+)\([\s\S]*?^\})/gm)].map(([, comment, code, name]) => {
+  const source = read(path);
+  const found = [...source.matchAll(/((?:^\/\/\/.*\n)+)^pub\(crate\) (fn (\w+)\([\s\S]*?^\})/gm)].map(([, comment, code, name]) => {
     const [title, ...rest] = comment.split("\n").map((line) => line.replace(/^\/\/\/ ?/, ""));
     const blurb = rest.join(" ").trim();
     assert(title && blurb, `${path}: ${name} needs a title line, a blank line, and a sentence`);
-    return { id: name.replaceAll("_", "-"), title, blurb, code };
+    return { id: name.replaceAll("_", "-"), title, blurb, code: withHelpers(code, source, showcaseShell) };
   });
   // The showcase draws what `examples!` lists; the page shows what the file holds.
   const listed = exampleList.match(new RegExp(`^    ${module}: ([^;]+);`, "m"))?.[1].split(",").map((name) => name.trim().replaceAll("_", "-"));
@@ -123,7 +138,7 @@ for (const item of registry.items.filter((item) => item.name !== "theme")) {
   const examples = item.name === "sidebar"
     ? sidebarExamples.map(([id, title, blurb]) =>
       ({ id, title, blurb, code: sidebarExample(id === "docs" || id === "mail" ? id : "application") }))
-    : [{ id: "", title: "Overview", blurb: "", code: preview.replace(/^    /gm, "") }, ...namedExamples(module)];
+    : [{ id: "", title: "Overview", blurb: "", code: withHelpers(preview.replace(/^    /gm, ""), showcase, showcaseShell) }, ...namedExamples(module)];
 
   const helperModules = new Set(installFiles.flatMap((file) =>
     [...read(`crates/ui/${file.path}`).matchAll(/#\[path = "([^"/]+)\.rs"\]/g)].map((match) => match[1])

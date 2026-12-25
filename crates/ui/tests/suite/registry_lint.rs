@@ -161,13 +161,38 @@ fn registry_files() -> BTreeMap<String, String> {
     files
 }
 
-/// Code before `#[cfg(test)]`; tests may use literals freely.
-fn non_test(source: &str) -> &str {
-    source.split("#[cfg(test)]").next().unwrap_or(source)
+/// `source` with each `#[cfg(test)]` item blanked, so line numbers still hold;
+/// tests may use literals freely.
+fn non_test(source: &str) -> String {
+    let mut code = String::with_capacity(source.len());
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        if line.trim_start() != "#[cfg(test)]" {
+            code.push_str(line);
+            code.push('\n');
+            continue;
+        }
+        code.push('\n');
+        // rustfmt closes an item at the indentation it starts at.
+        let close = line.replace("#[cfg(test)]", "}");
+        for (index, line) in lines.by_ref().enumerate() {
+            code.push('\n');
+            if line == close || (index == 0 && line.ends_with(';')) {
+                break;
+            }
+        }
+    }
+    code
+}
+
+#[test]
+fn code_after_a_test_item_is_still_checked() {
+    let source = "a\n#[cfg(test)]\nuse x;\nb\n    #[cfg(test)]\n    fn t() {\n        if c {\n        }\n    }\nd\n";
+    assert_eq!(non_test(source), "a\n\n\nb\n\n\n\n\n\nd\n");
 }
 
 fn count(rule: &Rule, source: &str) -> usize {
-    let source = non_test(source);
+    let source = &non_test(source);
     if let Some((opener, follower, within)) = rule.needles_within {
         let lines: Vec<&str> = source.lines().collect();
         return lines
@@ -419,7 +444,7 @@ fn one_value_handlers_take_the_value_by_reference() {
     let wrong: Vec<String> = registry_files()
         .into_iter()
         .flat_map(|(file, source)| {
-            by_value_handlers(non_test(&source))
+            by_value_handlers(&non_test(&source))
                 .into_iter()
                 .map(move |handler| format!("{file}: {handler}"))
         })
@@ -436,7 +461,8 @@ fn one_value_handlers_take_the_value_by_reference() {
 /// `line_height(…text(b))` beside a `text_size(…text(a))` with `b < 1.3a`.
 fn tight_line_heights(source: &str) -> Vec<String> {
     const INK: f32 = 1.3;
-    let lines: Vec<&str> = non_test(source).lines().collect();
+    let source = non_test(source);
+    let lines: Vec<&str> = source.lines().collect();
     let number_in = |line: &str, call: &str| -> Option<f32> {
         let start = line.find(call)? + call.len();
         let rest = &line[start..];
@@ -502,8 +528,13 @@ fn line_boxes_fit_their_glyphs() {
     ];
     const SETS_LINE_HEIGHT: &[&str] = &["line_height(", "text::control(", "control::toggle("];
     // Color swatches carry no text; a popover's custom trigger is styled by
-    // the caller, and its default goes through `style_button`.
-    const ALLOW: &[&str] = &["color_picker/color_picker.rs", "popover/popover.rs"];
+    // the caller, and its default goes through `style_button`; a select's options
+    // don't clip their labels.
+    const ALLOW: &[&str] = &[
+        "color_picker/color_picker.rs",
+        "popover/popover.rs",
+        "select/select.rs",
+    ];
     let mut failures = Vec::new();
     for (file, source) in registry_files() {
         let code = non_test(&source);

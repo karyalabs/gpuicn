@@ -1,5 +1,5 @@
 (function () {
-  // GPUI 0.3.4 listens on its IME textarea, then blurs it for non-editable
+  // GPUI listens on its IME textarea, then blurs it for non-editable
   // controls. Forward those keys without refocusing it or opening a mobile IME.
   for (var type of ["keydown", "keyup"]) {
     window.addEventListener(type, function (event) {

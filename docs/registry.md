@@ -31,8 +31,8 @@ CLI was built from, so the registry, Cargo pins and fonts always match
   `src/ui/app_theme.rs`, whose `light()`, `dark()` and `APPEARANCE` the starter
   passes to `ui::app::run`;
 - installs the theme and `app`, then Button and a starter `src/main.rs`, but
-  only when `src/main.rs` is missing or still the `cargo new` default. Pass
-  `--all` to install every component.
+  only when `src/main.rs` is still the `cargo new` default; a library crate gets
+  instructions instead. Pass `--all` to install every component.
 
 Running `init` again is safe: it keeps existing files and fills in what is
 missing. Use `gpuicn init --config-only` to create only `gpuicn.toml`.
@@ -63,8 +63,8 @@ gpuicn doctor                 # exit 1 with a fix line per finding
 ```
 
 `update` points `gpuicn.toml` at the release's registry, replaces the Cargo
-pins with that release's, fetches fonts you lack, regenerates the theme files,
-and then runs `status` so you can `diff` before `--overwrite`. It ends by
+pins with that release's (keeping features you added), fetches fonts you
+lack, regenerates the theme files, and then runs `status` so you can `diff` before `--overwrite`. It ends by
 printing the `cargo install` line for the matching CLI. `doctor` checks the
 config version, the registry release against the CLI, the Cargo pins, the
 fonts and their license, `assets/theme.css`, `app_theme.rs`, how `main.rs`

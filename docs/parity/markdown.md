@@ -33,13 +33,15 @@ selection with Cmd+C or Ctrl+C, so a selection can span several Markdown views
 and `selectable_text` runs, such as many messages. A focused text field keeps
 its own copy shortcut.
 
-Images never load by themselves. `MarkdownImages` resolves each image URL
-through the application, usually from a decoded-image cache, and shows the alt
-text in a muted frame until the image is available; `on_click` receives the
-URL for opening a lightbox. `CustomEmoji` handles images with its own scheme,
-such as `![:party:](emoji:party)`, drawing them at the height of the text with
-the alt text kept for selection, copy and assistive technology. Add
-`CustomEmoji` before `MarkdownImages`.
+Without `MarkdownImages` an image is fetched from its address with the
+application's HTTP client, and one in a table cell or heading shows as its alt
+text unless `MarkdownBlocks::inline` draws it. `MarkdownImages` resolves each
+image URL through the application, usually from a decoded-image cache, and
+shows the alt text in a muted frame until the image is available; `on_click`
+receives the URL for opening a lightbox. `CustomEmoji` handles images with its
+own scheme, such as `![:party:](emoji:party)`, drawing them at the height of
+the text with the alt text kept for selection, copy and assistive technology.
+Add `CustomEmoji` before `MarkdownImages`.
 
 `MarkdownImages::placeholder` returns an `ImagePlaceholder` for an image the
 application has not loaded, drawn in the image's box. `image_size` gives an

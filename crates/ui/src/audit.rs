@@ -40,6 +40,7 @@ const INTERACTIVE: &[Role] = &[
     Role::Switch,
     Role::Tab,
     Role::TextInput,
+    Role::PasswordInput,
     Role::MultilineTextInput,
     Role::SearchInput,
     Role::TreeItem,
@@ -209,6 +210,29 @@ mod tests {
                 )
                 .child(A11yAuditOverlay::new().log(false))
         }
+    }
+
+    struct SignIn(gpui_kit::Entity<crate::input::InputState>);
+    impl Render for SignIn {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::input::Input::new(&self.0)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn an_unnamed_password_field_is_listed(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            SignIn(cx.new(|cx| crate::input::InputState::new(window, cx).masked(true)))
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| {
+            let roles: Vec<_> = unnamed_controls(window)
+                .iter()
+                .map(|element| element.role())
+                .collect();
+            assert_eq!(roles, [Some(Role::PasswordInput)]);
+        });
     }
 
     #[gpui_kit::test]

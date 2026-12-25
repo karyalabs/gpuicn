@@ -719,7 +719,9 @@ impl RenderOnce for Sortable {
                             }
                         })
                         .on_key_down(move |event, window, cx| {
-                            let Some(up) = move_key(event, horizontal, direction) else {
+                            let (Some(up), Some(handler)) =
+                                (move_key(event, horizontal, direction), &on_reorder)
+                            else {
                                 return;
                             };
                             cx.stop_propagation();
@@ -744,9 +746,7 @@ impl RenderOnce for Sortable {
                                 },
                             );
                             keyed.update(cx, |state, _| state.announcement = text);
-                            if let Some(handler) = &on_reorder {
-                                handler(&movement, window, cx);
-                            }
+                            handler(&movement, window, cx);
                         })
                         .child((row.render)(window, cx))
                         .when(line_before, |row| {
@@ -787,7 +787,7 @@ impl RenderOnce for Sortable {
                             return;
                         }
                         let after = if horizontal {
-                            event.event.position.x > event.bounds.center().x
+                            (event.event.position.x > event.bounds.center().x) != direction.is_rtl()
                         } else {
                             event.event.position.y > event.bounds.center().y
                         };
@@ -1196,5 +1196,72 @@ mod tests {
                 [vec!["random"], vec!["design", "general"], vec![]]
             );
         });
+    }
+
+    struct Boards(Vec<&'static str>);
+
+    impl Render for Boards {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let view = cx.entity();
+            Sortable::new("boards", "Boards")
+                .horizontal()
+                .reorder_groups(true)
+                .groups(self.0.iter().map(|&name| {
+                    let row = format!("{name} card");
+                    SortableGroup::new(name, name).rows([SortableRow::new(
+                        row.clone(),
+                        row.clone(),
+                        move |_, _| {
+                            super::super::button::Button::new(gpui_kit::ElementId::from(format!(
+                                "{row}-button"
+                            )))
+                            .label(row.clone())
+                        },
+                    )])
+                }))
+                .on_reorder_group(move |from, to, _, cx| {
+                    view.update(cx, |this, cx| {
+                        move_group(&mut this.0, from, to);
+                        cx.notify();
+                    })
+                })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_row_that_cannot_move_announces_nothing(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Boards(vec!["Now", "Next"]));
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+            assert_eq!(window.find_by_label("Now card").focused(), Some(true));
+        });
+        cx.simulate_keystrokes("alt-shift-right");
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let said = window.find_all_by_label("Now card moved to position 1 of 2 in Next");
+            assert!(said.is_empty());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_right_to_left_group_drops_on_the_side_pointed_at(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            super::super::theme::init(cx);
+            locale::set_direction(cx, Direction::Rtl);
+        });
+        let (view, cx) = cx.add_window_view(|_, _| Boards(vec!["Now", "Next", "Later"]));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let now = cx.debug_bounds("header-Now").expect("drawn");
+        let next = cx.debug_bounds("header-Next").expect("drawn");
+        assert!(next.right() < now.left(), "groups run right to left");
+        // The right side of Next is where Now already ends: nothing moves.
+        let right = point(next.right() - px(2.), next.center().y);
+        drag(cx, now.center(), right);
+        cx.update(|_, cx| assert_eq!(view.read(cx).0, ["Now", "Next", "Later"]));
     }
 }

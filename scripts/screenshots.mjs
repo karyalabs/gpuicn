@@ -9,7 +9,8 @@
 // which the showcase honors, and SwiftShader draws the frames. With --compare,
 // every image is diffed against the same file in that folder and the sheet
 // lists the ones that changed by more than --threshold percent of pixels
-// (default 0.5); the exit code is 1 when any did, so CI can gate on it.
+// (default 0.5) and the ones that folder lacks; the exit code is 1 when any
+// changed, so CI can gate on it.
 
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -25,23 +26,25 @@ const scale = Number(args.scale ?? "2");
 
 mkdirSync(out, { recursive: true });
 
-// The preview list is the registry's, as the catalog and the gallery are.
-const registry = JSON.parse(readFileSync(resolve("registry.json"), "utf8"));
-const demos = registry.items.map((item) => item.name).filter((name) => name !== "theme" && (!only || only.has(name)));
+// The preview list and each frame's height come from registry.toml.
+const { components } = Bun.TOML.parse(readFileSync(resolve("registry.toml"), "utf8"));
+const demos = Object.keys(components).map((module) => module.replaceAll("_", "-")).filter((name) => name !== "theme" && (!only || only.has(name)));
 // Wide previews, as in site/src/main.rs.
 const wide = new Set(["sidebar", "virtual-list", "message-list"]);
+const heightOf = (demo) => Math.min(components[demo.replaceAll("-", "_")].preview_height ?? 288, 720);
 
 const rows = [];
 const changed = [];
+const uncompared = [];
 const shots = demos.flatMap((demo) => ["light", "dark"].map((theme) => ({ demo, theme })));
 async function worker() {
   for (let shot = shots.shift(); shot; shot = shots.shift()) {
     const { demo, theme } = shot;
-    const [width, height] = wide.has(demo) ? [960, 600] : [640, 288];
+    const [width, height] = wide.has(demo) ? [960, 600] : [640, heightOf(demo)];
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    await page.goto(`${origin}/gpuicn/demo/index.html?demo=${demo}&theme=${theme}&backend=webgl`);
+    await page.goto(`${origin}/gpuicn/demo/index.html?demo=${demo}&theme=${theme}&width=${width}&height=${height}&backend=webgl`);
     try {
       await page.waitForSelector("html[data-gpuicn-ready]", { timeout: 60_000 });
     } catch {
@@ -55,6 +58,8 @@ async function worker() {
     if (compare && existsSync(join(compare, file))) {
       delta = await diffPercent(join(compare, file), join(out, file));
       if (delta > threshold) changed.push({ demo, theme, delta });
+    } else if (compare) {
+      uncompared.push(file);
     }
     rows.push({ demo, theme, file, errors, delta });
     console.log(`${file}${delta === null ? "" : ` (${delta.toFixed(2)}% changed)`}${errors.length ? ` errors: ${errors.join("; ")}` : ""}`);
@@ -101,6 +106,7 @@ const sheet = [
 if (compare) {
   sheet.push(``, `## Changed against ${compare}`, ``);
   sheet.push(changed.length ? changed.map((c) => `- ${c.demo} (${c.theme}): ${c.delta.toFixed(2)}% of pixels`).join("\n") : "No preview changed by more than the threshold.");
+  if (uncompared.length) sheet.push(``, `Not compared, because that folder lacks them: ${uncompared.sort().join(", ")}`);
 }
 const failed = rows.filter((row) => row.errors.length);
 if (failed.length) {

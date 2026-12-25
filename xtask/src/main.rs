@@ -401,10 +401,20 @@ mod tests {{
     )
 }
 
+/// The GPUI Kit release the workspace pins.
+fn gpui_kit_version() -> &'static str {
+    include_str!("../../Cargo.toml")
+        .split_once("gpui-kit = { version = \"=")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .expect("Cargo.toml pins gpui-kit")
+        .0
+}
+
 pub fn parity_doc(component: &Component) -> String {
     let Component { module, title, .. } = component;
+    let kit = gpui_kit_version();
     format!(
-        "# {title} parity\n\nVisual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:\n`crates/ui/registry/{module}/{module}.rs`, using GPUI Kit 0.9.0.\n\nDescribe which parts GPUI Kit supplies, what gpuicn adds (Nova borders,\nspacing, typography) and what the application owns.\n"
+        "# {title} parity\n\nVisual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:\n`crates/ui/registry/{module}/{module}.rs`, using GPUI Kit {kit}.\n\nDescribe which parts GPUI Kit supplies, what gpuicn adds (Nova borders,\nspacing, typography) and what the application owns.\n"
     )
 }
 

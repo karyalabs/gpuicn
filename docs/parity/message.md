@@ -44,4 +44,4 @@ bar inside the row, for a row under a divider or a code block it would cover. Me
 emoji picker stay with the application.
 
 `copy_prefix("Ada [12:24]: ")` names the message in copies that span several
-messages (see the Markdown notes on `copy_selection`).
+messages (see the end of the Markdown notes).

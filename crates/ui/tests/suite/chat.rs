@@ -278,6 +278,73 @@ fn a_selection_that_stops_before_a_closing_emoji_copies_only_its_text(cx: &mut T
     assert_eq!(copied.as_deref(), Some("Arya [10:42]: Ship it, done"));
 }
 
+/// Text selected in a focused field is what Copy takes, though messages are
+/// selected too; with none selected there, the messages are.
+#[gpui_kit::test]
+fn copy_in_a_field_takes_its_own_selection_before_the_messages(cx: &mut TestAppContext) {
+    use gpui_kit::base::ElementExt as _;
+    use gpuicn::input::{Input, InputState};
+    struct Chat {
+        draft: Entity<InputState>,
+        body: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    }
+    impl Render for Chat {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let body = self.body.clone();
+            selection_root("root").child(
+                div()
+                    .w(px(600.))
+                    .child(
+                        Message::new("post")
+                            .author("Arya")
+                            .timestamp("10:42 AM")
+                            .copy_prefix("Arya [10:42]: ")
+                            .child(
+                                div()
+                                    .child(markdown("body", "Hello there", cx))
+                                    .on_prepaint(move |bounds, _, _| {
+                                        *body.borrow_mut() = Some(bounds)
+                                    }),
+                            ),
+                    )
+                    .child(Input::new(&self.draft).aria_label("Message")),
+            )
+        }
+    }
+    cx.update(gpuicn::init);
+    let body = Rc::new(RefCell::new(None));
+    let sink = body.clone();
+    let (view, cx) = cx.add_window_view(move |window, cx| Chat {
+        draft: cx.new(|cx| InputState::new(window, cx).default_value("my draft")),
+        body: sink,
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+    let frame = body.borrow().expect("the body is drawn");
+    let name = gpui_kit::point(frame.left() + px(2.), frame.top() - px(8.));
+    let end = gpui_kit::point(frame.right() - px(3.), frame.center().y);
+    let start = gpui_kit::point(frame.left() + px(20.), end.y);
+    drag(cx, name, &[start, end]);
+
+    let draft = cx.update(|_, cx| view.read(cx).draft.clone());
+    let mut copy = |range: std::ops::Range<usize>| {
+        cx.update(|window, cx| {
+            draft.update(cx, |draft, cx| {
+                draft.focus(window, cx);
+                draft.set_selected_range(range, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("secondary-c");
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    };
+    assert_eq!(copy(0..0).as_deref(), Some("Arya [10:42]: Hello there"));
+    assert_eq!(copy(3..8).as_deref(), Some("draft"));
+}
+
 struct ClickPost {
     opened: Rc<std::cell::Cell<usize>>,
     body: Rc<RefCell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,

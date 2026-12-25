@@ -632,6 +632,7 @@ impl LightboxState {
         }
         self.reset_zoom(cx);
         self.set_index(index, cx);
+        self.fit = self.fitted();
     }
 
     /// Shows the next image, wrapping to the first; a strip stops at its
@@ -990,20 +991,17 @@ impl LightboxState {
             None => pages.into_any_element(),
         }
     }
-}
 
-impl Render for LightboxState {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = UiTheme::read(cx).clone();
-        let id = ElementId::from(("lightbox", cx.entity_id()));
+    /// Lays the images out for the window's size now. The bar and the images
+    /// both draw from it, and the bar, which is outside this view, first.
+    fn lay_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The window's content, which is less than its surface where the
         // window draws its own shadow and border.
         let content = window_content(window);
-        let bar = theme.space(BAR);
+        let bar = UiTheme::read(cx).space(BAR);
         self.stage = point(content.size.width, (content.size.height - bar).max(px(0.)));
         self.stage_origin = point(content.origin.x, content.origin.y + bar);
-        let strip = self.strip();
-        if strip {
+        if self.strip() {
             // A stage of another size (the first render, or a resized
             // window) lays the images out again at the reader's place.
             if self.stage != self.laid_out {
@@ -1034,6 +1032,15 @@ impl Render for LightboxState {
             }
             self.clamp_pan();
         }
+    }
+}
+
+impl Render for LightboxState {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = UiTheme::read(cx).clone();
+        let id = ElementId::from(("lightbox", cx.entity_id()));
+        self.lay_out(window, cx);
+        let strip = self.strip();
         let strip_pages = strip.then(|| self.render_strip(cx));
         let count = self.images.len();
         let current = self.current().cloned();
@@ -1427,7 +1434,12 @@ pub fn lightbox(
     );
     let close = handle.clone();
     let escape = handle.clone();
-    state.update(cx, |state, _| state.dialog = Some(handle.clone()));
+    state.update(cx, |state, cx| {
+        state.dialog = Some(handle.clone());
+        if open {
+            state.lay_out(window, cx);
+        }
+    });
     let (current, count, zoom, toggle) = {
         let state = state.read(cx);
         let actual = state.at_actual_size();
@@ -2850,5 +2862,36 @@ mod tests {
         assert!(open(cx), "a drag beside the image keeps it open");
         cx.simulate_click(beside, Modifiers::none());
         assert!(!open(cx), "a click beside the zoomed image closes it");
+    }
+
+    /// The bar's percentage is the picture's in the frame that shows it: on
+    /// going to a picture of another size, and as the window resizes.
+    #[gpui_kit::test]
+    fn the_percentage_is_right_at_once(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestQueryExt as _;
+        let photo = LightboxImage::new("photo.jpg", "photo.jpg").dimensions(4000, 3000);
+        let page = LightboxImage::new("page.png", "page.png").dimensions(1000, 4000);
+        let (state, cx) = open_single(cx, vec![photo, page], 1200., 800.);
+        let shows = |cx: &mut gpui_kit::VisualTestContext, percent: u32| {
+            cx.update(|window, _| {
+                let all = window.elements();
+                let zoom = |label: &&str| label.starts_with("Zoom ") && label.contains('%');
+                let shown = all.iter().filter_map(|element| element.label()).find(zoom);
+                let wanted = format!("Zoom {percent}%");
+                assert!(
+                    shown.is_some_and(|label| label.starts_with(&wanted)),
+                    "{shown:?} is not {wanted}"
+                );
+            })
+        };
+        let fit = fit_scale(cx, 1200., 800., (1000., 4000.));
+        state.update(cx, |state, cx| {
+            state.next(cx);
+            assert!((state.zoom() - fit).abs() < 1e-4);
+        });
+        shows(cx, (fit * 100.).round() as u32);
+        let fit = fit_scale(cx, 900., 600., (1000., 4000.));
+        cx.simulate_resize(gpui_kit::size(px(900.), px(600.)));
+        shows(cx, (fit * 100.).round() as u32);
     }
 }

@@ -276,6 +276,7 @@ fn set_open(state: &SharedPopover, open: bool, pinned: bool, window: &mut Window
         let mut entry = state.borrow_mut();
         let timer = entry.timer.take();
         entry.pinned = open && pinned;
+        let return_focus = (!open).then(|| entry.return_focus.take()).flatten();
         let mut focus_target = None;
         if open && pinned {
             focus_target = Some(
@@ -293,10 +294,7 @@ fn set_open(state: &SharedPopover, open: bool, pinned: bool, window: &mut Window
                     .as_ref()
                     .is_some_and(|focus| focus.contains_focused(window, cx))
             {
-                focus_target = entry
-                    .return_focus
-                    .take()
-                    .or_else(|| entry.trigger_focus.clone());
+                focus_target = return_focus.or_else(|| entry.trigger_focus.clone());
             }
             entry.on_open_change.clone()
         } else {
@@ -499,10 +497,6 @@ impl RenderOnce for HoverPopover {
             let measured = state;
             let popup = dismiss::on_escape(div(), move |window, cx| {
                 set_open(&escape, false, false, window, cx);
-                let trigger_focus = escape.borrow().trigger_focus.clone();
-                if !passive && let Some(focus) = trigger_focus {
-                    focus.focus(window, cx);
-                }
                 true
             })
             .id((self.id.clone(), "content"))
@@ -879,5 +873,51 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         wait(cx, HOVER_POPOVER_OPEN_DELAY * 2);
         assert!(cx.debug_bounds("card").is_none(), "comes back closed");
+    }
+
+    /// A profile card opened from a focused row, as Space on it does.
+    struct Requested {
+        request: bool,
+        row: FocusHandle,
+    }
+    impl Render for Requested {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .child(div().track_focus(&self.row).size(px(10.)))
+                .child(
+                    hover_popover("ada", "Ada Lovelace")
+                        .open_requested(std::mem::take(&mut self.request))
+                        .trigger(div().size(px(32.)))
+                        .content(|_, cx| {
+                            popover_popup("ada.card", "Ada Lovelace", cx)
+                                .debug_selector(|| "card".into())
+                        }),
+                )
+        }
+    }
+
+    #[gpui_kit::test]
+    fn escape_on_a_requested_card_gives_focus_back(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|_, cx| Requested {
+            request: false,
+            row: cx.focus_handle(),
+        });
+        let row = view.read_with(cx, |view, _| view.row.clone());
+        cx.update(|window, cx| {
+            window.activate_window();
+            row.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        view.update(cx, |view, cx| {
+            view.request = true;
+            cx.notify();
+        });
+        wait(cx, Duration::ZERO);
+        assert!(cx.debug_bounds("card").is_some(), "the request opens it");
+        cx.simulate_keystrokes("escape");
+        wait(cx, Duration::ZERO);
+        assert!(cx.debug_bounds("card").is_none(), "Escape closes it");
+        cx.update(|window, _| assert!(row.is_focused(window), "focus is back on the row"));
     }
 }

@@ -185,7 +185,7 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
     } else {
         report.fix(
             format!("{} is version {}", config_path.display(), config.version),
-            "run `gpuicn theme set --appearance system` or `gpuicn update` to migrate it",
+            format!("run `gpuicn update --to {CLI_VERSION}` to migrate it"),
         );
     }
     match registry_version(&config.registry) {
@@ -275,7 +275,7 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
     match current_file(&app_theme)? {
         None => report.fix(
             format!("{} is missing", app_theme.display()),
-            "run `gpuicn theme set --appearance system` to generate it",
+            "run `gpuicn init` to generate it",
         ),
         Some(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
@@ -292,7 +292,7 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
                         "{} includes {relative}, which does not exist",
                         app_theme.display()
                     ),
-                    "run `gpuicn theme set --appearance system` to regenerate it",
+                    "run `gpuicn init` to regenerate it",
                 ),
                 None => report.ok(format!("{} is yours", app_theme.display())),
             }
@@ -329,7 +329,14 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
     }
 
     let source = Source::new(&config.registry, root)?;
-    if let Ok(installed) = installed_components(&source, &output) {
+    let installed = installed_components(&source, &output);
+    if let Err(error) = &installed {
+        report.fix(
+            format!("the installed components were not checked: {error:#}"),
+            "check your connection and `registry` in gpuicn.toml, then run `gpuicn doctor` again",
+        );
+    }
+    if let Ok(installed) = installed {
         let mut behind = Vec::new();
         let mut missing = Vec::new();
         for name in &installed {
@@ -355,10 +362,14 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
             report.fix(
                 format!(
                     "{} differ from the registry: {}",
-                    if own { "ejected components" } else { "components" },
+                    if own {
+                        "ejected components"
+                    } else {
+                        "components"
+                    },
                     behind.join(", ")
                 ),
-                "`gpuicn diff <component>` shows the changes; `gpuicn add <component> --overwrite` takes the registry's",
+                replace_hint(own),
             );
         }
         if !missing.is_empty() {

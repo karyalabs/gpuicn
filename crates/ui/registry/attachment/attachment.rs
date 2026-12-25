@@ -124,7 +124,8 @@ impl Attachment {
         self.status = status;
         self
     }
-    /// Opens or previews the attachment on click or Enter.
+    /// Opens or previews the attachment on click. The card takes no keyboard
+    /// focus: offer the same from the message's actions or menu.
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -205,7 +206,11 @@ fn icon_button(
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::IconXs)
         .aria_label(label)
-        .on_click(move |event, window, cx| handler(event, window, cx))
+        .on_click(move |event, window, cx| {
+            // The card's own click doesn't follow.
+            cx.stop_propagation();
+            handler(event, window, cx)
+        })
         .child(
             lucide(icon)
                 .size(theme.space(3.5))
@@ -861,5 +866,54 @@ mod tests {
             assert!(contrast_ratio(fill, card) >= 3., "the hover fill");
             assert!(contrast_ratio(on_fill, fill) >= 3., "the icon on the fill");
         }
+    }
+
+    /// A card whose upload failed, with a click action of its own.
+    struct Failed {
+        log: std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>,
+    }
+
+    impl gpui_kit::Render for Failed {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            let log = |entry: &'static str| {
+                let log = self.log.clone();
+                move |_: &gpui_kit::ClickEvent, _: &mut gpui_kit::Window, _: &mut gpui_kit::App| {
+                    log.borrow_mut().push(entry)
+                }
+            };
+            super::Attachment::new("failed", "notes.pdf")
+                .status(super::AttachmentStatus::Failed)
+                .on_click(log("open"))
+                .on_remove(log("remove"))
+                .on_retry(log("retry"))
+        }
+    }
+
+    /// Remove and Retry are clicks of their own, not clicks on the card.
+    #[gpui_kit::test]
+    fn remove_and_retry_run_alone(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{Modifiers, test::TestQueryExt as _};
+        cx.update(super::super::theme::init);
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (_, cx) = cx.add_window_view({
+            let log = log.clone();
+            move |_, _| Failed { log }
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        for label in ["Remove notes.pdf", "Retry"] {
+            let button = cx.update(|window, _| {
+                let all = window.elements();
+                let named = |element: &&gpui_kit::test::ElementSnapshot| {
+                    element.label().is_some_and(|name| name.starts_with(label))
+                };
+                all.iter().find(named).expect(label).bounds()
+            });
+            cx.simulate_click(button.center(), Modifiers::none());
+        }
+        assert_eq!(*log.borrow(), ["remove", "retry"]);
     }
 }
