@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use super::theme::{
     UiTheme,
+    locale::DirectionalStyled as _,
     primitives::{disabled, focus, switch_colors},
     transition_value,
 };
@@ -136,15 +137,8 @@ impl RenderOnce for AnimatedThumb {
         div()
             .absolute()
             .top(inset)
-            .map(|thumb| {
-                // On travels toward the reading end.
-                let offset = inset + travel * progress;
-                if theme.direction.is_rtl() {
-                    thumb.right(offset)
-                } else {
-                    thumb.left(offset)
-                }
-            })
+            // On travels toward the reading end.
+            .inset_start(theme.direction, inset + travel * progress)
             .size(thumb)
             .rounded_full()
             .bg(switch_colors(&theme, self.checked).1)

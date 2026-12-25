@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::menu::MenuItem;
 use super::menu::MenuState;
 use super::theme::{
-    UiText, UiTheme, locale,
+    UiColors, UiText, UiTheme, locale,
     primitives::{control, disabled, focus},
 };
 pub use gpui_kit::base::input::{InputEvent, InputState, TextareaState};
@@ -800,17 +800,12 @@ impl InputCore {
         struct SyncedInput {
             disabled: bool,
             read_only: bool,
-            foreground: gpui_kit::Hsla,
-            muted_foreground: gpui_kit::Hsla,
-            background: gpui_kit::Hsla,
-            border: gpui_kit::Hsla,
-            selection: gpui_kit::Hsla,
-            caret: gpui_kit::Hsla,
+            colors: UiColors,
+            placeholder_color: Option<Rgba>,
             label: Option<SharedString>,
             masked: bool,
             placeholder: SharedString,
             text_align: gpui_kit::TextAlign,
-            editable: bool,
             has_custom_menu: bool,
         }
 
@@ -821,17 +816,12 @@ impl InputCore {
         let sync_key = SyncedInput {
             disabled: self.disabled,
             read_only: self.read_only,
-            foreground: editor_style.foreground,
-            muted_foreground: editor_style.muted_foreground,
-            background: editor_style.background,
-            border: editor_style.border,
-            selection: editor_style.selection,
-            caret: editor_style.caret,
+            colors: theme.colors,
+            placeholder_color: self.placeholder_color,
             label: self.label.clone(),
             masked,
             placeholder: placeholder.clone(),
             text_align: direction.start_align(),
-            editable,
             has_custom_menu,
         };
         // Push the props into the state only when they change, not on every
@@ -1235,13 +1225,11 @@ mod spelling_tests {
     #[gpui_kit::test]
     fn a_plain_input_has_an_edit_menu(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        let window = cx.add_window(|window, cx| {
+        let (view, cx) = cx.add_window_view(|window, cx| {
             let input = cx.new(|cx| InputState::new(window, cx));
             input.update(cx, |input, cx| input.set_value("hello there", window, cx));
             Plain(input)
         });
-        let view = window.root(cx).unwrap();
-        let mut cx = VisualTestContext::from_window(window.into(), cx);
         let input = cx.update(|window, cx| {
             window.activate_window();
             let input = view.read(cx).0.clone();
