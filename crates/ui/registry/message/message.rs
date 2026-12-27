@@ -61,6 +61,10 @@ pub enum MessageDensity {
     Compact,
 }
 
+/// The narrowest a compact row keeps its content beside the name, in
+/// theme.space units; with less, the content goes under the name.
+const COMPACT_CONTENT_MIN_WIDTH: f32 = 60.;
+
 /// Delivery state of the reader's own message.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum MessageStatus {
@@ -703,13 +707,25 @@ impl RenderOnce for Message {
 
         // Compact rows start the body line with the name; continuation rows
         // keep only the time in the gutter.
+        // The name and markers centre on a line as tall as the gutter's time,
+        // so they are level with it and the text's first line whatever line
+        // height the caller's own elements have.
+        let first_line = theme.text(20.) + px(2.);
         let inline_author = (compact && !self.continuation)
             .then(|| author.take())
             .flatten()
             .map(|author| {
                 let name = div()
+                    .flex_row_in(dir)
+                    .items_center()
+                    .min_h(first_line)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(colors.foreground)
+                    // A name wider than the row ends in "…".
+                    .min_w_0()
+                    .max_w_full()
+                    .when(clip, |name| name.overflow_hidden())
+                    .text_ellipsis()
                     .whitespace_nowrap()
                     .child(author)
                     .into_any_element();
@@ -724,8 +740,25 @@ impl RenderOnce for Message {
                     .flex_row_in(dir)
                     .items_center()
                     .gap(theme.space(1.))
+                    .min_h(first_line)
                     .children(header_children)
             });
+        // A compact row's content is a column of its own beside the name: it
+        // takes the width that is left, so long text wraps in it, and starts
+        // level with the name whatever comes first. Where the name leaves it
+        // too little room, it moves under the name at full width.
+        let content = if compact {
+            vec![
+                div()
+                    .flex_1()
+                    .flex_basis(theme.space(COMPACT_CONTENT_MIN_WIDTH))
+                    .min_w_0()
+                    .children(self.children)
+                    .into_any_element(),
+            ]
+        } else {
+            self.children
+        };
         let body = div()
             .flex_1()
             .min_w_0()
@@ -745,12 +778,12 @@ impl RenderOnce for Message {
                         content
                             .flex_row_in(dir)
                             .flex_wrap()
-                            .items_baseline()
-                            .gap(theme.space(1.5))
+                            .items_start()
+                            .gap_x(theme.space(1.5))
                     })
                     .children(inline_author)
                     .children(inline_header)
-                    .children(self.children),
+                    .children(content),
             )
             .children(failed)
             .children(reactions)
@@ -2072,6 +2105,55 @@ mod tests {
         assert!(compact_follow < standard_follow);
         // One line: the name sits inline, so the first row is as tall as a continuation row.
         assert_eq!(compact_first, compact_follow);
+    }
+
+    /// The bounds of the name, the content and the row of a compact row
+    /// `width` wide whose content starts with `first`.
+    fn compact_bounds<E: IntoElement + 'static>(
+        cx: &mut TestAppContext,
+        width: f32,
+        first: impl Fn() -> E + 'static,
+    ) -> [Bounds<Pixels>; 3] {
+        let build = move || {
+            div().w(px(width)).child(
+                div().debug_selector(|| "row".into()).child(
+                    Message::new("post")
+                        .density(MessageDensity::Compact)
+                        .author_element(div().debug_selector(|| "name".into()).child("Priya"))
+                        .timestamp("10:42")
+                        .child(div().debug_selector(|| "content".into()).child(first())),
+                ),
+            )
+        };
+        let (_, cx) = cx.add_window_view(|_, _| View(build));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        ["name", "content", "row"].map(|id| cx.debug_bounds(id).expect("drew"))
+    }
+
+    #[gpui_kit::test]
+    fn long_compact_text_wraps_beside_the_name(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let long = || "could you take a look at the title bar ".repeat(10);
+        let [name, content, row] = compact_bounds(cx, 600., long);
+        assert!(content.right() <= row.right(), "{content:?} leaves {row:?}");
+        assert!(content.size.height > name.size.height * 2.);
+        assert!(content.left() >= name.right());
+        assert!((content.top() - name.top()).abs() <= px(1.));
+
+        // Too narrow for both: the text goes under the name, at full width.
+        let [name, content, row] = compact_bounds(cx, 300., long);
+        assert!(content.right() <= row.right(), "{content:?} leaves {row:?}");
+        assert!(content.top() >= name.bottom());
+        assert_eq!(content.left(), name.left());
+    }
+
+    #[gpui_kit::test]
+    fn a_compact_name_is_level_with_a_block(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let block = || div().h(px(120.)).child("let theme = 1;");
+        let [name, content, _] = compact_bounds(cx, 600., block);
+        assert!((content.top() - name.top()).abs() <= px(1.));
+        assert!(content.left() >= name.right());
     }
 
     struct View<F>(F);

@@ -69,7 +69,7 @@ pub(crate) fn sending_and_failed(
 
 /// Compact
 ///
-/// Compact density drops the avatar and keeps the author on the message's line.
+/// Compact density drops the avatar and keeps the author on the message's line. Longer text wraps beside the name.
 pub(crate) fn compact(
     _view: &Showcase,
     _window: &mut Window,
@@ -92,7 +92,10 @@ pub(crate) fn compact(
                 .density(MessageDensity::Compact)
                 .author("Sam")
                 .timestamp("9:16")
-                .child("Yes, all checks passed."),
+                .child(
+                    "Yes, all checks passed. I will merge it after lunch, once the \
+                     release notes are in.",
+                ),
         )
         .child(
             Message::new("compact.third")
