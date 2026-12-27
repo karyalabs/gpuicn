@@ -9,6 +9,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Fixed
 
 - Tree: when a screen reader clicks or focuses a row that the app removed a moment before, the selection and focus stay where they are. In 0.18.0 the selection was lost and focus moved to a row near the removed one.
+- CLI: built with fixed versions of the libraries it downloads the registry with (rustls 0.23.49, rustls-webpki, url), which had known security flaws.
 
 ## 0.18.0
 
