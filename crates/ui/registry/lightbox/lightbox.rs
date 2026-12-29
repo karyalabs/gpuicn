@@ -1507,7 +1507,15 @@ pub fn lightbox(
                     .margin_end(dir, theme.space(2.))
                     .child(position),
             )
-        })
+        });
+    let controls = div()
+        .flex_none()
+        .flex_row_in(dir)
+        .items_center()
+        .gap(theme.space(2.))
+        // On Windows a click on the drag area goes to the system as one on
+        // the title bar, so the buttons have to be left out of it.
+        .when(cfg!(target_os = "windows"), |controls| controls.occlude())
         .child(
             icon_button(
                 (id.clone(), "zoom-out").into(),
@@ -1539,7 +1547,7 @@ pub fn lightbox(
         );
     // The bar moves the window as a title bar does: the viewer covers the
     // window's own title area.
-    let top = window_drag_area((id.clone(), "drag"), top, window, cx);
+    let top = window_drag_area((id.clone(), "drag"), top.child(controls), window, cx);
     let content = window_content(window);
     let corners = gpui_kit::component::window_corner_radii(window, cx);
     let key_state = state.clone();

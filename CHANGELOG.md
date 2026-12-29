@@ -4,6 +4,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Fixed
+
+- Lightbox: on Windows the buttons in its top bar (zoom, the app's own actions and Close) take clicks. The system took them as clicks on the title bar, so only Escape closed the viewer.
+
 ## 0.18.1
 
 ### Fixed
