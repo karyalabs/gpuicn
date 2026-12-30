@@ -503,6 +503,7 @@ pub struct SidebarItem {
     label_suffix: Option<AnyElement>,
     label_suffix_tooltip: Option<SharedString>,
     label_suffix_tooltip_view: Option<SuffixTooltip>,
+    accessible_note: Option<SharedString>,
     trailing: Option<AnyElement>,
     size: SidebarItemSize,
     outline: bool,
@@ -524,6 +525,7 @@ impl SidebarItem {
             label_suffix: None,
             label_suffix_tooltip: None,
             label_suffix_tooltip_view: None,
+            accessible_note: None,
             trailing: None,
             size: SidebarItemSize::Default,
             outline: false,
@@ -583,7 +585,15 @@ impl SidebarItem {
         self.label_suffix_tooltip_view = Some(Rc::new(build));
         self
     }
+    /// What assistive technology reads after the label for something the
+    /// item only shows, such as "3 mentions" for a count in `trailing` or
+    /// "unread" for a dot or a bold label.
+    pub fn accessible_note(mut self, text: impl Into<SharedString>) -> Self {
+        self.accessible_note = Some(text.into());
+        self
+    }
     /// Adds noninteractive trailing content, such as a count. Separate actions belong beside the item.
+    /// It isn't read with the item: say it with [`SidebarItem::accessible_note`].
     pub fn trailing(mut self, child: impl IntoElement) -> Self {
         self.trailing = Some(child.into_any_element());
         self
@@ -663,6 +673,10 @@ impl RenderOnce for SidebarItem {
         {
             accessible.push_str(", ");
             accessible.push_str(text);
+        }
+        if let Some(note) = &self.accessible_note {
+            accessible.push_str(", ");
+            accessible.push_str(note);
         }
         let mut append = |text: UiText| {
             accessible.push_str(", ");
@@ -1498,6 +1512,7 @@ mod sidebar_tests {
                     SidebarItem::new("dm", self.0)
                         .label_suffix(div().size(px(16.)).debug_selector(|| "suffix".into()))
                         .label_suffix_tooltip("In a meeting")
+                        .accessible_note("2 mentions")
                         .trailing(div().size(px(16.)).debug_selector(|| "trailing".into())),
                 )
             }
@@ -1512,7 +1527,12 @@ mod sidebar_tests {
         // Right after a short name, not at the row's end.
         assert!(suffix.right() < trailing.left() - px(80.));
         short.update(|window, _| {
-            assert!(window.find_by_label("Ana, In a meeting").role().is_some());
+            assert!(
+                window
+                    .find_by_label("Ana, In a meeting, 2 mentions")
+                    .role()
+                    .is_some()
+            );
         });
         let (_, long) = cx.add_window_view(|_, _| {
             Probe("A very long display name that cannot fit in the sidebar row")

@@ -4,6 +4,16 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## 0.18.3
+
+### Added
+
+- Sidebar: `SidebarItem::accessible_note` is what a screen reader reads after an item's label for something the item only shows, such as "3 mentions" for its count.
+
+### Fixed
+
+- Message, Quote and `selection_group`: screen readers no longer read the invisible markers that give a copied message its author and time. They spelled out about a hundred letters and digits before and after every message.
+
 ## 0.18.2
 
 ### Fixed

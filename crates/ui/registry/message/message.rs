@@ -16,7 +16,7 @@ use gpui_kit::{
     FontWeight, GlobalElementId, Hitbox, HitboxBehavior, ImageSource, InspectorElementId,
     InteractiveElement as _, IntoElement, LayoutId, MouseButton, MouseDownEvent, ParentElement,
     Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    Window, div, prelude::FluentBuilder as _, px, relative,
+    Window, accesskit, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use gpui_kit::base::{
@@ -1078,14 +1078,88 @@ fn copy_marker(id: &ElementId, kind: char, mark: &str, end: bool, theme: &UiThem
         .text_size(theme.text(1.))
         .line_height(theme.text(1.))
         .text_color(theme.colors.background.opacity(0.))
-        .child(
-            gpui_kit::component::text::TextView::markdown(
+        .child(Unspoken {
+            id: (
+                id.clone(),
+                if end {
+                    "unspoken-end"
+                } else {
+                    "unspoken-start"
+                },
+            )
+                .into(),
+            child: gpui_kit::component::text::TextView::markdown(
                 (id.clone(), if end { "copy-end" } else { "copy-start" }),
                 text,
             )
-            .selectable(true),
-        )
+            .selectable(true)
+            .into_any_element(),
+        })
         .into_any_element()
+}
+
+/// Keeps `child` from assistive technology. A copy marker's text is of no
+/// use to a person, and a screen reader would spell it out around every
+/// message.
+struct Unspoken {
+    id: ElementId,
+    child: AnyElement,
+}
+
+impl Element for Unspoken {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn a11y_role(&self) -> Option<Role> {
+        Some(Role::GenericContainer)
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        node.set_hidden();
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
 }
 
 /// Wraps `content` as one copy group with `prefix`, like
@@ -1851,6 +1925,17 @@ mod tests {
 
     fn marker_text(kind: char, prefix: &str) -> String {
         marker_hex_text(kind, &hex(prefix))
+    }
+
+    #[test]
+    fn copy_markers_are_hidden_from_screen_readers() {
+        let marker = Unspoken {
+            id: "marker".into(),
+            child: gpui_kit::Empty.into_any_element(),
+        };
+        let mut node = accesskit::Node::new(marker.a11y_role().unwrap());
+        marker.write_a11y_info(&mut node);
+        assert!(node.is_hidden());
     }
 
     #[test]
