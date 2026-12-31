@@ -527,10 +527,12 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Build { source, output } => build(&source, &output)?,
         command => {
-            // `--registry` is for this run: what a theme command saves keeps
-            // the registry gpuicn.toml has.
+            // `--registry` is for this run: what a theme command or `update`
+            // saves starts from the registry gpuicn.toml has.
             let saved_registry = match (&command, &cli.registry) {
-                (Command::Theme { .. }, Some(_)) => Some(read_config(&cli.config, None)?.registry),
+                (Command::Theme { .. } | Command::Update { .. }, Some(_)) => {
+                    Some(read_config(&cli.config, None)?.registry)
+                }
                 _ => None,
             };
             let config = read_config(&cli.config, cli.registry)?;
@@ -584,7 +586,21 @@ fn run(cli: Cli) -> Result<()> {
                     to,
                     overwrite,
                     dry_run,
-                } => update(&root, &cli.config, config, to, overwrite, dry_run)?,
+                } => {
+                    let (config, components) = match saved_registry {
+                        Some(registry) => (Config { registry, ..config }, Some(source)),
+                        None => (config, None),
+                    };
+                    update(
+                        &root,
+                        &cli.config,
+                        config,
+                        components,
+                        to,
+                        overwrite,
+                        dry_run,
+                    )?
+                }
                 Command::Doctor => doctor(&root, &cli.config, &config)?,
                 Command::Eject {
                     mut components,

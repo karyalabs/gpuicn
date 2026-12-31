@@ -56,10 +56,13 @@ fn latest_version(client: &mut Option<reqwest::blocking::Client>) -> Result<Stri
 }
 
 /// `gpuicn update`: move gpuicn.toml, the Cargo pins and the fonts to a release.
+/// `components` is where `--registry` says this run's component files are; the
+/// release's own registry when it is absent.
 pub(super) fn update(
     root: &Path,
     config_path: &Path,
     mut config: Config,
+    components: Option<Source>,
     to: Option<String>,
     overwrite: bool,
     dry_run: bool,
@@ -75,6 +78,25 @@ pub(super) fn update(
         println!("Already on gpuicn v{target}.");
         return Ok(());
     }
+    // Everything that can fail on a wrong version or a broken Cargo.toml comes
+    // before the first line that says something is written.
+    let template_text = release_file(
+        &mut client,
+        &release_location_for(&target, "crates/cli/templates/dependencies.toml"),
+        MAX_ITEM_BYTES,
+    )
+    .with_context(|| format!("look up gpuicn v{target}; nothing was changed"))?;
+    let mut template: toml_edit::DocumentMut = String::from_utf8(template_text)?.parse()?;
+    if config.mode == Mode::Crate {
+        template["dependencies"]["gpuicn"] = toml_edit::value(format!("={target}"));
+    }
+    let manifest_path = root.join("Cargo.toml");
+    let merged = current_file(&manifest_path)?
+        .map(|bytes| {
+            merge_cargo_dependencies(std::str::from_utf8(&bytes)?, &template.to_string(), true)
+        })
+        .transpose()?;
+
     let verb = if dry_run { "Would write" } else { "Write" };
     match &current {
         Some(was) => {
@@ -90,20 +112,7 @@ pub(super) fn update(
             config_path.display()
         ),
     }
-
-    let template_text = String::from_utf8(release_file(
-        &mut client,
-        &release_location_for(&target, "crates/cli/templates/dependencies.toml"),
-        MAX_ITEM_BYTES,
-    )?)?;
-    let mut template: toml_edit::DocumentMut = template_text.parse()?;
-    if config.mode == Mode::Crate {
-        template["dependencies"]["gpuicn"] = toml_edit::value(format!("={target}"));
-    }
-    let manifest_path = root.join("Cargo.toml");
-    if let Some(bytes) = current_file(&manifest_path)? {
-        let merged =
-            merge_cargo_dependencies(std::str::from_utf8(&bytes)?, &template.to_string(), true)?;
+    if let Some(merged) = merged {
         if merged.added.is_empty() {
             println!("Cargo.toml pins already match v{target}.");
         } else {
@@ -135,7 +144,11 @@ pub(super) fn update(
         write_theme_files(root, &config, false)?;
     }
 
-    let source = Source::new(&config.registry, root)?;
+    let overridden = components.is_some();
+    let source = match components {
+        Some(source) => source,
+        None => Source::new(&config.registry, root)?,
+    };
     let output = root.join(&config.output);
     let own = config.mode == Mode::Crate;
     let installed = installed_components(&source, &output)?;
@@ -146,7 +159,14 @@ pub(super) fn update(
             install(&output, files, true, dry_run)?;
         } else {
             status(&source, &output, own)?;
-            println!("`gpuicn update --overwrite` replaces installed files with v{target}'s.");
+            if overridden {
+                println!(
+                    "`gpuicn --registry {} update --overwrite` replaces installed files with that registry's.",
+                    source.location
+                );
+            } else {
+                println!("`gpuicn update --overwrite` replaces installed files with v{target}'s.");
+            }
         }
     }
     if target != CLI_VERSION {

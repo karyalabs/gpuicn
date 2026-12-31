@@ -37,7 +37,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Date and time picker: `HourCycle::for_locale` gives the 24-hour clock for French Canada (`fr-CA`). English Canada keeps AM and PM.
 - CLI: output piped into a reader that stops early, as in `gpuicn list | head -1`, ends the command quietly, with the exit code a shell gives for a closed pipe. It printed a panic.
 - CLI: a registry with no `registry.json`, such as a mistyped path, is reported as that, not as an unknown component with advice to run `gpuicn list`.
-
+- CLI: `gpuicn --registry <one> update` no longer saves that registry into gpuicn.toml. It is where that run's component files come from; gpuicn.toml moves to the release.
+- CLI: `gpuicn update --to` a version that does not exist stops with that as the reason. It printed "Write gpuicn.toml" first, though it wrote nothing.
 
 ## 0.18.3
 

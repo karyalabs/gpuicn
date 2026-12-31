@@ -1,0 +1,66 @@
+//! `gpuicn update` as a process: which release it moves to comes from
+//! `GPUICN_RELEASE`, so nothing here needs the network.
+use std::{path::Path, process::Output};
+
+const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+const RELEASES: &str = "https://raw.githubusercontent.com/karyalabs/gpuicn";
+
+fn app() -> tempfile::TempDir {
+    let app = tempfile::tempdir().unwrap();
+    std::fs::write(
+        app.path().join("gpuicn.toml"),
+        format!(
+            "version = 2\nregistry = \"{RELEASES}/v0.1.0/site/pages/r\"\noutput = \"src/ui\"\n"
+        ),
+    )
+    .unwrap();
+    app
+}
+
+fn gpuicn(app: &Path, release: &Path, args: &[&str]) -> Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_gpuicn"))
+        .arg("--config")
+        .arg(app.join("gpuicn.toml"))
+        .args(args)
+        .env("GPUICN_RELEASE", release)
+        .output()
+        .unwrap()
+}
+
+/// `--registry` says where this run's components come from. What is saved is
+/// the release the app moved to.
+#[test]
+fn a_registry_override_is_not_saved_by_update() {
+    let app = app();
+    let registry = format!("{REPOSITORY}/site/pages/r");
+    let output = gpuicn(
+        app.path(),
+        Path::new(REPOSITORY),
+        &["--registry", &registry, "update", "--to", "0.2.0"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let saved = std::fs::read_to_string(app.path().join("gpuicn.toml")).unwrap();
+    assert!(
+        saved.contains(&format!("\"{RELEASES}/v0.2.0/site/pages/r\"")),
+        "{saved}"
+    );
+}
+
+/// A version that does not exist stops the command before it says that it
+/// writes anything.
+#[test]
+fn updating_to_a_missing_version_writes_and_reports_nothing() {
+    let app = app();
+    let before = std::fs::read_to_string(app.path().join("gpuicn.toml")).unwrap();
+    let output = gpuicn(
+        app.path(),
+        &app.path().join("no-such-release"),
+        &["update", "--to", "9.9.9"],
+    );
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("gpuicn v9.9.9"), "{said}");
+    let after = std::fs::read_to_string(app.path().join("gpuicn.toml")).unwrap();
+    assert_eq!(after, before);
+}

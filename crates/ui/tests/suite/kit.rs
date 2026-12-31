@@ -471,6 +471,98 @@ fn menu_item_handlers_can_rebuild_the_menu(cx: &mut TestAppContext) {
     });
 }
 
+/// A dialog holding a select and, when `palette` is set, a command field.
+struct DialogView {
+    handle: gpuicn::dialog::DialogHandle,
+    select: Entity<gpuicn::select::SelectState>,
+    palette: Option<Entity<gpuicn::command::CommandState>>,
+}
+impl Render for DialogView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpuicn::{command::command_dialog_popup, dialog::*, select::Select};
+        let popup = match &self.palette {
+            Some(palette) => command_dialog_popup("palette", palette, cx),
+            None => dialog_popup("popup", "Settings", cx)
+                .child(Select::new(&self.select).aria_label("Language")),
+        };
+        dialog("dialog", &self.handle, popup, window, cx)
+    }
+}
+
+fn dialog_view(
+    palette: bool,
+    cx: &mut TestAppContext,
+) -> (Entity<DialogView>, &mut VisualTestContext) {
+    use gpuicn::{
+        command::{CommandItem, CommandState},
+        dialog::DialogHandle,
+        select::{SelectItem, SelectState},
+    };
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|window, cx| DialogView {
+        handle: DialogHandle::new(true),
+        select: cx.new(|cx| SelectState::new([SelectItem::new("en", "English")], window, cx)),
+        palette: palette
+            .then(|| cx.new(|cx| CommandState::new([CommandItem::new("a", "A")], window, cx))),
+    });
+    activate(cx);
+    cx.run_until_parked();
+    activate(cx);
+    (view, cx)
+}
+
+fn press_backdrop(cx: &mut VisualTestContext) {
+    cx.simulate_click(gpui_kit::point(px(4.), px(4.)), gpui_kit::Modifiers::none());
+    cx.run_until_parked();
+    activate(cx);
+}
+
+/// The first press beside a list open in a dialog closes the list. It must
+/// not take the dialog, and what was filled in there, with it.
+#[gpui_kit::test]
+fn a_press_on_the_backdrop_closes_an_open_list_before_its_dialog(cx: &mut TestAppContext) {
+    let (view, cx) = dialog_view(false, cx);
+    cx.simulate_keystrokes("tab");
+    activate(cx);
+    cx.simulate_keystrokes("down");
+    activate(cx);
+    cx.update(|_, cx| assert!(view.read(cx).select.read(cx).is_open()));
+    press_backdrop(cx);
+    cx.update(|_, cx| {
+        assert!(!view.read(cx).select.read(cx).is_open());
+        assert!(view.read(cx).handle.is_open(), "the dialog stays");
+    });
+    press_backdrop(cx);
+    cx.update(|_, cx| assert!(!view.read(cx).handle.is_open()));
+}
+
+/// An app clears what its palette was opened for on `CommandEvent::Cancel`,
+/// so a press beside the palette must report it, as Escape does.
+#[gpui_kit::test]
+fn a_press_on_the_backdrop_of_a_palette_reports_cancel(cx: &mut TestAppContext) {
+    use gpuicn::command::CommandEvent;
+    use std::{cell::Cell, rc::Rc};
+    let (view, cx) = dialog_view(true, cx);
+    let cancels = Rc::new(Cell::new(0));
+    let palette = cx.update(|window, cx| {
+        let palette = view.read(cx).palette.clone().unwrap();
+        palette.read(cx).focus_handle(cx).focus(window, cx);
+        palette
+    });
+    let _subscription = cx.update(|_, cx| {
+        let cancels = cancels.clone();
+        cx.subscribe(&palette, move |_, event, _| {
+            if let CommandEvent::Cancel = event {
+                cancels.set(cancels.get() + 1);
+            }
+        })
+    });
+    activate(cx);
+    press_backdrop(cx);
+    cx.update(|_, cx| assert!(!view.read(cx).handle.is_open()));
+    assert_eq!(cancels.get(), 1);
+}
+
 struct DrawerView {
     handle: gpuicn::drawer::DrawerHandle,
     side: gpuicn::drawer::DrawerSide,
