@@ -8,6 +8,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Fixed
 
+- Resizable: in right-to-left layouts the first pane is on the right, and dragging or pressing an arrow moves the handle the way it points. It stayed left to right.
 - Composer: picking a suggestion, `wrap_selection` and `insert` keep text that an input method is still composing. A Korean keyboard holds the last syllable that way, so clicking a name in the list after "@김" left "@@name", and Bold replaced the syllable.
 
 ## 0.18.3
