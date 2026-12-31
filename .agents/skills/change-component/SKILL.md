@@ -50,11 +50,13 @@ cli add --all
 cargo check --manifest-path fixtures/registry-install/Cargo.toml --bins --locked
 cargo test --manifest-path fixtures/registry-install/Cargo.toml --bin registry-install-fixture --locked
 git clean -fdX fixtures/registry-install
+git checkout fixtures/registry-install/src/ui/mod.rs
 ```
 
 On macOS add `--features gpui_platform/runtime_shaders` to the last two Cargo
-commands. Git ignores what this writes into the fixture, and
-`git clean` removes all of it, the fixture's build and `gpuicn.toml` included. The `registry-install`
+commands. Git ignores what this writes into the fixture, except
+the list in `mod.rs`. The last two lines remove all of it, the fixture's build and
+`gpuicn.toml` included. The `registry-install`
 job in `.github/workflows/verify.yml` does more: the stock shadcn CLI, byte for
 byte.
 
