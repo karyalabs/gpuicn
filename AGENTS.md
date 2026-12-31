@@ -19,7 +19,7 @@ sudo apt-get install -y clang pkg-config libfontconfig1-dev libxcb1-dev \
 
 | To | Run |
 | --- | --- |
-| see every component, natively | `cargo run -p gpuicn-showcase` |
+| see every component, natively | `cargo run -p gpuicn-showcase -- --catalog` |
 | run one file of tests | `cargo test -p gpuicn --test suite keyboard::` |
 | check the design rules | `cargo test -p gpuicn --test suite registry_lint::` |
 | add a component everywhere it is named | `cargo xtask new-component <name> --category <id>` |

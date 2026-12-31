@@ -22,7 +22,7 @@ It writes the module, its line in `crates/ui/src/lib.rs`, the entry in
 1. Read `docs/design.md`. Look at a similar component before inventing anything.
 2. Edit `crates/ui/registry/<name>/<name>.rs`. Document every public item: the
    website's API page is made from these comments.
-3. Look at it in the gallery: `cargo run -p gpuicn-showcase`.
+3. Look at it in the gallery: `cargo run -p gpuicn-showcase -- --catalog`.
 4. Test what a person does: `crates/ui/tests/suite/keyboard.rs` and `catalog.rs`
    have the patterns.
 5. Regenerate and check:

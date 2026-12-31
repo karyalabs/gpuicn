@@ -17,7 +17,7 @@ python3 scripts/release-version.py bump 0.19.0
 rewrites every place the version is written, stamps `since = "next"` in
 `registry.toml` and updates `Cargo.lock`. Then:
 
-1. Write `docs/releases/v0.19.0.md` and turn `## Unreleased` in `CHANGELOG.md`
+1. Fill in `docs/releases/v0.19.0.md`, which it made, and turn `## Unreleased` in `CHANGELOG.md`
    into `## 0.19.0` (write the section if there is none). Name breaking changes first, each with what to write now.
 2. Run `cargo run -p gpuicn-cli --locked -- build` and commit the registry.
 3. Run every check in `AGENTS.md`, the install check in the skill
