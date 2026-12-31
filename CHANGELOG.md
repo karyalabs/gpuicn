@@ -4,6 +4,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Added
+
+- Composer: `ComposerState::set_aria_label` names the text field for screen readers, which call every composer "Message" otherwise. An app with a message box and a reply box on screen can tell them apart.
+
 ## 0.18.3
 
 ### Added
