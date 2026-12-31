@@ -422,6 +422,16 @@ impl SelectState {
         }
         cx.notify();
     }
+    /// Highlights the row under the pointer.
+    fn point_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        // As in `choose`: the row may be from before the list got shorter.
+        if self.items.get(index).is_some_and(|item| !item.disabled)
+            && self.highlighted != Some(index)
+        {
+            self.highlighted = Some(index);
+            cx.notify();
+        }
+    }
     fn choose(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         // A row's index is from the render it was clicked in; `set_items` may
         // have shortened the list since.
@@ -633,6 +643,25 @@ mod tests {
                 state.choose(2, window, cx);
             });
             assert_eq!(state.read(cx).value(), None);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn the_pointer_on_a_row_from_before_the_items_shrank_does_nothing(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = options(["Apple", "Pear", "Plum"], window, cx);
+            state.update(cx, |state, cx| {
+                state.point_at(2, cx);
+                assert_eq!(state.highlighted, Some(2));
+                state.set_items([SelectItem::new("fig", "Fig")], cx);
+                let before = state.highlighted;
+                state.point_at(2, cx);
+                assert_eq!(state.highlighted, before);
+            });
         });
     }
 
@@ -1174,12 +1203,8 @@ impl Render for SelectState {
                                     })
                                     .when(item.disabled, |b| b.opacity(0.5).cursor_not_allowed())
                                     .on_hover(cx.listener(move |this, hovered, _, cx| {
-                                        if *hovered
-                                            && !this.items[i].disabled
-                                            && this.highlighted != Some(i)
-                                        {
-                                            this.highlighted = Some(i);
-                                            cx.notify();
+                                        if *hovered {
+                                            this.point_at(i, cx);
                                         }
                                     }))
                                     .on_click(cx.listener(move |this, _, window, cx| {
