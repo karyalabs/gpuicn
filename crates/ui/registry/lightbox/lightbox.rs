@@ -638,7 +638,8 @@ impl LightboxState {
         if self.strip() {
             return self.show(self.index + 1, cx);
         }
-        if !self.images.is_empty() {
+        // A lone image stays as it is: showing it again would undo its zoom.
+        if self.images.len() > 1 {
             self.show((self.index + 1) % self.images.len(), cx);
         }
     }
@@ -649,7 +650,7 @@ impl LightboxState {
         if self.strip() {
             return self.show(self.index.saturating_sub(1), cx);
         }
-        if !self.images.is_empty() {
+        if self.images.len() > 1 {
             self.show((self.index + self.images.len() - 1) % self.images.len(), cx);
         }
     }
@@ -1633,6 +1634,21 @@ mod tests {
             assert_eq!(state.index(), 0);
             state.previous(cx);
             assert_eq!(state.index(), 1);
+        });
+    }
+
+    /// With one image, Left and Right have nowhere to go: the zoom and the
+    /// place a person chose stay.
+    #[gpui_kit::test]
+    fn next_and_previous_leave_a_lone_image_as_it_is(cx: &mut TestAppContext) {
+        let state = cx.new(|_| LightboxState::new([LightboxImage::new("a.png", "a.png")]));
+        state.update(cx, |state, cx| {
+            state.set_zoom(2., cx);
+            state.pan_by(point(px(100.), px(-50.)), cx);
+            state.next(cx);
+            assert_eq!((state.zoom(), state.pan()), (2., point(px(100.), px(-50.))));
+            state.previous(cx);
+            assert_eq!((state.zoom(), state.pan()), (2., point(px(100.), px(-50.))));
         });
     }
 

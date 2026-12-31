@@ -15,6 +15,16 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Markdown: in right-to-left layouts a code block still reads from the left, where its lines were pushed right and cut off, and a quote's rule is on the right.
 - Resizable: in right-to-left layouts the first pane is on the right, and dragging or pressing an arrow moves the handle the way it points. It stayed left to right.
 - Composer: picking a suggestion, `wrap_selection` and `insert` keep text that an input method is still composing. A Korean keyboard holds the last syllable that way, so clicking a name in the list after "@김" left "@@name", and Bold replaced the syllable.
+- Virtual list and Tree: Page Down and Page Up stop at the last row they can when the row at the end of the page is disabled, such as a heading or a folder's "Loading…" row. They did nothing.
+- Radio group and Tabs: a key that lands on the option already chosen, such as Home on the first one, no longer calls `on_change`.
+- Menu: a press on empty space closes a context menu and gives keyboard focus back to what had it. Focus stayed on the closed menu, so the next key went nowhere. A second right-click while the menu is open no longer loses the place to return to.
+- OTP field: pasting the code that is already there changes nothing. It emitted `OtpEvent::Complete` a second time, so an app that submits on it submitted twice.
+- Message: a copied message that starts with an issue number or a hashtag, such as "#1234 is fixed", stays on the line of its author and time. Only a real Markdown heading goes on the next line.
+- Markdown and Attachment: a very wide or very tall image keeps at least one pixel on its short side. A 4000 by 5 strip was given a box 0 pixels high, with nothing to see or click.
+- Lightbox: with a single image, Left and Right keep its zoom and place. They reset both.
+- Select and Combobox: the pointer crossing a row in the frame after `set_items` made the list shorter no longer panics.
+- Misspellings: a value the app sets, such as another conversation's draft, no longer keeps the old underlines on the new text until the next keystroke.
+
 
 ## 0.18.3
 

@@ -1516,10 +1516,18 @@ pub fn join_copy_prefix(prefix: &str, text: &str) -> String {
     let ordered = first.split_once(['.', ')']).is_some_and(|(number, rest)| {
         !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) && rest.starts_with(' ')
     });
-    let block = ["```", "~~~", "- ", "* ", "+ ", "> ", "|", "#"]
+    // One to six marks and a space, or nothing: "#1234" and "#standup" are text.
+    let heading = first
+        .strip_prefix('#')
+        .map(|rest| rest.trim_start_matches('#'))
+        .is_some_and(|rest| {
+            first.len() - rest.len() <= 6 && (rest.is_empty() || rest.starts_with([' ', '\t']))
+        });
+    let block = ["```", "~~~", "- ", "* ", "+ ", "> ", "|"]
         .iter()
         .any(|start| first.starts_with(start))
-        || ordered;
+        || ordered
+        || heading;
     if block && !prefix.is_empty() {
         format!("{}\n{text}", prefix.trim_end())
     } else {
@@ -2132,6 +2140,11 @@ mod tests {
             "Ada [12:24]: 2024 was long"
         );
         assert_eq!(join_copy_prefix("", "- one"), "- one");
+        // Not headings: an issue number, a hashtag, and seven marks.
+        for line in ["#1234 is fixed", "#standup at ten", "####### seven"] {
+            assert_eq!(join_copy_prefix(ada, line), format!("{ada}{line}"));
+        }
+        assert_eq!(join_copy_prefix(ada, "#"), "Ada [12:24]:\n#");
     }
     use gpui_kit::{Context, Pixels, Render, TestAppContext, VisualTestContext};
 

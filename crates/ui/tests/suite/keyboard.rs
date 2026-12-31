@@ -4,7 +4,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
     AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
+    ParentElement, Render, SharedString, Styled, TestAppContext, VisualTestContext, Window, div,
+    point, px,
 };
 use gpuicn::{
     Button,
@@ -426,4 +427,92 @@ fn a_press_on_an_open_menus_trigger_closes_it(cx: &mut TestAppContext) {
             open
         );
     }
+}
+
+/// Tabs that keep the value their `on_change` reports, and every report.
+struct TabsView(SharedString, Rc<RefCell<Vec<String>>>);
+
+impl Render for TabsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpuicn::tabs::{Tab, Tabs};
+        let view = cx.entity();
+        let changes = self.1.clone();
+        Tabs::new("teams")
+            .selected(self.0.clone())
+            .item(Tab::new("one", "one", "One"))
+            .item(Tab::new("two", "two", "Two"))
+            .on_change(move |value, _, cx| {
+                changes.borrow_mut().push(value.to_string());
+                let value = value.clone();
+                view.update(cx, |this, cx| {
+                    this.0 = value;
+                    cx.notify();
+                });
+            })
+    }
+}
+
+/// A key that lands on the tab already selected is not a change.
+#[gpui_kit::test]
+fn a_key_that_stays_on_the_selected_tab_reports_nothing(cx: &mut TestAppContext) {
+    cx.update(gpuicn::init);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let (_, cx) = cx.add_window_view({
+        let changes = changes.clone();
+        move |window, _| {
+            window.activate_window();
+            TabsView("one".into(), changes)
+        }
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    for keys in ["tab", "home", "end", "end", "right", "home", "home"] {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert_eq!(*changes.borrow(), ["two", "one"]);
+}
+
+/// A press on nothing closes the menu and moves focus nowhere, so the row
+/// the menu was opened on has it again and the next key reaches it.
+#[gpui_kit::test]
+fn a_press_on_nothing_gives_focus_back_to_the_row(cx: &mut TestAppContext) {
+    let mut test = MenuTest::new(cx, |ran| vec![item(ran, "Reply", "r")]);
+    test.open();
+    test.cx
+        .simulate_click(point(px(400.), px(400.)), gpui_kit::Modifiers::none());
+    test.draw();
+    assert!(!test.is_open());
+    let view = test.view.clone();
+    test.cx
+        .update(|window, cx| assert!(view.read(cx).row.is_focused(window)));
+}
+
+/// A press that focuses something else keeps that focus.
+#[gpui_kit::test]
+fn a_press_on_another_control_keeps_its_focus(cx: &mut TestAppContext) {
+    let mut test = MenuTest::new(cx, |ran| vec![item(ran, "Reply", "r")]);
+    test.open();
+    // The second 20px square down the window is the dialog's focus target.
+    test.cx
+        .simulate_click(point(px(10.), px(30.)), gpui_kit::Modifiers::none());
+    test.draw();
+    assert!(!test.is_open());
+    let view = test.view.clone();
+    test.cx
+        .update(|window, cx| assert!(view.read(cx).dialog.is_focused(window)));
+}
+
+/// A menu opened again at another point, as by a second right-click, still
+/// gives focus back to the row it was first opened on.
+#[gpui_kit::test]
+fn a_menu_opened_twice_gives_focus_back_to_the_row(cx: &mut TestAppContext) {
+    let mut test = MenuTest::new(cx, |ran| vec![item(ran, "Reply", "r")]);
+    test.open();
+    test.open();
+    test.press("escape");
+    assert!(!test.is_open());
+    let view = test.view.clone();
+    test.cx
+        .update(|window, cx| assert!(view.read(cx).row.is_focused(window)));
 }

@@ -106,17 +106,20 @@ impl EventEmitter<MisspellingsEvent> for Misspellings {}
 impl Misspellings {
     /// Tracks misspellings for `input`.
     pub fn new(input: &Entity<TextareaState>, cx: &mut Context<Self>) -> Self {
-        let subscription = cx.subscribe(input, |this, input, event, cx| {
-            if let InputEvent::Change = event {
-                if this.ranges.is_empty() {
-                    return;
-                }
-                let text = input.read(cx).value();
-                let changed = this.follow_edit(&text);
-                this.text = text;
-                if changed {
-                    cx.notify();
-                }
+        // Not `InputEvent::Change`: a value the app sets, such as another
+        // draft, reports none, and its text must not keep these ranges.
+        let subscription = cx.observe(input, |this, input, cx| {
+            if this.ranges.is_empty() {
+                return;
+            }
+            let text = input.read(cx).value();
+            if text == this.text {
+                return;
+            }
+            let changed = this.follow_edit(&text);
+            this.text = text;
+            if changed {
+                cx.notify();
             }
         });
         Self {
@@ -1103,6 +1106,25 @@ mod spelling_tests {
             window.draw(cx).clear(cx);
         });
         (view, cx)
+    }
+
+    /// A value the app sets, such as another channel's draft, reports no
+    /// change: the ranges must not stay on the new text all the same.
+    #[gpui_kit::test]
+    fn a_value_the_app_sets_does_not_keep_the_old_ranges(cx: &mut TestAppContext) {
+        let (view, mut cx) = notes("see teh cat", cx);
+        let (input, misspellings) = cx.update(|_, cx| {
+            let view = view.read(cx);
+            (view.input.clone(), view.misspellings.clone())
+        });
+        cx.update(|_, cx| misspellings.update(cx, |m, cx| m.set(std::iter::once(4..7), cx)));
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value("another draft here", window, cx)
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(misspellings.read(cx).ranges().is_empty()));
     }
 
     #[gpui_kit::test]

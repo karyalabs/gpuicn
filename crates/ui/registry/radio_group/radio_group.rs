@@ -173,7 +173,9 @@ impl RenderOnce for RadioGroup {
             .gap(theme.space(2.))
             .when_some(self.label, |root, label| root.aria_label(label))
             .on_key_down(move |event, window, cx| {
+                // Home on the first one, say, moves nowhere and changes nothing.
                 if let Some(index) = focus.key(event, None, window, cx)
+                    && Some(index) != selected
                     && let Some(change) = &on_change
                 {
                     change(&values[index], window, cx);
@@ -209,11 +211,13 @@ mod tests {
     struct Probe {
         value: SharedString,
         renders: Rc<Cell<usize>>,
+        changes: Rc<Cell<usize>>,
     }
     impl Render for Probe {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.renders.set(self.renders.get() + 1);
             let view = cx.entity();
+            let changes = self.changes.clone();
             RadioGroup::new("size")
                 .value(self.value.clone())
                 .aria_label("Size")
@@ -222,6 +226,7 @@ mod tests {
                 .item(RadioItem::new("l", "l").label("Large"))
                 .on_change(move |value, _, cx| {
                     let value = value.clone();
+                    changes.set(changes.get() + 1);
                     view.update(cx, |this, cx| {
                         this.value = value;
                         cx.notify();
@@ -247,6 +252,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(move |_, _| Probe {
             value: "s".into(),
             renders: counter,
+            changes: Rc::default(),
         });
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
@@ -262,6 +268,34 @@ mod tests {
         assert_eq!(renders.get(), before + 1);
     }
 
+    /// A key that lands on the option already chosen is not a change.
+    #[gpui_kit::test]
+    fn a_key_that_stays_on_the_chosen_option_reports_nothing(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let changes = Rc::new(Cell::new(0));
+        let (view, cx) = cx.add_window_view({
+            let changes = changes.clone();
+            move |_, _| Probe {
+                value: "s".into(),
+                renders: Rc::default(),
+                changes,
+            }
+        });
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_keystrokes("tab");
+        frames(cx);
+        cx.simulate_keystrokes("home");
+        frames(cx);
+        assert_eq!(changes.get(), 0, "Home on the first, chosen option");
+        cx.simulate_keystrokes("end");
+        frames(cx);
+        assert_eq!(view.read_with(cx, |this, _| this.value.clone()), "l");
+        assert_eq!(changes.get(), 1);
+        cx.simulate_keystrokes("end");
+        frames(cx);
+        assert_eq!(changes.get(), 1, "End on the last, chosen option");
+    }
+
     /// The group is one Tab stop, and says how many options it holds.
     #[gpui_kit::test]
     fn the_group_is_one_stop_and_knows_its_size(cx: &mut TestAppContext) {
@@ -269,6 +303,7 @@ mod tests {
         let (_, cx) = cx.add_window_view(|_, _| Probe {
             value: "l".into(),
             renders: Rc::default(),
+            changes: Rc::default(),
         });
         cx.simulate_accessibility_activation();
         frames(cx);
