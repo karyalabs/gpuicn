@@ -27,10 +27,9 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Toast: an action runs once. Its notice stays on screen while it fades, and a second press there, as in a double-click on "Undo", ran the action again. An action may also push a new notice with the ID of its own, as "Retry" does with "Retrying…": the new one was dismissed at once.
 - Drawer: swiped away and opened again before it had left, a drawer comes back to where it rests. It stayed where the swipe let go of it, partly off screen and dimmed.
 - Dialog: a press on the backdrop closes it wherever keyboard focus is. With focus outside the dialog, such as on a notification just pressed, or on a control that has since gone, the press did nothing.
-- Embed: a very wide or very tall image keeps at least one pixel on its short side, inside the largest box an image takes.
-- CLI: `gpuicn --registry <one> theme set` and `theme import` no longer save that registry into gpuicn.toml. `--registry` is for one run.
+- Embed: a very wide or very tall image keeps at least one pixel on its short side, inside the largest box an image takes. A 4000 by 2 strip was 0 pixels high.
+- CLI: `gpuicn --registry <one> theme set` and `theme import` no longer save that registry into gpuicn.toml: there it is for that run only.
 - CLI: `gpuicn remove` also takes out a declaration the app rewrote, such as `pub(crate) mod kbd;` or one with a comment after it. It deleted the file and left the line, so the app no longer compiled.
-- CLI: `gpuicn --registry <relative path> new <app>` writes the registry's full path into the new app. A relative one pointed inside the new app, where neither `new` nor the `init` it suggested could find it.
 - CLI: `gpuicn init --theme <file>` in an app that already has `assets/theme.css` stops before it writes anything, and says what to do. It wrote a gpuicn.toml that said the theme was imported, then failed with "File exists".
 - CLI: `gpuicn init --output <dir>` in an app whose gpuicn.toml has another output says so. It was ignored.
 

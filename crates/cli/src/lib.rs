@@ -420,18 +420,13 @@ fn ensure_package_manifest(root: &Path) -> Result<()> {
     )
 }
 
-/// A local registry as an absolute path. gpuicn.toml resolves a relative
-/// one beside itself, which for `new` is inside the app being made.
-fn typed_here(registry: Option<String>) -> Result<Option<String>> {
-    registry
-        .map(|registry| {
-            if registry.contains("://") {
-                Ok(registry)
-            } else {
-                Ok(std::path::absolute(&registry)?.display().to_string())
-            }
-        })
-        .transpose()
+/// Whether two relative paths name one place: "./src/ui/" and "src/ui" do.
+fn same_place(a: &Path, b: &Path) -> bool {
+    fn parts(path: &Path) -> impl Iterator<Item = std::path::Component<'_>> {
+        path.components()
+            .filter(|part| *part != std::path::Component::CurDir)
+    }
+    parts(a).eq(parts(b))
 }
 
 /// The module a line of mod.rs declares, however the app rewrote it:
@@ -485,9 +480,8 @@ fn run(cli: Cli) -> Result<()> {
             {
                 *css = std::path::absolute(&*css)?.display().to_string();
             }
-            let registry = typed_here(cli.registry)?;
             let retry = init_command(
-                registry.as_deref(),
+                cli.registry.as_deref(),
                 &setup.output,
                 setup.crate_mode,
                 &setup.theme,
@@ -499,7 +493,7 @@ fn run(cli: Cli) -> Result<()> {
             } else {
                 "gpuicn init"
             };
-            init(&path.join("gpuicn.toml"), registry, setup, false)
+            init(&path.join("gpuicn.toml"), cli.registry, setup, false)
             .with_context(|| {
                 let command = if path.join("gpuicn.toml").exists() {
                     resume
@@ -719,7 +713,8 @@ fn init(
     }
     let config = read_config(path, registry)?;
     ensure!(
-        asked_output == config.output || asked_output == Path::new("src/ui"),
+        // Compared by components: "./src/widgets" and "src/widgets/" are one place.
+        same_place(&asked_output, &config.output) || asked_output == Path::new("src/ui"),
         "{} already sets output = \"{}\"; move the components and edit it there to change that",
         path.display(),
         config.output.display()
@@ -2278,21 +2273,12 @@ mod tests {
             "{error:#}"
         );
         assert!(!temp.path().join("src/widgets").exists());
-        Ok(())
-    }
-
-    /// `new` writes the registry into the new app's gpuicn.toml, where a
-    /// path relative to this directory would point somewhere else.
-    #[test]
-    fn new_keeps_a_local_registry_where_it_was_typed() -> Result<()> {
-        let here = std::env::current_dir()?;
-        assert_eq!(
-            typed_here(Some("reg".into()))?,
-            Some(here.join("reg").display().to_string())
+        // The same place, written another way, is not another output.
+        let error = run_in(&config, &["init", "--output", "./src/ui/"]).unwrap_err();
+        assert!(
+            !format!("{error:#}").contains("already sets output"),
+            "{error:#}"
         );
-        let url = "https://example.com/r";
-        assert_eq!(typed_here(Some(url.into()))?.as_deref(), Some(url));
-        assert_eq!(typed_here(None)?, None);
         Ok(())
     }
 

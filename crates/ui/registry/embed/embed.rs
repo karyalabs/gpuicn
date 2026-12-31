@@ -197,6 +197,10 @@ fn large_box(
         .id(id)
         .w(box_width)
         .max_w_full()
+        // In a card narrower than the box the shape would take the short
+        // side below a pixel again.
+        .min_w(px(1.))
+        .min_h(px(1.))
         .aspect_ratio(if thin {
             box_width / box_height
         } else {
@@ -1641,13 +1645,15 @@ mod tests {
         });
     }
 
-    struct Strip(u32, u32);
+    struct Strip(u32, u32, f32);
 
     impl Render for Strip {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div()
-                .w(px(600.))
-                .child(MessageEmbed::new("strip").image("missing.png", self.0, self.1))
+            div().w(px(self.2)).child(MessageEmbed::new("strip").image(
+                "missing.png",
+                self.0,
+                self.1,
+            ))
         }
     }
 
@@ -1656,8 +1662,8 @@ mod tests {
     #[gpui_kit::test]
     fn a_thin_strip_keeps_a_pixel_and_stays_in_the_box(cx: &mut TestAppContext) {
         cx.update(super::super::theme::init);
-        for (width, height) in [(4000, 2), (1, 10_000)] {
-            let (_, cx) = cx.add_window_view(move |_, _| Strip(width, height));
+        for (width, height, card) in [(4000, 2, 600.), (1, 10_000, 600.), (4000, 2, 120.)] {
+            let (_, cx) = cx.add_window_view(move |_, _| Strip(width, height, card));
             cx.update(|window, cx| window.draw(cx).clear(cx));
             let image = cx.debug_bounds("embed-image").unwrap().size;
             assert!(image.width >= px(1.) && image.height >= px(1.), "{image:?}");

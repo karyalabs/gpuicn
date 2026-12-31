@@ -298,6 +298,9 @@ pub struct ToastState {
     placement: ToastPlacement,
     inset: Option<(Pixels, Pixels)>,
     placement_insets: Vec<(ToastPlacement, (Pixels, Pixels))>,
+    /// Notices whose action or cancel button was pressed, until they are
+    /// gone or pushed again: they stay on screen while they fade.
+    pressed: Vec<SharedString>,
 }
 impl ToastState {
     /// Creates an empty notification queue and its focus handle.
@@ -310,7 +313,23 @@ impl ToastState {
             placement: ToastPlacement::default(),
             inset: None,
             placement_insets: Vec::new(),
+            pressed: Vec::new(),
         }
+    }
+    /// Dismisses a notice for a press on one of its buttons; `false` for a
+    /// second press while it fades, as in a double-click.
+    fn press(
+        &mut self,
+        id: &SharedString,
+        reason: NoticeDismissal,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.pressed.contains(id) {
+            return false;
+        }
+        self.pressed.push(id.clone());
+        self.dismiss_with(id, reason, cx);
+        true
     }
     /// Moves the stack to another corner or edge of the window. Notifications
     /// with a `Notice::placement` of their own stay where they are.
@@ -410,6 +429,7 @@ impl ToastState {
         cx: &mut App,
     ) {
         let timeout = notice.timeout;
+        self.pressed.retain(|pressed| *pressed != id);
         let stack = &mut self.stacks[index];
         let showing = stack.contains(&id);
         let replaced = stack
@@ -480,6 +500,7 @@ impl ToastState {
             }
             for (id, _) in &advance.removed {
                 stack.deadlines.retain(|(other, _)| other != id);
+                self.pressed.retain(|pressed| pressed != id);
             }
             if !advance.removed.is_empty() && stack.manager.is_empty() {
                 // An empty stack is not drawn, so it would never hear that the
@@ -581,16 +602,14 @@ impl ToastState {
                     .label(label)
                     .on_click(move |_, window, cx| {
                         // Dismissed first: the handler may push a notice
-                        // with this ID. A notice that is already leaving
-                        // still shows its buttons, and they do nothing.
-                        let live = state
-                            .update(cx, |state, cx| {
-                                let live = state.contains(&dismiss);
-                                state.dismiss_with(&dismiss, reason, cx);
-                                live
-                            })
+                        // with this ID. A pressed notice still shows its
+                        // buttons while it fades, and a second press there
+                        // does nothing. One that is fading because its time
+                        // ran out still takes its first press.
+                        let first = state
+                            .update(cx, |state, cx| state.press(&dismiss, reason, cx))
                             .unwrap_or(false);
-                        if live && let Some(handler) = &handler {
+                        if first && let Some(handler) = &handler {
                             handler(window, cx);
                         }
                     })
