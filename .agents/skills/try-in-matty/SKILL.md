@@ -6,8 +6,8 @@ description: Build, test and look at Matty with the gpuicn of this checkout, bef
 # Matty with this gpuicn
 
 Matty is the largest app on the crate. With both repositories side by
-side, and nothing uncommitted in Matty's `Cargo.toml` and `Cargo.lock` (the last
-line puts them back):
+side, and nothing uncommitted in Matty's `Cargo.lock` (the last line puts it
+back):
 
 ```sh
 cd ../matty

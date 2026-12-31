@@ -35,7 +35,7 @@ git status --short registry.json site/pages/r    # commit what changed
 ```
 
 If the lint says a count went down, lower that line of
-`crates/ui/tests/suite/registry_lint_baseline.txt`. Never raise one.
+`crates/ui/tests/suite/registry_lint_baseline.txt`. At zero, delete it. Never raise one.
 
 ## Does the copied source build in an app?
 

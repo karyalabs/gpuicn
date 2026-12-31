@@ -13,13 +13,15 @@ pins all three exactly (`=X`); this workspace has a range for gpui-icons only. O
 | | Files |
 | --- | --- |
 | GPUI Kit, GPUI, gpui-icons | `Cargo.toml`, `Cargo.lock`, `release-pins.toml` (version and commit), `crates/cli/templates/dependencies.toml`, `fixtures/registry-install/Cargo.toml` and its `Cargo.lock` |
-| the same, in words | the tables in `README.md` and `crates/ui/README.md`, the `gpui-kit` line in the second, `docs/registry.md`, `web/src/pages/introduction.astro` |
+| the same, in words | the table and the sentence under it in `README.md`, the table and the `gpui-kit` line in `crates/ui/README.md`, `docs/registry.md`, `web/src/pages/introduction.astro` |
 | Lucide, with gpui-icons | `release-pins.toml`, the icon count in `scripts/sync-catalog.mjs`, `web/src/pages/icons.astro` |
-| the web's nightly | `release-pins.toml` (`[wasm]`), `ci.yml`, `verify.yml`, `CONTRIBUTING.md` |
+| the web's nightly | `release-pins.toml` (`[wasm]`), `ci.yml`, `verify.yml`, `cloudflare.yml`, `CONTRIBUTING.md` |
 | Rust | `rust-toolchain.toml` and `release-pins.toml`; the minimum is `rust-version` in `Cargo.toml` and the fixture, `toolchain` of `new-apps` in `verify.yml` (only a release runs it), and the prose: `git grep -n -F 1.100` |
 
 The CLI's tests compare the template, the fixture, `docs/registry.md` and the
-pins. Nothing compares the rest. Find what is left with
+pins. CI compares `rust-toolchain.toml` with `release-pins.toml`, and
+`sync-catalog.mjs` the icon count. Nothing compares the prose, the workflows or the
+website. Find what is left by the old version, here the Kit's:
 
 ```sh
 git grep -n -F '1.1.0' -- ':!CHANGELOG.md' ':!docs/releases' ':!*.lock'

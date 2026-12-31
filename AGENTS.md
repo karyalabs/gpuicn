@@ -62,7 +62,8 @@ and is built against every merge here (`canary.yml`).
 ## Invariants
 
 - **Component source must work outside this crate.** An app gets the file and
-  reaches the rest through `super::`. So: no `pub(crate)` or `pub(super)` (use
+  reaches the rest through `super::`, which in crate mode (`gpuicn eject`) is the
+  published crate. So: no `pub(crate)` or `pub(super)` (use
   `#[doc(hidden)] pub`), no dependency that isn't in
   `crates/cli/templates/dependencies.toml`, and no dev-dependency in a file's own
   tests.
@@ -72,7 +73,7 @@ and is built against every merge here (`canary.yml`).
   say so in the changelog.
 - **Tokens, not literals.** Colors, sizes, radii, shadows and durations come from
   `UiTheme`; a component never asks for the theme's mode. The registry lint
-  finds raw colors, raw text sizes and `ThemeMode::Dark`, not radii, shadows,
+  finds raw colors, `text_size(px(` and `ThemeMode::Dark`, not other mode checks, radii, shadows,
   spacing or durations. Its baseline only goes down. [design.md](docs/design.md)
   has the table.
 - **Behavior comes from GPUI Kit**: focus, keys, dismissal, accessibility.
@@ -96,6 +97,9 @@ and is built against every merge here (`canary.yml`).
   `change-component`.
 - The minimum Rust (`rust-version`) is older than the toolchain. Pull requests
   build only the CLI with it; the component tests run on it after the merge. A newly stable library function can turn `main` red.
+- Trunk uses a `wasm-opt` it finds on `PATH`. With binaryen 132 the site builds
+  without an error and Chrome refuses to load it ("Invalid import kind 127"). Take
+  it off `PATH`, and Trunk fetches version 123, which works.
 - A line height of 1.0 with truncated text cuts the tails off g, p and y.
   `tests/suite/descenders.rs` checks the components that truncate.
 
