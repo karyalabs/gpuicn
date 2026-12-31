@@ -24,6 +24,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Lightbox: with a single image, Left and Right keep its zoom and place. They reset both.
 - Select and Combobox: the pointer crossing a row in the frame after `set_items` made the list shorter no longer panics.
 - Misspellings: a value the app sets, such as another conversation's draft, no longer keeps the old underlines on the new text until the next keystroke.
+- Toast: an action runs once. Its notice stays on screen while it fades, and a second press there, as in a double-click on "Undo", ran the action again. An action may also push a new notice with the ID of its own, as "Retry" does with "Retrying…": the new one was dismissed at once.
+- Drawer: swiped away and opened again before it had left, a drawer comes back to where it rests. It stayed where the swipe let go of it, partly off screen and dimmed.
+- Dialog: a press on the backdrop closes it wherever keyboard focus is. With focus outside the dialog, such as on a notification just pressed, or on a control that has since gone, the press did nothing.
+- Embed: a very wide or very tall image keeps at least one pixel on its short side, inside the largest box an image takes.
 
 
 ## 0.18.3

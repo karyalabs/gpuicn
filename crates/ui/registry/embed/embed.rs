@@ -187,12 +187,21 @@ fn large_box(
     max: (Pixels, Pixels),
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let (width, height) = (width.max(1) as f32, height.max(1) as f32);
-    let (box_width, _) = fit_within(width, height, max);
+    let (box_width, box_height) = fit_within(width, height, max);
+    // A long thin strip would round to nothing one way. It gets a pixel
+    // there and the box's own shape, which its real shape would stretch
+    // far past the cap.
+    let (box_width, box_height) = (box_width.max(px(1.)), box_height.max(px(1.)));
+    let thin = box_width <= px(1.) || box_height <= px(1.);
     div()
         .id(id)
         .w(box_width)
         .max_w_full()
-        .aspect_ratio(width / height)
+        .aspect_ratio(if thin {
+            box_width / box_height
+        } else {
+            width / height
+        })
         .flex_shrink_0()
 }
 
@@ -1630,6 +1639,30 @@ mod tests {
             );
             assert!(approve.bottom() <= bar.bottom(), "within the bar's height");
         });
+    }
+
+    struct Strip(u32, u32);
+
+    impl Render for Strip {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(600.))
+                .child(MessageEmbed::new("strip").image("missing.png", self.0, self.1))
+        }
+    }
+
+    /// A long thin strip keeps a row of pixels to see and click, and stays
+    /// inside the largest box an image takes.
+    #[gpui_kit::test]
+    fn a_thin_strip_keeps_a_pixel_and_stays_in_the_box(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        for (width, height) in [(4000, 2), (1, 10_000)] {
+            let (_, cx) = cx.add_window_view(move |_, _| Strip(width, height));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let image = cx.debug_bounds("embed-image").unwrap().size;
+            assert!(image.width >= px(1.) && image.height >= px(1.), "{image:?}");
+            assert!(image.height <= px(288.), "{image:?}");
+        }
     }
 
     #[gpui_kit::test]

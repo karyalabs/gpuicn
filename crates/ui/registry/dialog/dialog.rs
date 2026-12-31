@@ -194,7 +194,17 @@ pub fn dialog(
         .items_center()
         .justify_center()
         .p(t.space(4.))
-        .backdrop(dismiss_backdrop(cx).opacity(entrance))
+        // From the popup, not from wherever focus is: it may be on a
+        // notification, or on nothing once the focused control has gone, and
+        // Cancel from there never reaches this dialog.
+        .backdrop(
+            dialog_backdrop(cx)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    focus.dispatch_action(&gpui_kit::base::actions::Cancel, window, cx);
+                    cx.stop_propagation();
+                })
+                .opacity(entrance),
+        )
         .popup(popup)
         // Enter in an arbitrary child must not dismiss an unfinished form.
         .on_ok(|_, _, _| false)
@@ -537,6 +547,34 @@ mod tests {
             assert_eq!(popup.size.width, px(expected));
             assert_eq!(popup.center().x, viewport.width / 2.);
         }
+    }
+
+    /// Focus can be outside the dialog: on a notification's close button
+    /// just pressed, or on nothing after the focused control went away.
+    #[gpui_kit::test]
+    fn a_press_on_the_backdrop_closes_it_wherever_focus_is(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let handle = DialogHandle::new(true);
+        let (_, cx) = cx.add_window_view({
+            let handle = handle.clone();
+            move |_, _| SizedDialog {
+                handle,
+                width: None,
+            }
+        });
+        let draw = |cx: &mut gpui_kit::VisualTestContext| {
+            for _ in 0..3 {
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                cx.run_until_parked();
+            }
+        };
+        cx.update(|window, _| window.activate_window());
+        draw(cx);
+        cx.update(|window, cx| window.blur(cx));
+        draw(cx);
+        cx.simulate_click(gpui_kit::point(px(4.), px(4.)), gpui_kit::Modifiers::none());
+        draw(cx);
+        assert!(!handle.is_open());
     }
 
     struct LazyDialog {
