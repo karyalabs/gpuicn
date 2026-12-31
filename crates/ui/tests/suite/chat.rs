@@ -5,10 +5,10 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
-    MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    ScrollDelta, ScrollEvent, Styled as _, TestAppContext, VisualTestContext, Window, div, point,
-    px, size,
+    App, AppContext as _, Bounds, Context, Entity, EntityInputHandler as _,
+    InteractiveElement as _, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent, Styled as _,
+    TestAppContext, VisualTestContext, Window, div, point, px, size,
 };
 use gpuicn::{
     attachment::{Attachment, AttachmentStatus, attachment_group},
@@ -900,6 +900,51 @@ fn composer_autocompletes_submits_and_hands_keys_to_the_app(cx: &mut TestAppCont
             assert_eq!(state.value(cx), "make it **bold**!");
             assert!(!state.is_composing(window, cx));
         });
+    });
+}
+
+/// Marks `text` in the editor, as an input method does before it commits.
+fn compose(cx: &mut VisualTestContext, state: &Entity<ComposerState>, text: &str) {
+    cx.update(|window, cx| {
+        let input = state.read(cx).input().clone();
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(None, text, None, window, cx)
+        });
+        assert!(state.update(cx, |state, cx| state.is_composing(window, cx)));
+    });
+    cx.run_until_parked();
+}
+
+/// A Korean keyboard keeps the last syllable marked until the next one, so a
+/// name is picked, or a word made bold, while text is still marked.
+#[gpui_kit::test]
+fn composer_edits_leave_marked_text_whole(cx: &mut TestAppContext) {
+    let (state, _, cx) = open_people(cx, 3);
+    compose(cx, &state, "김");
+    cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            assert!(state.is_autocomplete_open());
+            state.accept(1, window, cx);
+            assert_eq!(state.value(cx), "@1 ");
+            assert!(!state.is_composing(window, cx));
+        })
+    });
+
+    compose(cx, &state, "안녕");
+    cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            state.wrap_selection("**", "**", window, cx);
+            assert_eq!(state.value(cx), "@1 안녕****");
+            assert_eq!(state.selection(cx), 11..11);
+        })
+    });
+
+    compose(cx, &state, "요");
+    cx.update(|window, cx| {
+        state.update(cx, |state, cx| {
+            state.insert("👋", window, cx);
+            assert_eq!(state.value(cx), "@1 안녕**요👋**");
+        })
     });
 }
 

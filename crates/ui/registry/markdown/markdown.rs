@@ -36,7 +36,7 @@ use gpui_icons::{LucideIcon, lucide};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 use super::embed::{ImagePlaceholder, placeholder_in_box};
-use super::theme::{UiText, UiTheme, locale};
+use super::theme::{UiText, UiTheme, locale, locale::DirectionalStyled as _};
 use super::tooltip::{AnchoredTooltip as _, text_tooltip};
 
 /// Renders Markdown with Nova typography, code blocks, quotes and tables.
@@ -73,7 +73,9 @@ pub fn markdown_with(
         .border_color(colors.border)
         .bg(colors.muted.opacity(0.5))
         .font_family(theme.fonts.mono.clone())
-        .text_size(theme.text(13.));
+        .text_size(theme.text(13.))
+        // Code reads from the left in every language.
+        .text_left();
     // A named code theme brings its own surface, so its colors stay legible.
     if let Some((background, foreground)) = theme.code_theme.surface() {
         code_block = code_block.bg(background).text_color(foreground);
@@ -123,9 +125,9 @@ pub fn markdown_with(
         // marks it as a quote.
         .blockquote_style(
             StyleRefinement::default()
-                .border_l_2()
+                .border_start_2(theme.direction)
                 .border_color(colors.border)
-                .pl(theme.space(3.))
+                .padding_start(theme.direction, theme.space(3.))
                 .text_color(colors.foreground),
         )
         .list_style(StyleRefinement::default().text_color(colors.muted_foreground))

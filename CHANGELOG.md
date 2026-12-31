@@ -10,6 +10,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 - Composer: `ComposerState::set_aria_label` names the text field for screen readers, which call every composer "Message" otherwise. An app with a message box and a reply box on screen can tell them apart.
 
+### Fixed
+
+- Markdown: in right-to-left layouts a code block still reads from the left, where its lines were pushed right and cut off, and a quote's rule is on the right.
+- Resizable: in right-to-left layouts the first pane is on the right, and dragging or pressing an arrow moves the handle the way it points. It stayed left to right.
+- Composer: picking a suggestion, `wrap_selection` and `insert` keep text that an input method is still composing. A Korean keyboard holds the last syllable that way, so clicking a name in the list after "@김" left "@@name", and Bold replaced the syllable.
+
 ## 0.18.3
 
 ### Added
