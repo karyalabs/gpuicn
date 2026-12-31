@@ -32,6 +32,11 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - CLI: `gpuicn remove` also takes out a declaration the app rewrote, such as `pub(crate) mod kbd;` or one with a comment after it. It deleted the file and left the line, so the app no longer compiled.
 - CLI: `gpuicn init --theme <file>` in an app that already has `assets/theme.css` stops before it writes anything, and says what to do. It wrote a gpuicn.toml that said the theme was imported, then failed with "File exists".
 - CLI: `gpuicn init --output <dir>` in an app whose gpuicn.toml has another output says so. It was ignored.
+- Tooltip: Escape pressed while a tip still waits for its delay goes on to the app. The tip that was not on screen yet took the key, so a dialog needed a second Escape to close when the pointer rested on one of its buttons.
+- Sidebar: a press beside the phone-width sheet closes it wherever keyboard focus is, as a dialog's backdrop does.
+- Date and time picker: `HourCycle::for_locale` gives the 24-hour clock for French Canada (`fr-CA`). English Canada keeps AM and PM.
+- CLI: output piped into a reader that stops early, as in `gpuicn list | head -1`, ends the command quietly. It printed a panic.
+- CLI: a registry that is not there is reported as that, not as an unknown component with advice to run `gpuicn list`.
 
 
 ## 0.18.3

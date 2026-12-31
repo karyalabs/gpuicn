@@ -124,7 +124,8 @@ impl HourCycle {
         let twelve_hour_regions = [
             "us", "ca", "au", "nz", "in", "ph", "pk", "eg", "sa", "co", "mx", "bd", "my", "kr",
         ];
-        if twelve_hour_regions.contains(&region)
+        // The one region here whose languages differ: French Canada is 24-hour.
+        if (twelve_hour_regions.contains(&region) && (language, region) != ("fr", "ca"))
             || (region.is_empty() && ["en", "hi", "ar", "bn", "ko", "ur"].contains(&language))
         {
             Self::H12
@@ -705,6 +706,10 @@ mod tests {
         assert_eq!(HourCycle::for_locale("fr-x-us"), HourCycle::H23);
         assert_eq!(HourCycle::for_locale("ko"), HourCycle::H12);
         assert_eq!(HourCycle::for_locale("ko-KR"), HourCycle::H12);
+        // French Canada writes "14 h 30"; English Canada "2:30 p.m.".
+        assert_eq!(HourCycle::for_locale("fr-CA"), HourCycle::H23);
+        assert_eq!(HourCycle::for_locale("fr_CA.UTF-8"), HourCycle::H23);
+        assert_eq!(HourCycle::for_locale("en-CA"), HourCycle::H12);
         let time = CalendarTime::new(0, 5).unwrap();
         assert_eq!(time.label(HourCycle::H12), "12:05 AM");
         assert_eq!(time.label(HourCycle::H23), "00:05");

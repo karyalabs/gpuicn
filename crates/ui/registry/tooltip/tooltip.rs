@@ -81,6 +81,8 @@ impl EscapeDismissal {
             }
             let handle = window.window_handle();
             let shown = std::mem::take(&mut cx.global_mut::<Self>().shown);
+            // Only a tip on screen takes the key. One still waiting for its
+            // delay is dropped, and Escape goes on to the dialog behind it.
             let mut dismissed = false;
             for (owner, state) in shown {
                 if owner != handle {
@@ -90,10 +92,17 @@ impl EscapeDismissal {
                 state
                     .update(cx, |state, cx| {
                         if state.active {
-                            state.overlay.update(cx, |overlay, cx| overlay.hide(cx));
+                            let drawn = state.drawn;
+                            state.overlay.update(cx, |overlay, cx| {
+                                if drawn {
+                                    overlay.hide(cx);
+                                } else {
+                                    overlay.request_hide(window, cx);
+                                }
+                            });
                             state.active = false;
                             state.dismissed = true;
-                            dismissed = true;
+                            dismissed |= drawn;
                         }
                     })
                     .ok();
@@ -813,6 +822,58 @@ mod tests {
         visual.update(|window, cx| window.draw(cx).clear(cx));
         assert!(visual.debug_bounds("anchored-tooltip").is_none());
         assert!(renders.load(Ordering::Relaxed) > shown);
+    }
+
+    /// Escape closes what a person can see. A tip still waiting for its
+    /// delay is not on screen, and must not take the key from the dialog
+    /// its trigger is in.
+    #[gpui_kit::test]
+    fn escape_before_the_tip_shows_goes_to_the_app(cx: &mut TestAppContext) {
+        struct Probe(gpui_kit::FocusHandle, Rc<Cell<usize>>);
+        impl Render for Probe {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let escapes = self.1.clone();
+                let button = Button::new("help").size(px(100.)).child("Help");
+                div()
+                    .size_full()
+                    .track_focus(&self.0)
+                    .on_key_down(move |event, _, _| {
+                        if event.keystroke.key == "escape" {
+                            escapes.set(escapes.get() + 1);
+                        }
+                    })
+                    .child(tooltip("tip", "Help", button, window, cx))
+            }
+        }
+        cx.update(super::super::theme::init);
+        let escapes = Rc::new(Cell::new(0));
+        let counter = escapes.clone();
+        let (view, visual) = cx.add_window_view(move |_, cx| Probe(cx.focus_handle(), counter));
+        visual.update(|window, cx| {
+            window.activate_window();
+            view.read(cx).0.clone().focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        let inside = gpui_kit::point(px(10.), px(10.));
+        visual.simulate_mouse_move(inside, None, Modifiers::default());
+        visual.simulate_keystrokes("escape");
+        assert_eq!(escapes.get(), 1, "nothing was showing");
+        // The tip that was waiting does not show after all.
+        visual.executor().advance_clock(Duration::from_millis(550));
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(visual.debug_bounds("tooltip-label").is_none());
+
+        // One that shows takes the key, as before.
+        visual.simulate_mouse_move(
+            gpui_kit::point(px(300.), px(300.)),
+            None,
+            Modifiers::default(),
+        );
+        show_at(visual, inside);
+        assert!(visual.debug_bounds("tooltip-label").is_some());
+        visual.simulate_keystrokes("escape");
+        assert!(visual.debug_bounds("tooltip-label").is_none());
+        assert_eq!(escapes.get(), 1, "the tip took it");
     }
 
     #[gpui_kit::test]
