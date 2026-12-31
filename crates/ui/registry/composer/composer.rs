@@ -492,6 +492,7 @@ impl ComposerState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.end_composition(window, cx);
         let text = text.into();
         self.input
             .update(cx, |input, cx| input.replace(text, window, cx));
@@ -507,6 +508,7 @@ impl ComposerState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.end_composition(window, cx);
         let range = self.selection(cx);
         let value = self.value(cx);
         let selected = value.get(range.clone()).unwrap_or_default();
@@ -531,6 +533,13 @@ impl ComposerState {
         self.input.update(cx, |input, cx| {
             input.marked_text_range(window, cx).is_some()
         })
+    }
+
+    /// Keeps what an input method is composing as it stands. An edit made
+    /// while text is marked would replace that text and not the selection.
+    fn end_composition(&self, window: &mut Window, cx: &mut App) {
+        self.input
+            .update(cx, |input, cx| input.unmark_text(window, cx));
     }
 
     /// Focuses the editor.
@@ -625,6 +634,7 @@ impl ComposerState {
         };
         let value = suggestion.value;
         self.suggestions.clear();
+        self.end_composition(window, cx);
         self.input.update(cx, |input, cx| {
             input.set_selected_range(range.clone(), cx);
             input.replace(format!("{value} "), window, cx);

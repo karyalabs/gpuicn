@@ -4,6 +4,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Fixed
+
+- Composer: picking a suggestion, `wrap_selection` and `insert` keep text that an input method is still composing. A Korean keyboard holds the last syllable that way, so clicking a name in the list after "@김" left "@@name", and Bold replaced the syllable.
+
 ## 0.18.3
 
 ### Added
