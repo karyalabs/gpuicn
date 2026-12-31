@@ -321,6 +321,23 @@ struct Metadata {
 
 /// Runs the CLI with the process arguments and exits on error.
 pub fn main() {
+    // `gpuicn list | head -1`: the reader closes the pipe, the next
+    // `println!` panics, and the standard hook prints a crash report. The
+    // command ends quietly instead, with the code a shell gives a program
+    // stopped by a closed pipe.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let message = panic
+            .payload()
+            .downcast_ref::<String>()
+            .map_or("", String::as_str);
+        if message.starts_with("failed printing to stdout")
+            && (message.contains("os error 32") || message.contains("os error 232"))
+        {
+            std::process::exit(141);
+        }
+        report(panic);
+    }));
     // `cargo gpuicn …` runs `cargo-gpuicn gpuicn …`; drop the subcommand name Cargo repeats.
     let mut args: Vec<_> = std::env::args_os().collect();
     if args.get(1).is_some_and(|arg| arg == "gpuicn")
@@ -810,6 +827,13 @@ fn unknown_component(source: &Source, name: &str) -> anyhow::Error {
             } else {
                 format!("; did you mean {}?", close.join(", "))
             }
+        }
+        // The registry itself is not there: the name may be fine.
+        Err(error) if error.downcast_ref::<Missing>().is_some() => {
+            return anyhow::anyhow!(
+                "{name:?} is not in {0}, and {0} has no registry.json to list what is; check `registry` in gpuicn.toml or --registry",
+                source.location
+            );
         }
         Err(_) => String::new(),
     };
@@ -2351,6 +2375,19 @@ mod tests {
         );
         assert!(message.contains("did you mean alert-dialog?"), "{message}");
         assert!(message.contains("gpuicn list"), "{message}");
+        // No registry there at all is not a mistyped name.
+        let nowhere = Source::new("no-such-registry", temp.path())?;
+        let message = format!(
+            "{:#}",
+            collect_files(&nowhere, &["button".into()], false)
+                .err()
+                .unwrap()
+        );
+        assert!(!message.contains("unknown component"), "{message}");
+        assert!(
+            message.contains("no-such-registry has no registry.json"),
+            "{message}"
+        );
         Ok(())
     }
     #[test]

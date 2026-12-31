@@ -1149,6 +1149,7 @@ impl RenderOnce for SidebarLayout {
             let id = part(&self.id, "sheet");
             let popup_focus = modal_focus::prepare(id.clone(), self.state.mobile_open, window, cx);
             let focus = modal_focus::ModalFocus::new(id.clone());
+            let backdrop_focus = popup_focus.clone();
             let popup = focus
                 .trap(div(), true)
                 .id(id)
@@ -1185,7 +1186,19 @@ impl RenderOnce for SidebarLayout {
                         cx,
                     );
                 })
-                .backdrop(dismiss_backdrop(cx))
+                // From the sheet, not from wherever focus is: Cancel from
+                // outside the sheet never reaches it.
+                .backdrop(dialog_backdrop(cx).on_mouse_down(
+                    gpui_kit::MouseButton::Left,
+                    move |_, window, cx| {
+                        backdrop_focus.dispatch_action(
+                            &gpui_kit::base::actions::Cancel,
+                            window,
+                            cx,
+                        );
+                        cx.stop_propagation();
+                    },
+                ))
                 .popup(
                     div()
                         .absolute()
@@ -1646,6 +1659,33 @@ mod sidebar_tests {
             assert!(!view.state.mobile_open);
             assert!(view.state.open);
             assert!(view.opener.is_focused(window));
+        })
+        .unwrap();
+
+        // A press beside the sheet closes it wherever keyboard focus is,
+        // here on nothing, as after the focused control went away.
+        cx.update_window(window.into(), |view, window, cx| {
+            let view = view.downcast::<View>().unwrap();
+            view.update(cx, |view, cx| {
+                view.state.mobile_open = true;
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+            window.blur(cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        let beside = cx
+            .update_window(window.into(), |_, window, _| {
+                let size = window.viewport_size();
+                gpui_kit::point(size.width - gpui_kit::px(4.), size.height / 2.)
+            })
+            .unwrap();
+        visual.simulate_click(beside, gpui_kit::Modifiers::none());
+        cx.update_window(window.into(), |view, window, cx| {
+            window.draw(cx).clear(cx);
+            let view = view.downcast::<View>().unwrap();
+            assert!(!view.read(cx).state.mobile_open);
         })
         .unwrap();
     }
