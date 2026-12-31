@@ -57,7 +57,8 @@ only the test file you touch.
 | `release-pins.toml` | every upstream version and hash |
 
 Karya's own chat app, [Matty](https://github.com/karyalabs/matty), uses the crate
-and is built against every merge here (`canary.yml`).
+and is built against every merge here (`canary.yml`; a newer merge cancels the
+run before it).
 
 ## Invariants
 
@@ -79,9 +80,10 @@ and is built against every merge here (`canary.yml`).
 - **Behavior comes from GPUI Kit**: focus, keys, dismissal, accessibility.
   Style and compose it, don't rewrite it.
 - **Handlers have fixed shapes** ([design.md](docs/design.md), "Handlers").
-- **Every component mirrors.** Lay rows out with `DirectionalStyled`
-  (`flex_row_in`, `padding_start`) and give an arrow key the way it points on
-  screen ([theming.md](docs/theming.md)).
+- **Components mirror** in right-to-left layouts, except what
+  [theming.md](docs/theming.md) lists. Lay rows out with `DirectionalStyled`
+  (`flex_row_in`, `padding_start`) and read arrow keys through
+  `Direction::logical_key`.
 - **Application data stays with the app**: no fetching, routing or persistence
   ([CONTEXT.md](CONTEXT.md)).
 - **Commit what is generated** (`registry.json`, `site/pages/r`) with the change
@@ -103,10 +105,11 @@ and is built against every merge here (`canary.yml`).
 - Trunk uses a `wasm-opt` it finds on `PATH`. With binaryen 132 the site builds
   without an error and Chrome refuses to load it ("Invalid import kind 127"). Take
   it off `PATH`, and Trunk fetches version 123, which works.
-- A press beside a popup sends `Cancel` from the focused control when that is
-  inside it, so that an open list or the app's own guard answers first, and from the
-  popup when it is not (`dialog.rs`). Always from the popup skips the guard;
-  always from the focus does nothing when a notification has it.
+- A press on the backdrop of a dialog or of the sidebar's sheet sends `Cancel`
+  from the focused control when that is inside it, so that an open list or the
+  app's own guard answers first, and from the popup when it is not
+  (`dialog.rs`; not `dismiss_backdrop`, which has only the first half). Popovers,
+  menus and drawers close in their own ways.
 - What fades out still takes presses. An action on it must run once.
 - A line height of 1.0 with truncated text cuts the tails off g, p and y.
   `tests/suite/descenders.rs` checks the components that truncate.
