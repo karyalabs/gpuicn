@@ -4,7 +4,7 @@
 //! emits resize intents. Panes keep their minimum size in small windows and the
 //! group becomes scrollable. Pass retained child entities for expensive content.
 
-use super::theme::UiTheme;
+use super::theme::{UiTheme, locale::DirectionalStyled as _};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::{
     AccessibleAction, Along, AnyElement, App, Axis, Bounds, DispatchPhase, ElementId, FocusHandle,
@@ -78,7 +78,8 @@ pub struct Resizable {
     on_resize: ResizeHandler,
 }
 impl Resizable {
-    /// Creates a horizontal (left/right) split. `label` names the resize handle
+    /// Creates a horizontal split, the first pane at the reading start: left,
+    /// or right in right-to-left layouts. `label` names the resize handle
     /// for assistive technology; `size` is the first pane's controlled size.
     /// Store the size from [`Resizable::on_resize`] and pass it back here.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, size: Pixels) -> Self {
@@ -95,12 +96,12 @@ impl Resizable {
             on_resize: Rc::new(|_, _, _| {}),
         }
     }
-    /// Sets the left (or top) pane.
+    /// Sets the pane at the reading start (or the top).
     pub fn first(mut self, first: impl IntoElement) -> Self {
         self.first = first.into_any_element();
         self
     }
-    /// Sets the right (or bottom) pane.
+    /// Sets the pane at the reading end (or the bottom).
     pub fn second(mut self, second: impl IntoElement) -> Self {
         self.second = second.into_any_element();
         self
@@ -195,6 +196,9 @@ impl RenderOnce for Resizable {
         let keyboard_resize = self.on_resize.clone();
         let accessibility_resize = self.on_resize;
         let horizontal = axis == Axis::Horizontal;
+        let dir = theme.direction;
+        // The first pane grows as the pointer moves away from its own side.
+        let growth = if horizontal && dir.is_rtl() { -1. } else { 1. };
         let handle_id = ElementId::NamedChild(Arc::new(self.id.clone()), "handle".into());
         let handle = div()
             .id(handle_id)
@@ -259,7 +263,7 @@ impl RenderOnce for Resizable {
                 } else {
                     8.
                 };
-                let key = event.keystroke.key.as_str();
+                let key = dir.logical_key(event.keystroke.key.as_str());
                 let next = match key {
                     "left" if horizontal => first_size - step,
                     "right" if horizontal => first_size + step,
@@ -314,7 +318,9 @@ impl RenderOnce for Resizable {
         let panes = div()
             .flex()
             .flex_shrink_0()
-            .when(horizontal, |el| el.w_full().min_w(least).h_full())
+            .when(horizontal, |el| {
+                el.mirror_row(dir).w_full().min_w(least).h_full()
+            })
             .when(!horizontal, |el| {
                 el.flex_col().h_full().min_h(least).w_full()
             })
@@ -400,9 +406,8 @@ impl RenderOnce for Resizable {
                                 first_limits,
                                 second_limits,
                             );
-                            let next = (drag.size + f32::from(event.position.along(axis))
-                                - drag.start)
-                                .clamp(low, high);
+                            let moved = f32::from(event.position.along(axis)) - drag.start;
+                            let next = (drag.size + moved * growth).clamp(low, high);
                             if next != drag.told {
                                 move_state.update(cx, |state, _| {
                                     if let Some(drag) = &mut state.drag {
@@ -875,6 +880,36 @@ mod interaction_tests {
         assert_eq!(size(cx, &window), px(160.));
         visual.simulate_keystrokes("end");
         assert_eq!(size(cx, &window), px(400.));
+    }
+
+    /// From right to left the first pane is on the right, and grows as the
+    /// handle goes left.
+    #[gpui_kit::test]
+    fn a_right_to_left_split_starts_at_the_right(cx: &mut TestAppContext) {
+        use super::super::theme::locale::{Direction, set_direction};
+        cx.update(super::super::theme::init);
+        cx.update(|cx| set_direction(cx, Direction::Rtl));
+        let window = cx.add_window(|_, _| View {
+            size: px(200.),
+            escaped: false,
+        });
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        for _ in 0..2 {
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        let handle = visual.debug_bounds("resizable-handle").unwrap().center();
+        assert_eq!(handle.x, px(700. - 200. - HANDLE / 2.));
+        visual.simulate_mouse_down(handle, MouseButton::Left, Modifiers::default());
+        let left = point(handle.x - px(80.), handle.y);
+        visual.simulate_mouse_move(left, Some(MouseButton::Left), Modifiers::default());
+        visual.simulate_mouse_up(left, MouseButton::Left, Modifiers::default());
+        assert_eq!(size(cx, &window), px(280.));
+        visual.simulate_keystrokes("left");
+        assert_eq!(size(cx, &window), px(288.));
+        visual.simulate_keystrokes("right right");
+        assert_eq!(size(cx, &window), px(272.));
+        visual.simulate_keystrokes("home");
+        assert_eq!(size(cx, &window), px(160.));
     }
 }
 
