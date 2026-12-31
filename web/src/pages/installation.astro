@@ -54,13 +54,16 @@ import { registry, release, releaseSource } from "../lib/release"
     <Code code={`cargo install gpuicn-cli --version ${release.slice(1)} --locked`} lang="bash" />
     <div class="text">
       <p>
-        Then, from the app root, write <code>gpuicn.toml</code> against the registry for the same
-        release:
+        Then, from the app root, run <code>init</code> against the registry for the same release.
+        It writes <code>gpuicn.toml</code> and sets the app up with its dependencies, the fonts, the
+        theme, Button and, in place of an untouched <code>cargo new</code> one,
+        <code>src/main.rs</code>. Steps 3 to 5 go through what it wrote, and running them again is
+        safe.
       </p>
     </div>
     <Code code={`gpuicn --registry ${registry} init`} lang="bash" />
     <div class="text">
-      <p>The file it writes:</p>
+      <p>Its <code>gpuicn.toml</code>:</p>
     </div>
     <Code
       code={`version = 2\nregistry = "${registry}"\noutput = "src/ui"\n\n[theme]\nbase_color = "neutral"\nappearance = "system"`}
