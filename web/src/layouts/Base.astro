@@ -14,6 +14,8 @@ interface Props {
   bare?: boolean
   /** The front page: the header floats over its colour fields. */
   home?: boolean
+  /** Keeps the page out of search engines; it then names no canonical address. */
+  noindex?: boolean
 }
 
 const {
@@ -21,6 +23,7 @@ const {
   description = `Components for GPUI, installed as Rust source you own. ${components.length} components, the complete Lucide icon library, and live previews rendered by GPUI.`,
   bare = false,
   home = false,
+  noindex = false,
 } = Astro.props
 const fullTitle = title ? `${title} · gpuicn` : "gpuicn · Components for GPUI, installed as source"
 const canonical = new URL(Astro.url.pathname, Astro.site)
@@ -38,7 +41,7 @@ const accentCss = accents
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
     <link rel="icon" type="image/png" sizes="32x32" href={u("/favicon-panels.png")} />
     <link rel="apple-touch-icon" sizes="180x180" href={u("/apple-touch-icon-panels.png")} />
     <link rel="preload" href={u("/type/Geist-Regular.woff2")} as="font" type="font/woff2" crossorigin />
