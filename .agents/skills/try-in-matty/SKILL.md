@@ -5,7 +5,9 @@ description: Build, test and look at Matty with the gpuicn of this checkout, bef
 
 # Matty with this gpuicn
 
-Matty is the largest app on the crate. With both repositories side by side:
+Matty is the largest app on the crate. With both repositories side by
+side, and nothing uncommitted in Matty's `Cargo.toml` and `Cargo.lock` (the last
+line puts them back):
 
 ```sh
 cd ../matty
@@ -20,7 +22,7 @@ git checkout Cargo.lock
 - The version here must still be the one Matty pins (`gpuicn = "=X"`), or Cargo
   ignores the patch and says so in a warning. On a release branch use
   `python3 scripts/matty-consumer.py ../matty <version> --candidate`, which edits
-  Matty's manifest; undo it with `git checkout` there.
+  Matty's manifest; undo it with `git checkout Cargo.toml Cargo.lock` there.
 - Two copies of GPUI in the errors ("expected `gpui::App`, found `gpui::App`")
   mean the two repositories pin different GPUI Kits. Use a Matty branch with the
   new Kit (skill `bump-gpui-kit`).

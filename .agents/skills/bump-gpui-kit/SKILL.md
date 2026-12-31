@@ -5,19 +5,21 @@ description: Move gpuicn to a new GPUI Kit, GPUI, gpui-icons or Rust version, in
 
 # Moving an upstream pin
 
-GPUI Kit, GPUI and gpui-icons share types, so they move together and are pinned
-exactly (`=X`). Order: gpui-icons is released first, then gpuicn, then Matty.
+GPUI Kit, GPUI and gpui-icons share types, so they move together. What an app gets
+pins all three exactly (`=X`); this workspace has a range for gpui-icons only. Order: gpui-icons is released first, then gpuicn, then Matty.
 
 ## Where a pin is written
 
 | | Files |
 | --- | --- |
 | GPUI Kit, GPUI, gpui-icons | `Cargo.toml`, `Cargo.lock`, `release-pins.toml` (version and commit), `crates/cli/templates/dependencies.toml`, `fixtures/registry-install/Cargo.toml` and its `Cargo.lock` |
-| the same, in words | the tables and the `gpui-kit` line in `README.md` and `crates/ui/README.md`, `docs/registry.md`, `web/src/pages/introduction.astro` |
-| Rust | `rust-toolchain.toml` and `release-pins.toml`; the minimum is `rust-version` in `Cargo.toml` and the fixture, the compatibility tables and `CONTRIBUTING.md` |
+| the same, in words | the tables in `README.md` and `crates/ui/README.md`, the `gpui-kit` line in the second, `docs/registry.md`, `web/src/pages/introduction.astro` |
+| Lucide, with gpui-icons | `release-pins.toml`, the icon count in `scripts/sync-catalog.mjs`, `web/src/pages/icons.astro` |
+| the web's nightly | `release-pins.toml` (`[wasm]`), `ci.yml`, `verify.yml`, `CONTRIBUTING.md` |
+| Rust | `rust-toolchain.toml` and `release-pins.toml`; the minimum is `rust-version` in `Cargo.toml` and the fixture, `toolchain` of `new-apps` in `verify.yml` (only a release runs it), and the prose: `git grep -n -F 1.100` |
 
-The CLI's tests compare the template, the fixture and the pins. Nothing compares
-the prose. Find what is left with
+The CLI's tests compare the template, the fixture, `docs/registry.md` and the
+pins. Nothing compares the rest. Find what is left with
 
 ```sh
 git grep -n -F '1.1.0' -- ':!CHANGELOG.md' ':!docs/releases' ':!*.lock'

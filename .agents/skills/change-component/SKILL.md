@@ -13,8 +13,9 @@ cargo xtask new-component rating --category forms --title "Rating" \
 ```
 
 It writes the module, its line in `crates/ui/src/lib.rs`, the entry in
-`registry.toml`, a usage example, a preview and a platform note, and every gate
-passes from there. Categories are the `[[categories]]` ids in `registry.toml`.
+`registry.toml`, a usage example, a preview and a platform note
+(`docs/parity/<name>.md`). Then raise the number of components in `README.md` and
+`crates/ui/README.md`: `sync-catalog.mjs` fails until both are right. Categories are the `[[categories]]` ids in `registry.toml`.
 
 ## Any change
 
@@ -42,6 +43,7 @@ Only a release checks this, so do it when a file gained a dependency, an import
 from another component, or tests of its own:
 
 ```sh
+git clean -fdX fixtures/registry-install    # an older copy would be kept and tested
 cli() { cargo run -q -p gpuicn-cli --locked -- --config fixtures/registry-install/gpuicn.toml "$@"; }
 GPUICN_RELEASE="$PWD" cli --registry ../../site/pages/r init
 cli add --all
@@ -51,7 +53,8 @@ git clean -fdX fixtures/registry-install
 ```
 
 On macOS add `--features gpui_platform/runtime_shaders` to the last two Cargo
-commands. Git ignores what this writes into the fixture. The `registry-install`
+commands. Git ignores what this writes into the fixture, and
+`git clean` removes all of it, the fixture's build and `gpuicn.toml` included. The `registry-install`
 job in `.github/workflows/verify.yml` does more: the stock shadcn CLI, byte for
 byte.
 

@@ -22,11 +22,11 @@ registry lint and a step in CI refuse it.
 ## Generated files are committed
 
 `registry.json` and `site/pages/r` change with every edit to a component and make
-its diff longer. The CLI and the shadcn CLI read them from a release's tag over
-plain HTTP, so they have to be in the tree. CI rebuilds them and fails when they
+its diff longer. The CLI and the shadcn CLI read them from a release's tag as
+plain files, so they have to be in the tree. CI rebuilds them and fails when they
 differ.
 
-## `=` in front of every upstream version
+## Apps get GPUI and GPUI Kit at an exact version
 
 A library should accept a range. GPUI's types cross the boundary between this
 crate, GPUI Kit and the app, and two versions of GPUI in one build give two
@@ -38,8 +38,9 @@ Cargo.
 GPUI Kit has styled buttons, menus and dialogs, and wrapping them would save most
 of this code. gpuicn takes behavior from `gpui_kit::base` (focus, keys,
 dismissal, roles) and draws by itself, because the source is meant to be read and
-changed in an app. A wrapper leaves nothing to change. The exceptions, Markdown
-text and the carousel, are large pieces with little of their own look.
+changed in an app. A wrapper leaves nothing to change. The exceptions are
+large pieces with little look of their own: Markdown text, the carousel, the
+message scroller, the diff view, and the native text menu and title bar.
 
 ## Handlers get a reference to a `bool`
 
@@ -49,7 +50,8 @@ guessed from any other. The registry lint checks it.
 
 ## The minimum Rust isn't tested on pull requests
 
-CI tests with the newest toolchain, and with `rust-version` only after the merge.
+CI runs the tests with the pinned toolchain. On `rust-version` a pull request
+builds only the CLI, and the tests run after the merge.
 That lets a pull request merge and turn `main` red. It happens rarely, takes
 minutes to fix forward, and would hold up every pull request
 ([ci.md](ci.md)). Every release runs it first.

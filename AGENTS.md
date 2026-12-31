@@ -26,7 +26,8 @@ sudo apt-get install -y clang pkg-config libfontconfig1-dev libxcb1-dev \
 | rebuild the registry | `cargo run -p gpuicn-cli --locked -- build` |
 | check previews, usage, API docs and platform notes | `bun scripts/sync-catalog.mjs` |
 
-What a pull request checks (on macOS; the feature is harmless elsewhere):
+Most of what a pull request checks (the feature is for macOS and harmless
+elsewhere):
 
 ```sh
 cargo fmt --all -- --check
@@ -71,8 +72,9 @@ and is built against every merge here (`canary.yml`).
   say so in the changelog.
 - **Tokens, not literals.** Colors, sizes, radii, shadows and durations come from
   `UiTheme`; a component never asks for the theme's mode. The registry lint
-  checks this, and its baseline only goes down. [design.md](docs/design.md) has
-  the table.
+  finds raw colors, raw text sizes and `ThemeMode::Dark`, not radii, shadows,
+  spacing or durations. Its baseline only goes down. [design.md](docs/design.md)
+  has the table.
 - **Behavior comes from GPUI Kit**: focus, keys, dismissal, accessibility.
   Style and compose it, don't rewrite it.
 - **Handlers have fixed shapes** ([design.md](docs/design.md), "Handlers").
@@ -81,7 +83,7 @@ and is built against every merge here (`canary.yml`).
 - **Commit what is generated** (`registry.json`, `site/pages/r`) with the change
   that caused it. Never edit it by hand.
 - **Stock GPUI only.** Matty patches its GPUI; nothing here may need that.
-- **Upstream versions are exact and move together** (skill `bump-gpui-kit`).
+- **Upstream versions move together**, and what an app gets is exact (skill `bump-gpui-kit`).
 
 [docs/decisions.md](docs/decisions.md) says why some of these are so.
 
@@ -92,8 +94,8 @@ and is built against every merge here (`canary.yml`).
   (`verify.yml`). A file whose tests need something an app doesn't have passes
   every pull request and stops the release: run the check in the skill
   `change-component`.
-- The minimum Rust (`rust-version`) is older than the toolchain, and is tested
-  only on `main`. A newly stable library function can turn `main` red.
+- The minimum Rust (`rust-version`) is older than the toolchain. Pull requests
+  build only the CLI with it; the component tests run on it after the merge. A newly stable library function can turn `main` red.
 - A line height of 1.0 with truncated text cuts the tails off g, p and y.
   `tests/suite/descenders.rs` checks the components that truncate.
 
@@ -101,9 +103,10 @@ and is built against every merge here (`canary.yml`).
 
 - A visible change comes with before and after pictures in light and dark
   ([design.md](docs/design.md), "Evidence").
-- A new component needs evidence that people want it, native behavior, and
-  somebody trying it before it ships.
-- Notes for the changelog go under `## Unreleased` in `CHANGELOG.md`.
+- A new component needs evidence of native interaction and performance, then
+  people trying it, before it is published ([CONTEXT.md](CONTEXT.md)).
+- Notes for the changelog go under `## Unreleased` at the top of `CHANGELOG.md`.
+  Add the heading when it is not there.
 - **Merging a version bump to `main` publishes to crates.io**, for good. Merging,
   releasing and changing secrets need the maintainer's yes.
 - Never weaken a lint, raise its baseline or skip a test to get a green check.
