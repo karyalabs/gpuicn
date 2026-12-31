@@ -1,6 +1,6 @@
 // Renders CHANGELOG.md into src/generated/changelog.json for the changelog page.
 import { readFileSync, writeFileSync } from "node:fs";
-import { safeLinks } from "./render-platform-notes.mjs";
+import { safeLinks, scrollTables } from "./render-platform-notes.mjs";
 
 const source = new URL("../../CHANGELOG.md", import.meta.url);
 
@@ -26,6 +26,7 @@ export function renderChangelog(markdown) {
       },
     })
     .on("h3", { element: (element) => element.setAttribute("class", "release__kind") })
+    .on("table", scrollTables)
     .on("a", safeLinks("https://github.com/karyalabs/gpuicn/blob/main/"))
     .transform(html);
   // Give each release heading an anchor, in document order.
