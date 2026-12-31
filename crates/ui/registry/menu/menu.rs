@@ -391,7 +391,7 @@ impl MenuState {
         self.pointer = point.is_some();
         // A second right-click finds focus on the menu itself: what had it
         // before the first one still gets it back.
-        if !(self.pointer && self.focus.is_focused(window) && self.return_focus.is_some()) {
+        if !(self.pointer && self.focus.is_focused(window)) {
             self.return_focus = if self.pointer {
                 window.focused(cx)
             } else {

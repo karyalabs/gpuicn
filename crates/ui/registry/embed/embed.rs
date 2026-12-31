@@ -163,11 +163,7 @@ fn fit_within(width: f32, height: f32, max: (Pixels, Pixels)) -> (Pixels, Pixels
     let scale = (f32::from(max.0) / width)
         .min(f32::from(max.1) / height)
         .min(1.);
-    // At least a pixel each way: a long thin strip would round to nothing.
-    (
-        px((width * scale).round().max(1.)),
-        px((height * scale).round().max(1.)),
-    )
+    (px((width * scale).round()), px((height * scale).round()))
 }
 
 /// The largest box a message attachment's image takes.

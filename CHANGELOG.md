@@ -20,7 +20,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Menu: a press on empty space closes a context menu and gives keyboard focus back to what had it. Focus stayed on the closed menu, so the next key went nowhere. A second right-click while the menu is open no longer loses the place to return to.
 - OTP field: pasting the code that is already there changes nothing. It emitted `OtpEvent::Complete` a second time, so an app that submits on it submitted twice.
 - Message: a copied message that starts with an issue number or a hashtag, such as "#1234 is fixed", stays on the line of its author and time. Only a real Markdown heading goes on the next line.
-- Markdown, Attachment and Embed: a very wide or very tall image keeps at least one pixel on its short side. A 4000 by 5 strip was given a box 0 pixels high, with nothing to see or click.
+- Markdown and Attachment: a very wide or very tall image keeps at least one pixel on its short side. A 4000 by 5 strip was given a box 0 pixels high, with nothing to see or click.
 - Lightbox: with a single image, Left and Right keep its zoom and place. They reset both.
 - Select and Combobox: the pointer crossing a row in the frame after `set_items` made the list shorter no longer panics.
 - Misspellings: a value the app sets, such as another conversation's draft, no longer keeps the old underlines on the new text until the next keystroke.
