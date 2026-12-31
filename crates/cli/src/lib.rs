@@ -831,7 +831,7 @@ fn unknown_component(source: &Source, name: &str) -> anyhow::Error {
         // The registry itself is not there: the name may be fine.
         Err(error) if error.downcast_ref::<Missing>().is_some() => {
             return anyhow::anyhow!(
-                "no registry at {} (it has no registry.json); check `registry` in gpuicn.toml or --registry",
+                "{name:?} is not in {0}, and {0} has no registry.json to list what is; check `registry` in gpuicn.toml or --registry",
                 source.location
             );
         }
@@ -2385,7 +2385,7 @@ mod tests {
         );
         assert!(!message.contains("unknown component"), "{message}");
         assert!(
-            message.contains("no registry at no-such-registry"),
+            message.contains("no-such-registry has no registry.json"),
             "{message}"
         );
         Ok(())
