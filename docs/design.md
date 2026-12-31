@@ -53,7 +53,7 @@ can only go down.
 - a test, in its own `#[cfg(test)]` module or in `crates/ui/tests/suite/catalog.rs`,
   that at least draws it in both themes (the lint lists untested files);
 - a catalog preview in `site/src/previews/<name>.rs`, listed in
-  `site/src/previews/mod.rs` and `site/src/gallery.rs`;
+  `site/src/previews/mod.rs`; the gallery takes its list from `registry.toml`;
 - a Usage example in `crates/ui/examples/usage.rs` that compiles against the
   crate and against the installed copy;
 - a parity note in `docs/parity/<name>.md`.

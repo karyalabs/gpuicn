@@ -1,0 +1,121 @@
+# Agent guide
+
+gpuicn is a set of UI components for GPUI that look like shadcn/ui and behave
+like a desktop app. People use it in two ways: they depend on the `gpuicn`
+crate, or they copy a component's source into their app with the `gpuicn` CLI
+and own it from then on. Most rules here come from the second way.
+
+## Set up
+
+Rust comes from `rust-toolchain.toml` through rustup, and `bun` runs the catalog
+scripts. On Debian or Ubuntu:
+
+```sh
+sudo apt-get install -y clang pkg-config libfontconfig1-dev libxcb1-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+```
+
+## Commands
+
+| To | Run |
+| --- | --- |
+| see every component, natively | `cargo run -p gpuicn-showcase` |
+| run one file of tests | `cargo test -p gpuicn --test suite keyboard::` |
+| check the design rules | `cargo test -p gpuicn --test suite registry_lint::` |
+| add a component everywhere it is named | `cargo xtask new-component <name> --category <id>` |
+| rebuild the registry | `cargo run -p gpuicn-cli --locked -- build` |
+| check previews, usage, API docs and platform notes | `bun scripts/sync-catalog.mjs` |
+
+What a pull request checks (on macOS; the feature is harmless elsewhere):
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --features gpui_platform/runtime_shaders -- -D warnings
+cargo test --workspace --locked --features gpui_platform/runtime_shaders
+cargo run -p gpuicn-cli --locked -- build
+bun scripts/sync-catalog.mjs
+git diff --exit-code -- registry.json site/pages/r
+python3 scripts/release-version.py check
+```
+
+It also compiles the previews for the web and builds the website
+([CONTRIBUTING.md](CONTRIBUTING.md) has those commands). While you work, run
+only the test file you touch.
+
+## Map
+
+| Path | What it is |
+| --- | --- |
+| `crates/ui/registry/<name>/<name>.rs` | a component's source, the one copy of it |
+| `crates/ui` | the `gpuicn` crate: includes the registry by `#[path]`, plus tests and `examples/usage.rs` |
+| `crates/ui/registry/theme` | tokens and the shared primitives: text, surfaces, focus, motion |
+| `registry.toml` | the list of components. `registry.json`, `site/pages/r`, the website's pages and the gallery's table are generated from it |
+| `crates/cli` | the `gpuicn` command |
+| `site/` | previews and the gallery app, native and WASM; `web/` is the website (Astro) |
+| `fixtures/registry-install` | an app that a release installs every component into |
+| `release-pins.toml` | every upstream version and hash |
+
+Karya's own chat app, [Matty](https://github.com/karyalabs/matty), uses the crate
+and is built against every merge here (`canary.yml`).
+
+## Invariants
+
+- **Component source must work outside this crate.** An app gets the file and
+  reaches the rest through `super::`. So: no `pub(crate)` or `pub(super)` (use
+  `#[doc(hidden)] pub`), no dependency that isn't in
+  `crates/cli/templates/dependencies.toml`, and no dev-dependency in a file's own
+  tests.
+- **Don't make one component need something new in another's file.**
+  `gpuicn add` keeps a file the app already has, so the old copy meets the new
+  caller. Put shared code in a new file, or accept it as a breaking change and
+  say so in the changelog.
+- **Tokens, not literals.** Colors, sizes, radii, shadows and durations come from
+  `UiTheme`; a component never asks for the theme's mode. The registry lint
+  checks this, and its baseline only goes down. [design.md](docs/design.md) has
+  the table.
+- **Behavior comes from GPUI Kit**: focus, keys, dismissal, accessibility.
+  Style and compose it, don't rewrite it.
+- **Handlers have fixed shapes** ([design.md](docs/design.md), "Handlers").
+- **Application data stays with the app**: no fetching, routing or persistence
+  ([CONTEXT.md](CONTEXT.md)).
+- **Commit what is generated** (`registry.json`, `site/pages/r`) with the change
+  that caused it. Never edit it by hand.
+- **Stock GPUI only.** Matty patches its GPUI; nothing here may need that.
+- **Upstream versions are exact and move together** (skill `bump-gpui-kit`).
+
+[docs/decisions.md](docs/decisions.md) says why some of these are so.
+
+## Gotchas
+
+- A new test file does nothing until it is named in `crates/ui/tests/suite/main.rs`.
+- `registry-install` and the WASM size check run only for a release
+  (`verify.yml`). A file whose tests need something an app doesn't have passes
+  every pull request and stops the release: run the check in the skill
+  `change-component`.
+- The minimum Rust (`rust-version`) is older than the toolchain, and is tested
+  only on `main`. A newly stable library function can turn `main` red.
+- A line height of 1.0 with truncated text cuts the tails off g, p and y.
+  `tests/suite/descenders.rs` checks the components that truncate.
+
+## Working rules
+
+- A visible change comes with before and after pictures in light and dark
+  ([design.md](docs/design.md), "Evidence").
+- A new component needs evidence that people want it, native behavior, and
+  somebody trying it before it ships.
+- Notes for the changelog go under `## Unreleased` in `CHANGELOG.md`.
+- **Merging a version bump to `main` publishes to crates.io**, for good. Merging,
+  releasing and changing secrets need the maintainer's yes.
+- Never weaken a lint, raise its baseline or skip a test to get a green check.
+- This repository is public. Use made-up data in previews and pictures.
+
+## Skills
+
+They live in `.agents/skills/`; `.claude/skills/` links to them.
+
+| Skill | For |
+| --- | --- |
+| `change-component` | adding or changing a component, and what to check |
+| `try-in-matty` | building Matty against this tree |
+| `bump-gpui-kit` | moving GPUI Kit, GPUI, gpui-icons or Rust |
+| `release-gpuicn` | cutting a release |
