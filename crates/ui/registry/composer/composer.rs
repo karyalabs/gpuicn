@@ -250,6 +250,7 @@ pub struct ComposerState {
     leading: Option<SuggestionSlot>,
     max_rows: usize,
     placeholder_color: Option<Rgba>,
+    aria_label: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -322,6 +323,7 @@ impl ComposerState {
             leading: None,
             max_rows,
             placeholder_color: None,
+            aria_label: None,
             _subscriptions: subscriptions,
         }
     }
@@ -397,6 +399,16 @@ impl ComposerState {
     pub fn set_placeholder_color(&mut self, color: Option<Rgba>, cx: &mut Context<Self>) {
         if self.placeholder_color != color {
             self.placeholder_color = color;
+            cx.notify();
+        }
+    }
+
+    /// Sets the accessible name, "Message" by default. A window with more than
+    /// one composer needs it to tell them apart, such as "Reply" in a thread.
+    pub fn set_aria_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let label = Some(label.into());
+        if self.aria_label != label {
+            self.aria_label = label;
             cx.notify();
         }
     }
@@ -751,7 +763,11 @@ impl Render for ComposerState {
         let dir = theme.direction;
         let textarea = Textarea::new(&self.input)
             .misspellings(&self.misspellings)
-            .aria_label(locale::text(cx, UiText::Message))
+            .aria_label(
+                self.aria_label
+                    .clone()
+                    .unwrap_or_else(|| locale::text(cx, UiText::Message)),
+            )
             .bordered(false)
             .when_some(self.placeholder_color, |textarea, color| {
                 textarea.placeholder_color(color)

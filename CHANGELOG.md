@@ -6,6 +6,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ## Unreleased
 
+### Added
+
+- Composer: `ComposerState::set_aria_label` names the text field for screen readers, which call every composer "Message" otherwise. An app with a message box and a reply box on screen can tell them apart.
+
 ### Fixed
 
 - Markdown: in right-to-left layouts a code block still reads from the left, where its lines were pushed right and cut off, and a quote's rule is on the right.

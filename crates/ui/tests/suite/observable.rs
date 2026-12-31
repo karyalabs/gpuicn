@@ -25,6 +25,7 @@ struct Screen {
     input: Entity<InputState>,
     notes: Entity<TextareaState>,
     composer: Entity<ComposerState>,
+    reply: Entity<ComposerState>,
     select: Entity<SelectState>,
     menu: Entity<MenuState>,
     command: Entity<CommandState>,
@@ -53,6 +54,7 @@ impl Render for Screen {
             .child(Input::new(&self.input).aria_label("Search"))
             .child(textarea(&self.notes).aria_label("Notes"))
             .child(Composer::new(&self.composer))
+            .child(Composer::new(&self.reply))
             .child(
                 hover_popover("profile", "Priya Nair, online")
                     .trigger("Priya")
@@ -74,6 +76,11 @@ fn interactive_components_report_their_role_and_name(cx: &mut TestAppContext) {
         input: cx.new(|cx| InputState::new(window, cx)),
         notes: cx.new(|cx| TextareaState::new(window, cx)),
         composer: cx.new(|cx| ComposerState::new(4, window, cx)),
+        reply: cx.new(|cx| {
+            let mut reply = ComposerState::new(4, window, cx);
+            reply.set_aria_label("Reply in thread", cx);
+            reply
+        }),
         select: cx.new(|cx| SelectState::new([SelectItem::new("apple", "Apple")], window, cx)),
         menu: cx.new(|cx| MenuState::new([MenuItem::new("reply", "Reply")], cx)),
         command: cx
@@ -95,6 +102,7 @@ fn interactive_components_report_their_role_and_name(cx: &mut TestAppContext) {
         named("Search", Role::TextInput);
         named("Notes", Role::TextInput);
         named("Message", Role::TextInput);
+        named("Reply in thread", Role::TextInput);
         named("Priya Nair, online", Role::Button);
         named("general", Role::Button);
         named("#general", Role::ListBoxOption);
