@@ -281,7 +281,9 @@ impl RenderOnce for Tabs {
                     .border_color(colors.border)
             })
             .on_key_down(move |event, window, cx| {
+                // Home on the first one, say, moves nowhere and changes nothing.
                 if let Some(index) = focus.key(event, Some(gpui_kit::Axis::Horizontal), window, cx)
+                    && Some(index) != selected
                     && let Some(change) = &on_change
                 {
                     change(&values[index], window, cx);

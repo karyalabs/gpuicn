@@ -389,11 +389,15 @@ impl MenuState {
             return;
         }
         self.pointer = point.is_some();
-        self.return_focus = if self.pointer {
-            window.focused(cx)
-        } else {
-            None
-        };
+        // A second right-click finds focus on the menu itself: what had it
+        // before the first one still gets it back.
+        if !(self.pointer && self.focus.is_focused(window) && self.return_focus.is_some()) {
+            self.return_focus = if self.pointer {
+                window.focused(cx)
+            } else {
+                None
+            };
+        }
         if let Some(point) = point {
             self.anchor = Bounds::new(point, gpui_kit::size(gpui_kit::px(0.), gpui_kit::px(0.)));
         }
@@ -890,6 +894,9 @@ impl Render for MenuState {
                                     .any(|b| b.contains(&event.position))
                             {
                                 this.close(false, window, cx);
+                                // A press that focuses nothing would leave
+                                // focus on the closed menu, and keys nowhere.
+                                cx.defer_in(window, Self::focus_returned);
                                 if this.consume_dismissing_press
                                     && event.button == MouseButton::Left
                                     && !press::take_menu_trigger(event.position, cx)

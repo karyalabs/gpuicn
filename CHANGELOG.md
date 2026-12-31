@@ -15,6 +15,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Markdown: in right-to-left layouts a code block still reads from the left, where its lines were pushed right and cut off, and a quote's rule is on the right.
 - Resizable: in right-to-left layouts the first pane is on the right, and dragging or pressing an arrow moves the handle the way it points. It stayed left to right.
 - Composer: picking a suggestion, `wrap_selection` and `insert` keep text that an input method is still composing. A Korean keyboard holds the last syllable that way, so clicking a name in the list after "@김" left "@@name", and Bold replaced the syllable.
+- Virtual list and Tree: Page Down and Page Up stop at the last row they can when the row at the end of the page is disabled, such as a heading or a folder's "Loading…" row. They did nothing.
+- Radio group and Tabs: a key that lands on the option already chosen, such as Home on the first one, no longer calls `on_change`.
+- Menu: a press on empty space closes a context menu and gives keyboard focus back to what had it. Focus stayed on the closed menu, so the next key went nowhere. A second right-click while the menu is open no longer loses the place to return to.
+
 
 ## 0.18.3
 

@@ -658,10 +658,18 @@ impl VirtualListState {
             ),
             _ => return None,
         };
+        // Past the target first, then back from it towards the current row: a
+        // page that ends on a disabled row at the edge still moves.
+        let enabled = |i: &usize| !data.items[*i].disabled;
         let index = if reverse {
-            (0..=start).rev().find(|i| !data.items[*i].disabled)
+            (0..=start)
+                .rev()
+                .find(enabled)
+                .or_else(|| (start + 1..current.unwrap_or(0)).find(enabled))
         } else {
-            (start..count).find(|i| !data.items[*i].disabled)
+            (start..count)
+                .find(enabled)
+                .or_else(|| (current.map_or(0, |i| i + 1)..start).rev().find(enabled))
         }
         .or(current)?;
         let id = data.items[index].id.clone();
@@ -1271,6 +1279,53 @@ mod tests {
         draw(&mut cx);
         assert_eq!(state.focused(), Some(id(0)));
         // Let GPUI Kit's scrollbar idle timer release its runtime handle.
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, _| window.remove_window())
+            .unwrap();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn a_page_key_stops_at_the_last_row_it_can_when_the_edge_row_is_disabled() {
+        let dispatcher = gpui_kit::TestDispatcher::new(0);
+        let mut cx = TestAppContext::build(dispatcher.clone(), None);
+        cx.update(|cx| UiTheme::set(cx, UiTheme::neutral_light()));
+        let state = VirtualListState::new(
+            (0..40u64)
+                .map(|i| ListItem::new(("row", i), format!("Row {i}")).disabled(i == 0 || i == 39))
+                .collect(),
+        )
+        .unwrap();
+        let window = cx.add_window({
+            let state = state.clone();
+            move |_, _| View {
+                state,
+                activated: None,
+            }
+        });
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.simulate_resize(size(px(480.), px(320.)));
+        let draw = |cx: &mut TestAppContext| {
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+                .unwrap();
+        };
+        draw(&mut cx);
+        visual.simulate_click(point(px(60.), px(45.)), Modifiers::default());
+        assert_eq!(state.focused(), Some(id(1)));
+        // Enough pages to pass the end: the last one lands on the disabled
+        // row 39, and the row before it is the furthest a person can go.
+        for _ in 0..40 {
+            visual.simulate_keystrokes("pagedown");
+            draw(&mut cx);
+        }
+        assert_eq!(state.focused(), Some(id(38)));
+        for _ in 0..40 {
+            visual.simulate_keystrokes("pageup");
+            draw(&mut cx);
+        }
+        assert_eq!(state.focused(), Some(id(1)));
         cx.run_until_parked();
         cx.update_window(window.into(), |_, window, _| window.remove_window())
             .unwrap();
