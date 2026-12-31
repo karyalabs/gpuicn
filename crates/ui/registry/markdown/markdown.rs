@@ -597,7 +597,11 @@ pub fn markdown_image_box(width: u32, height: u32) -> (f32, f32) {
 pub fn markdown_image_box_within(width: u32, height: u32, largest: (f32, f32)) -> (f32, f32) {
     let (width, height) = (width.max(1) as f32, height.max(1) as f32);
     let scale = (largest.0 / width).min(largest.1 / height).min(1.);
-    ((width * scale).round(), (height * scale).round())
+    // At least a pixel each way: a long thin strip would round to nothing.
+    (
+        (width * scale).round().max(1.),
+        (height * scale).round().max(1.),
+    )
 }
 
 /// Resolves every Markdown image through the application, so nothing is
@@ -1736,6 +1740,9 @@ mod image_tests {
         assert_eq!(markdown_image_box(1200, 600), (360., 180.));
         assert_eq!(markdown_image_box(400, 800), (100., 200.));
         assert_eq!(markdown_image_box(64, 48), (64., 48.));
+        // A long thin strip keeps a row of pixels to see and click.
+        assert_eq!(markdown_image_box(4000, 5), (360., 1.));
+        assert_eq!(markdown_image_box(3, 4000), (1., 200.));
         assert_eq!(
             markdown_image_box_within(1920, 1080, (1200., 500.)),
             (889., 500.)

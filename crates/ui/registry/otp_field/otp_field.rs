@@ -86,7 +86,9 @@ fn pasted_value(current: &str, text: &str, length: usize) -> Option<String> {
         return None;
     }
     value.extend(digits.into_iter().take(room));
-    Some(value.into_iter().collect())
+    let value: String = value.into_iter().collect();
+    // The same code pasted again changes nothing and completes nothing.
+    (value != current).then_some(value)
 }
 
 #[derive(IntoElement)]
@@ -221,6 +223,8 @@ mod tests {
             Some("654321")
         );
         assert_eq!(pasted_value("123456", "7", 6), None);
+        // The same code again changes nothing, so nothing completes twice.
+        assert_eq!(pasted_value("123456", "123 456", 6), None);
         assert_eq!(pasted_value("", "code", 6), None);
     }
 }

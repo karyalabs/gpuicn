@@ -18,6 +18,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Virtual list and Tree: Page Down and Page Up stop at the last row they can when the row at the end of the page is disabled, such as a heading or a folder's "Loading…" row. They did nothing.
 - Radio group and Tabs: a key that lands on the option already chosen, such as Home on the first one, no longer calls `on_change`.
 - Menu: a press on empty space closes a context menu and gives keyboard focus back to what had it. Focus stayed on the closed menu, so the next key went nowhere. A second right-click while the menu is open no longer loses the place to return to.
+- OTP field: pasting the code that is already there changes nothing. It emitted `OtpEvent::Complete` a second time, so an app that submits on it submitted twice.
+- Message: a copied message that starts with an issue number or a hashtag, such as "#1234 is fixed", stays on the line of its author and time. Only a real Markdown heading goes on the next line.
+- Markdown, Attachment and Embed: a very wide or very tall image keeps at least one pixel on its short side. A 4000 by 5 strip was given a box 0 pixels high, with nothing to see or click.
+- Lightbox: with a single image, Left and Right keep its zoom and place. They reset both.
 
 
 ## 0.18.3

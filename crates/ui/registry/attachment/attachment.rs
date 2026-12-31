@@ -186,7 +186,11 @@ fn fit_within(width: f32, height: f32, max: (Pixels, Pixels)) -> (Pixels, Pixels
     let scale = (f32::from(max.0) / width)
         .min(f32::from(max.1) / height)
         .min(1.);
-    (px((width * scale).round()), px((height * scale).round()))
+    // At least a pixel each way: a long thin strip would round to nothing.
+    (
+        px((width * scale).round().max(1.)),
+        px((height * scale).round().max(1.)),
+    )
 }
 
 impl Styled for Attachment {
@@ -620,6 +624,9 @@ mod tests {
         assert_eq!(fit_within(1080., 1920., cap), (px(135.), px(240.)));
         // Small images keep their own size.
         assert_eq!(fit_within(120., 80., cap), (px(120.), px(80.)));
+        // A long thin strip keeps a row of pixels to see and click.
+        assert_eq!(fit_within(4000., 4., cap), (px(360.), px(1.)));
+        assert_eq!(fit_within(3., 4000., cap), (px(1.), px(240.)));
     }
 
     struct Column;
