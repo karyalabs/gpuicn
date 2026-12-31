@@ -464,6 +464,27 @@ fn declared_module(line: &str) -> Option<&str> {
     (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then_some(name)
 }
 
+/// mod.rs without the declarations of `modules`, and without the attributes
+/// and doc comments right above them: left behind, a `#[cfg(…)]` would apply
+/// to the next module.
+fn without_modules(text: &str, modules: &BTreeSet<&str>) -> String {
+    let mut kept = String::new();
+    let mut above = String::new();
+    for line in text.split_inclusive('\n') {
+        let code = line.trim();
+        if (code.starts_with("#[") && code.ends_with(']')) || code.starts_with("///") {
+            above.push_str(line);
+            continue;
+        }
+        let attached = std::mem::take(&mut above);
+        if declared_module(line).is_none_or(|module| !modules.contains(module)) {
+            kept.push_str(&attached);
+            kept.push_str(line);
+        }
+    }
+    kept + &above
+}
+
 fn config_root(config: &Path) -> Result<PathBuf> {
     Ok(config
         .parent()
@@ -527,10 +548,12 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Build { source, output } => build(&source, &output)?,
         command => {
-            // `--registry` is for this run: what a theme command saves keeps
-            // the registry gpuicn.toml has.
+            // `--registry` is for this run: what a theme command or `update`
+            // saves starts from the registry gpuicn.toml has.
             let saved_registry = match (&command, &cli.registry) {
-                (Command::Theme { .. }, Some(_)) => Some(read_config(&cli.config, None)?.registry),
+                (Command::Theme { .. } | Command::Update { .. }, Some(_)) => {
+                    Some(read_config(&cli.config, None)?.registry)
+                }
                 _ => None,
             };
             let config = read_config(&cli.config, cli.registry)?;
@@ -584,7 +607,21 @@ fn run(cli: Cli) -> Result<()> {
                     to,
                     overwrite,
                     dry_run,
-                } => update(&root, &cli.config, config, to, overwrite, dry_run)?,
+                } => {
+                    let (config, components) = match saved_registry {
+                        Some(registry) => (Config { registry, ..config }, Some(source)),
+                        None => (config, None),
+                    };
+                    update(
+                        &root,
+                        &cli.config,
+                        config,
+                        components,
+                        to,
+                        overwrite,
+                        dry_run,
+                    )?
+                }
                 Command::Doctor => doctor(&root, &cli.config, &config)?,
                 Command::Eject {
                     mut components,
@@ -1645,10 +1682,7 @@ fn remove(
     let mod_path = output.join("mod.rs");
     let existing_mod = String::from_utf8(current_file(&mod_path)?.unwrap_or_default())?;
     let doomed_modules: BTreeSet<&str> = doomed.iter().map(|(module, _)| module.as_str()).collect();
-    let updated_mod: String = existing_mod
-        .split_inclusive('\n')
-        .filter(|line| declared_module(line).is_none_or(|module| !doomed_modules.contains(module)))
-        .collect();
+    let updated_mod = without_modules(&existing_mod, &doomed_modules);
     for (_, path) in &doomed {
         println!(
             "{} {}",
@@ -2222,6 +2256,17 @@ mod tests {
         let mut all = vec!["gpuicn", "--config", config];
         all.extend(args);
         run(Cli::try_parse_from(all).unwrap())
+    }
+
+    /// A `#[cfg]` goes with the declaration it is on, not to the next one.
+    #[test]
+    fn removing_a_module_takes_its_attributes_and_no_others() {
+        let text = "#![allow(dead_code)]\n#[cfg(test)]\nmod mine;\n/// Rules.\n#[cfg(feature = \"extra\")]\npub(crate) mod separator;\nmod other;\n";
+        assert_eq!(
+            without_modules(text, &BTreeSet::from(["separator"])),
+            "#![allow(dead_code)]\n#[cfg(test)]\nmod mine;\nmod other;\n"
+        );
+        assert_eq!(without_modules(text, &BTreeSet::new()), text);
     }
 
     const CONFIG: &str =

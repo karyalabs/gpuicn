@@ -194,13 +194,19 @@ pub fn dialog(
         .items_center()
         .justify_center()
         .p(t.space(4.))
-        // From the popup, not from wherever focus is: it may be on a
-        // notification, or on nothing once the focused control has gone, and
-        // Cancel from there never reaches this dialog.
+        // From what has focus, as Escape is, so that an open list, a command
+        // field or the app's own guard in the dialog answers first. Focus may
+        // also be on a notification, or on nothing once the focused control
+        // has gone, and Cancel from there never reaches this dialog: then it
+        // comes from the popup.
         .backdrop(
             dialog_backdrop(cx)
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    focus.dispatch_action(&gpui_kit::base::actions::Cancel, window, cx);
+                    if focus.contains_focused(window, cx) {
+                        window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
+                    } else {
+                        focus.dispatch_action(&gpui_kit::base::actions::Cancel, window, cx);
+                    }
                     cx.stop_propagation();
                 })
                 .opacity(entrance),

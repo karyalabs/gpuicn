@@ -1186,16 +1186,17 @@ impl RenderOnce for SidebarLayout {
                         cx,
                     );
                 })
-                // From the sheet, not from wherever focus is: Cancel from
-                // outside the sheet never reaches it.
+                // From what has focus in the sheet, as Escape is, or else from
+                // the sheet: Cancel from outside it never reaches it.
                 .backdrop(dialog_backdrop(cx).on_mouse_down(
                     gpui_kit::MouseButton::Left,
                     move |_, window, cx| {
-                        backdrop_focus.dispatch_action(
-                            &gpui_kit::base::actions::Cancel,
-                            window,
-                            cx,
-                        );
+                        let cancel = gpui_kit::base::actions::Cancel;
+                        if backdrop_focus.contains_focused(window, cx) {
+                            window.dispatch_action(Box::new(cancel), cx);
+                        } else {
+                            backdrop_focus.dispatch_action(&cancel, window, cx);
+                        }
                         cx.stop_propagation();
                     },
                 ))
