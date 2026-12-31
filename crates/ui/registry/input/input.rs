@@ -86,7 +86,7 @@ pub struct Misspellings {
     /// The right-click menu where the platform has no native popup
     /// (Linux, the web), drawn by the textarea.
     drawn: Entity<MenuState>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 /// Notifications from `Misspellings`.
@@ -106,29 +106,40 @@ impl EventEmitter<MisspellingsEvent> for Misspellings {}
 impl Misspellings {
     /// Tracks misspellings for `input`.
     pub fn new(input: &Entity<TextareaState>, cx: &mut Context<Self>) -> Self {
-        // Not `InputEvent::Change`: a value the app sets, such as another
-        // draft, reports none, and its text must not keep these ranges.
-        let subscription = cx.observe(input, |this, input, cx| {
-            if this.ranges.is_empty() {
-                return;
-            }
-            let text = input.read(cx).value();
-            if text == this.text {
-                return;
-            }
-            let changed = this.follow_edit(&text);
-            this.text = text;
-            if changed {
-                cx.notify();
-            }
-        });
+        // On a change, so that an app's own handler for it finds the ranges
+        // moved already. And on any notice, since a value the app sets, such
+        // as another draft, reports no change.
+        let subscriptions = [
+            cx.subscribe(input, |this, input, event, cx| {
+                if let InputEvent::Change = event {
+                    this.follow(&input, cx);
+                }
+            }),
+            cx.observe(input, |this, input, cx| this.follow(&input, cx)),
+        ];
         Self {
             text: input.read(cx).value(),
             input: input.clone(),
             ranges: Vec::new(),
             menu: None,
             drawn: gpui_kit::AppContext::new(cx, |cx| MenuState::new([], cx)),
-            _subscription: subscription,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Moves the ranges along with the input's text, once per change.
+    fn follow(&mut self, input: &Entity<TextareaState>, cx: &mut Context<Self>) {
+        if self.ranges.is_empty() {
+            return;
+        }
+        let text = input.read(cx).value();
+        if text == self.text {
+            return;
+        }
+        let changed = self.follow_edit(&text);
+        self.text = text;
+        if changed {
+            cx.notify();
         }
     }
 
@@ -1125,6 +1136,34 @@ mod spelling_tests {
         });
         cx.run_until_parked();
         cx.update(|_, cx| assert!(misspellings.read(cx).ranges().is_empty()));
+    }
+
+    /// An app that checks spelling again on a change reads the ranges there.
+    #[gpui_kit::test]
+    fn the_ranges_have_moved_when_the_app_hears_of_a_change(cx: &mut TestAppContext) {
+        let (view, mut cx) = notes("see teh cat", cx);
+        let (input, misspellings) = cx.update(|_, cx| {
+            let view = view.read(cx);
+            (view.input.clone(), view.misspellings.clone())
+        });
+        cx.update(|_, cx| misspellings.update(cx, |m, cx| m.set(std::iter::once(4..7), cx)));
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let _subscription = cx.update(|_, cx| {
+            let seen = seen.clone();
+            cx.subscribe(&input, move |input, event, cx| {
+                if let InputEvent::Change = event {
+                    let text = input.read(cx).value();
+                    for range in misspellings.read(cx).ranges() {
+                        seen.borrow_mut()
+                            .push(text.get(range.clone()).map(str::to_owned));
+                    }
+                }
+            })
+        });
+        cx.simulate_keystrokes("home");
+        cx.simulate_input("X");
+        cx.run_until_parked();
+        assert_eq!(*seen.borrow(), [Some("teh".to_owned())]);
     }
 
     #[gpui_kit::test]

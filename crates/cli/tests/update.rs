@@ -64,3 +64,29 @@ fn updating_to_a_missing_version_writes_and_reports_nothing() {
     let after = std::fs::read_to_string(app.path().join("gpuicn.toml")).unwrap();
     assert_eq!(after, before);
 }
+
+/// On the latest release already, the components still come from the registry
+/// that was asked for.
+#[test]
+fn a_registry_override_updates_the_components_of_an_app_on_the_latest_release() {
+    let app = app();
+    let version = env!("CARGO_PKG_VERSION");
+    std::fs::write(
+        app.path().join("gpuicn.toml"),
+        format!(
+            "version = 2\nregistry = \"{RELEASES}/v{version}/site/pages/r\"\noutput = \"src/ui\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::create_dir_all(app.path().join("src/ui")).unwrap();
+    let button = app.path().join("src/ui/button.rs");
+    std::fs::write(&button, "// old\n").unwrap();
+    let registry = format!("{REPOSITORY}/site/pages/r");
+    let output = gpuicn(
+        app.path(),
+        Path::new(REPOSITORY),
+        &["--registry", &registry, "update", "--overwrite"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_ne!(std::fs::read_to_string(&button).unwrap(), "// old\n");
+}

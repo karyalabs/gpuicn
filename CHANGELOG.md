@@ -39,6 +39,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - CLI: a registry with no `registry.json`, such as a mistyped path, is reported as that, not as an unknown component with advice to run `gpuicn list`.
 - CLI: `gpuicn --registry <one> update` no longer saves that registry into gpuicn.toml. It is where that run's component files come from; gpuicn.toml moves to the release.
 - CLI: `gpuicn update --to` a version that does not exist stops with that as the reason. It printed "Write gpuicn.toml" first, though it wrote nothing.
+- CLI: `gpuicn remove` takes the attributes and doc comments of a module out of mod.rs with it. A `#[cfg]` left behind applied to the next module.
 
 ## 0.18.3
 

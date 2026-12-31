@@ -74,7 +74,8 @@ pub(super) fn update(
         None => latest_version(&mut client).context("look up the latest release")?,
     };
     let current = registry_version(&config.registry).map(str::to_owned);
-    if !explicit && current.as_deref() == Some(target.as_str()) {
+    // With `--registry` the component files may still be behind that registry.
+    if !explicit && components.is_none() && current.as_deref() == Some(target.as_str()) {
         println!("Already on gpuicn v{target}.");
         return Ok(());
     }
