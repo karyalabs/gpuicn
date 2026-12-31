@@ -121,7 +121,7 @@ const lines = docs.source.split("\n").length
       {
         docs.api.map((entry) => (
           <div class="api__row">
-            <pre tabindex="0"><code>{entry.signature}</code></pre>
+            <pre><code>{entry.signature}</code></pre>
             {entry.description && <p>{entry.description}</p>}
           </div>
         ))

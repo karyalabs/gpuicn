@@ -200,9 +200,10 @@ samp {
   border-radius: 3px;
 }
 /* A long path or call in a sentence breaks where it must, so that it never
-   makes a phone's page wider than its screen. */
+   makes a phone's page wider than its screen. `break-word` leaves a table's
+   columns as wide as they were; a table scrolls in its own box instead. */
 :not(pre) > code {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .text strong {
   font-weight: 600;
@@ -674,8 +675,10 @@ details.fold > summary + * {
   padding: 0.75rem 0;
   border-bottom: 1px solid var(--rule);
 }
+/* A signature wraps, so there is no box to scroll and nothing extra to tab to. */
 .api__row pre {
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: 0.84rem;
   line-height: 1.55;
 }
