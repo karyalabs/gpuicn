@@ -9,17 +9,22 @@ export const safeLinks = (base) => ({
   },
 });
 
+// A wide table scrolls inside its own box, which the keyboard can reach,
+// instead of pushing the page sideways on a phone.
+const SCROLLER = '<div class="overflow-x-auto" tabindex="0" role="region" aria-label="Table">';
+export const scrollTables = {
+  element(element) {
+    element.before(SCROLLER, { html: true });
+    element.after("</div>", { html: true });
+  },
+};
+
 export function renderPlatformNotes(markdown) {
   const html = Bun.markdown.html(markdown, { noHtmlBlocks: true, noHtmlSpans: true });
   return new HTMLRewriter()
     .on("h1", { element: (element) => element.remove() })
     .on("a", safeLinks("https://github.com/karyalabs/gpuicn/blob/main/docs/parity/"))
-    .on("table", {
-      element(element) {
-        element.before('<div class="overflow-x-auto">', { html: true });
-        element.after("</div>", { html: true });
-      },
-    })
+    .on("table", scrollTables)
     .transform(html);
 }
 

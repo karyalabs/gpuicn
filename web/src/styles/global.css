@@ -199,6 +199,11 @@ samp {
   padding: 0.1em 0.3em;
   border-radius: 3px;
 }
+/* A long path or call in a sentence breaks where it must, so that it never
+   makes a phone's page wider than its screen. */
+:not(pre) > code {
+  overflow-wrap: anywhere;
+}
 .text strong {
   font-weight: 600;
 }
