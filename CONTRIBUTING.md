@@ -2,7 +2,9 @@
 
 Thanks for helping. Bug reports, parity gaps and component requests go in
 [GitHub issues](https://github.com/karyalabs/gpuicn/issues). Focused pull
-requests are welcome; say which checks you ran.
+requests are welcome; say which checks you ran. [AGENTS.md](AGENTS.md) is a short
+version of this page with the rules that are easy to miss, and
+[docs/decisions.md](docs/decisions.md) explains choices that look wrong at first.
 
 ## Layout
 
