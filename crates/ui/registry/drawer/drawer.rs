@@ -230,6 +230,14 @@ impl RenderOnce for Drawer {
             );
             return base.into_any_element();
         }
+        // A swipe that closed it leaves its offset for the exit. Opened
+        // again before that ends, the panel returns to where it rests.
+        if open && {
+            let state = swipe.read(cx);
+            state.start.is_none() && state.offset > px(0.)
+        } {
+            swipe.update(cx, |state, _| state.offset = px(0.));
+        }
         let side = self.side.physical(t.direction);
         let vertical = side.vertical();
         let viewport = window.viewport_size();

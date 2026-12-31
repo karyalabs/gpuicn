@@ -298,6 +298,9 @@ pub struct ToastState {
     placement: ToastPlacement,
     inset: Option<(Pixels, Pixels)>,
     placement_insets: Vec<(ToastPlacement, (Pixels, Pixels))>,
+    /// Notices whose action or cancel button was pressed, until they are
+    /// gone or pushed again: they stay on screen while they fade.
+    pressed: Vec<SharedString>,
 }
 impl ToastState {
     /// Creates an empty notification queue and its focus handle.
@@ -310,7 +313,23 @@ impl ToastState {
             placement: ToastPlacement::default(),
             inset: None,
             placement_insets: Vec::new(),
+            pressed: Vec::new(),
         }
+    }
+    /// Dismisses a notice for a press on one of its buttons; `false` for a
+    /// second press while it fades, as in a double-click.
+    fn press(
+        &mut self,
+        id: &SharedString,
+        reason: NoticeDismissal,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.pressed.contains(id) {
+            return false;
+        }
+        self.pressed.push(id.clone());
+        self.dismiss_with(id, reason, cx);
+        true
     }
     /// Moves the stack to another corner or edge of the window. Notifications
     /// with a `Notice::placement` of their own stay where they are.
@@ -410,6 +429,7 @@ impl ToastState {
         cx: &mut App,
     ) {
         let timeout = notice.timeout;
+        self.pressed.retain(|pressed| *pressed != id);
         let stack = &mut self.stacks[index];
         let showing = stack.contains(&id);
         let replaced = stack
@@ -480,6 +500,7 @@ impl ToastState {
             }
             for (id, _) in &advance.removed {
                 stack.deadlines.retain(|(other, _)| other != id);
+                self.pressed.retain(|pressed| pressed != id);
             }
             if !advance.removed.is_empty() && stack.manager.is_empty() {
                 // An empty stack is not drawn, so it would never hear that the
@@ -580,12 +601,17 @@ impl ToastState {
                     .size(ButtonSize::Xs)
                     .label(label)
                     .on_click(move |_, window, cx| {
-                        if let Some(handler) = &handler {
+                        // Dismissed first: the handler may push a notice
+                        // with this ID. A pressed notice still shows its
+                        // buttons while it fades, and a second press there
+                        // does nothing. One that is fading because its time
+                        // ran out still takes its first press.
+                        let first = state
+                            .update(cx, |state, cx| state.press(&dismiss, reason, cx))
+                            .unwrap_or(false);
+                        if first && let Some(handler) = &handler {
                             handler(window, cx);
                         }
-                        state
-                            .update(cx, |state, cx| state.dismiss_with(&dismiss, reason, cx))
-                            .ok();
                     })
             };
             // In tab order the buttons come before the close button.
@@ -876,6 +902,69 @@ mod tests {
                 "the notice is leaving"
             );
         });
+    }
+
+    /// The notice stays on screen while it fades: a second press there, as
+    /// in a double-click, is not a second "Undo".
+    #[gpui_kit::test]
+    fn an_action_runs_once_however_often_it_is_pressed(cx: &mut TestAppContext) {
+        let ran = Rc::new(std::cell::Cell::new(0));
+        let count = ran.clone();
+        let (state, cx) = window(cx, 1280.);
+        state.update(cx, |state, cx| {
+            state.push(
+                "sent",
+                Notice::new("Message deleted")
+                    .persistent()
+                    .action("Undo", move |_, _| count.set(count.get() + 1)),
+                cx,
+            )
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| {
+            let focus = state.read(cx).stacks[0].focus.clone();
+            focus.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("tab");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        press_enter(cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        press_enter(cx);
+        assert_eq!(ran.get(), 1);
+    }
+
+    /// An action may put a new notice in the place of its own, as "Retry"
+    /// does with "Retrying…". Dismissing the pressed one must not take it.
+    #[gpui_kit::test]
+    fn an_action_can_replace_its_own_notice(cx: &mut TestAppContext) {
+        let (state, cx) = window(cx, 1280.);
+        let again = state.downgrade();
+        state.update(cx, |state, cx| {
+            state.push(
+                "upload",
+                Notice::new("Upload failed")
+                    .persistent()
+                    .action("Retry", move |_, cx| {
+                        again
+                            .update(cx, |state, cx| {
+                                state.push("upload", Notice::new("Retrying").persistent(), cx)
+                            })
+                            .ok();
+                    }),
+                cx,
+            )
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| {
+            let focus = state.read(cx).stacks[0].focus.clone();
+            focus.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("tab");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        press_enter(cx);
+        state.update(cx, |state, _| assert!(state.contains("upload")));
     }
 
     type Reasons = Rc<std::cell::RefCell<Vec<(&'static str, NoticeDismissal)>>>;

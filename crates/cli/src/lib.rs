@@ -420,6 +420,33 @@ fn ensure_package_manifest(root: &Path) -> Result<()> {
     )
 }
 
+/// Whether two relative paths name one place: "./src/ui/" and "src/ui" do.
+fn same_place(a: &Path, b: &Path) -> bool {
+    fn parts(path: &Path) -> impl Iterator<Item = std::path::Component<'_>> {
+        path.components()
+            .filter(|part| *part != std::path::Component::CurDir)
+    }
+    parts(a).eq(parts(b))
+}
+
+/// The module a line of mod.rs declares, however the app rewrote it:
+/// `pub mod x;`, `mod x;`, `pub(crate) mod x; // note`.
+fn declared_module(line: &str) -> Option<&str> {
+    let code = line.split("//").next()?.trim();
+    let code = match code.strip_prefix("pub") {
+        Some(rest) => {
+            let rest = rest.trim_start();
+            match rest.strip_prefix('(') {
+                Some(scope) => scope.split_once(')')?.1.trim_start(),
+                None => rest,
+            }
+        }
+        None => code,
+    };
+    let name = code.strip_prefix("mod ")?.strip_suffix(';')?.trim();
+    (!name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')).then_some(name)
+}
+
 fn config_root(config: &Path) -> Result<PathBuf> {
     Ok(config
         .parent()
@@ -483,6 +510,12 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Build { source, output } => build(&source, &output)?,
         command => {
+            // `--registry` is for this run: what a theme command saves keeps
+            // the registry gpuicn.toml has.
+            let saved_registry = match (&command, &cli.registry) {
+                (Command::Theme { .. }, Some(_)) => Some(read_config(&cli.config, None)?.registry),
+                _ => None,
+            };
             let config = read_config(&cli.config, cli.registry)?;
             let root = config_root(&cli.config)?;
             let source = Source::new(&config.registry, &root)?;
@@ -517,13 +550,19 @@ fn run(cli: Cli) -> Result<()> {
                     }
                     remove(&source, &output, &components, force, dry_run, own)?;
                 }
-                Command::Theme { action } => match action {
-                    ThemeAction::Import { source } => {
-                        theme::import(&root, &cli.config, config, &source)?
+                Command::Theme { action } => {
+                    let config = match saved_registry {
+                        Some(registry) => Config { registry, ..config },
+                        None => config,
+                    };
+                    match action {
+                        ThemeAction::Import { source } => {
+                            theme::import(&root, &cli.config, config, &source)?
+                        }
+                        ThemeAction::Set(choice) => theme::set(&root, &cli.config, config, choice)?,
+                        ThemeAction::Preview => theme::preview(&root, &config)?,
                     }
-                    ThemeAction::Set(choice) => theme::set(&root, &cli.config, config, choice)?,
-                    ThemeAction::Preview => theme::preview(&root, &config)?,
-                },
+                }
                 Command::Update {
                     to,
                     overwrite,
@@ -604,12 +643,19 @@ fn init(
         ensure_package_manifest(&config_root(path)?)?;
     }
     check_output(&output)?;
+    let asked_output = output.clone();
     let mut imported = None;
     if current_file(path)?.is_none() {
         if let Some(source) = &theme {
             let css = theme::read_css(source, &config_root(path)?)?;
             check_theme_css(&css)
                 .with_context(|| format!("{source} is not a complete shadcn theme"))?;
+            let css_path = assets_dir(&config_root(path)?, &output).join("theme.css");
+            ensure!(
+                current_file(&css_path)?.is_none(),
+                "{} already exists; remove it, or run `gpuicn init` without --theme and then `gpuicn theme import {source}`; nothing was changed",
+                css_path.display()
+            );
             imported = Some(css);
         }
         let config = Config {
@@ -666,6 +712,13 @@ fn init(
         return Ok(());
     }
     let config = read_config(path, registry)?;
+    ensure!(
+        // Compared by components: "./src/widgets" and "src/widgets/" are one place.
+        same_place(&asked_output, &config.output) || asked_output == Path::new("src/ui"),
+        "{} already sets output = \"{}\"; move the components and edit it there to change that",
+        path.display(),
+        config.output.display()
+    );
     ensure!(
         !crate_mode || config.mode == Mode::Crate,
         "{} already uses source mode; set `mode = \"crate\"` in it to switch",
@@ -1567,13 +1620,10 @@ fn remove(
     );
     let mod_path = output.join("mod.rs");
     let existing_mod = String::from_utf8(current_file(&mod_path)?.unwrap_or_default())?;
-    let declarations: BTreeSet<_> = doomed
-        .iter()
-        .map(|(module, _)| format!("pub mod {module};"))
-        .collect();
+    let doomed_modules: BTreeSet<&str> = doomed.iter().map(|(module, _)| module.as_str()).collect();
     let updated_mod: String = existing_mod
         .split_inclusive('\n')
-        .filter(|line| !declarations.contains(line.trim()))
+        .filter(|line| declared_module(line).is_none_or(|module| !doomed_modules.contains(module)))
         .collect();
     for (_, path) in &doomed {
         println!(
@@ -2143,6 +2193,95 @@ mod tests {
         Ok(())
     }
 
+    fn run_in(config: &Path, args: &[&str]) -> Result<()> {
+        let config = config.to_str().unwrap();
+        let mut all = vec!["gpuicn", "--config", config];
+        all.extend(args);
+        run(Cli::try_parse_from(all).unwrap())
+    }
+
+    const CONFIG: &str =
+        "version = 2\nregistry = \"r\"\noutput = \"src/ui\"\n\n[theme]\nbase_color = \"neutral\"\n";
+
+    /// `--registry` is for one run. A theme command saves gpuicn.toml, and
+    /// must not save the override with it.
+    #[test]
+    fn a_registry_override_is_not_saved_by_a_theme_command() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let config = temp.path().join("gpuicn.toml");
+        fs::write(&config, CONFIG)?;
+        run_in(
+            &config,
+            &[
+                "--registry",
+                "elsewhere",
+                "theme",
+                "set",
+                "--appearance",
+                "dark",
+            ],
+        )?;
+        let saved = read_config(&config, None)?;
+        assert_eq!(saved.registry, "r");
+        assert_eq!(saved.theme.appearance, AppearanceSetting::Dark);
+        Ok(())
+    }
+
+    /// A theme file that cannot be written, because the app already has
+    /// one, stops `init` before gpuicn.toml records it as imported.
+    #[test]
+    fn a_theme_over_an_existing_theme_file_stops_before_gpuicn_toml() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let config = temp.path().join("gpuicn.toml");
+        let css = theme::theme_css(
+            &ThemeConfig {
+                base_color: Some("zinc".into()),
+                radius: None,
+                appearance: AppearanceSetting::default(),
+            },
+            None,
+        )?;
+        fs::create_dir(temp.path().join("assets"))?;
+        fs::write(temp.path().join("assets/theme.css"), "/* mine */\n")?;
+        let theme = temp.path().join("round.css");
+        fs::write(&theme, css)?;
+        let error = run_in(&config, &["init", "--theme", theme.to_str().unwrap()])
+            .expect_err("the theme file exists");
+        assert!(
+            format!("{error:#}").contains("theme.css already exists"),
+            "{error:#}"
+        );
+        assert!(!config.exists());
+        assert_eq!(
+            fs::read_to_string(temp.path().join("assets/theme.css"))?,
+            "/* mine */\n"
+        );
+        Ok(())
+    }
+
+    /// `--output` cannot move the components of an app that is set up, and
+    /// says so, as `--crate` and the theme options do.
+    #[test]
+    fn init_refuses_another_output_than_the_config_has() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let config = temp.path().join("gpuicn.toml");
+        fs::write(&config, CONFIG)?;
+        let error = run_in(&config, &["init", "--output", "src/widgets"])
+            .expect_err("the config has another output");
+        assert!(
+            format!("{error:#}").contains("output = \"src/ui\""),
+            "{error:#}"
+        );
+        assert!(!temp.path().join("src/widgets").exists());
+        // The same place, written another way, is not another output.
+        let error = run_in(&config, &["init", "--output", "./src/ui/"]).unwrap_err();
+        assert!(
+            !format!("{error:#}").contains("already sets output"),
+            "{error:#}"
+        );
+        Ok(())
+    }
+
     #[test]
     fn new_sets_the_rust_version_and_names_the_init_that_finishes_it() -> Result<()> {
         let temp = tempfile::tempdir()?;
@@ -2383,6 +2522,11 @@ mod tests {
             ["theme"]
         );
         assert!(output.join("theme.rs").exists());
+        // A declaration the app rewrote still goes with its file.
+        fs::write(
+            output.join("mod.rs"),
+            "// mine\n#![allow(dead_code, unused_imports)]\npub(crate) mod button; // mine\nmod theme;\n",
+        )?;
         assert!(
             remove(
                 &source,

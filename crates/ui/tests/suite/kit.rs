@@ -502,6 +502,53 @@ impl Render for DrawerView {
     }
 }
 
+/// A drawer swiped away and opened again before it has left comes back to
+/// where it rests, not to where the swipe let go of it.
+#[gpui_kit::test]
+fn a_drawer_reopened_while_a_swipe_closes_it_comes_all_the_way_back(cx: &mut TestAppContext) {
+    use gpuicn::drawer::{DrawerHandle, DrawerSide};
+    use std::time::Duration;
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|window, cx| DrawerView {
+        handle: DrawerHandle::new(true),
+        side: DrawerSide::Bottom,
+        outside: cx.new(|cx| InputState::new(window, cx)),
+    });
+    activate(cx);
+    let settle = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            cx.executor().advance_clock(Duration::from_millis(300));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    };
+    settle(cx);
+    let resting = cx.debug_bounds("drawer-panel").unwrap();
+    let grip = cx.debug_bounds("drawer-grip").unwrap().center();
+    let moved = gpui_kit::point(grip.x, grip.y + resting.size.height * 0.5);
+    cx.simulate_mouse_down(grip, gpui_kit::MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(moved, Some(gpui_kit::MouseButton::Left), Default::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_mouse_up(moved, gpui_kit::MouseButton::Left, Default::default());
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(!view.read(cx).handle.is_open(), "the swipe closed it");
+    });
+    cx.executor().advance_clock(Duration::from_millis(20));
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        view.read(cx).handle.clone().open(window, cx);
+        window.draw(cx).clear(cx);
+    });
+    settle(cx);
+    let back = cx.debug_bounds("drawer-panel").unwrap();
+    assert!(
+        (back.top() - resting.top()).abs() < px(1.),
+        "rests at {:?}, not {:?}",
+        back.top(),
+        resting.top()
+    );
+}
+
 #[gpui_kit::test]
 fn drawer_presence_reverses_and_restores_focus_only_after_exit(cx: &mut TestAppContext) {
     use gpuicn::drawer::{DrawerHandle, DrawerSide};
