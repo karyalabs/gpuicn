@@ -33,6 +33,10 @@ crate, GPUI Kit and the app, and two versions of GPUI in one build give two
 different `App` types. An exact version turns that into one clear message from
 Cargo.
 
+GPUI Kit asks for its own crates with a range, so an exact `gpui-kit` alone still
+lets `gpui-base` and `gpui-component` move to a version nobody tried here. They are
+pinned beside it although no code names them.
+
 ## Kit's styled widgets are mostly not used
 
 GPUI Kit has styled buttons, menus and dialogs, and wrapping them would save most

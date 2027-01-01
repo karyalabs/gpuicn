@@ -31,6 +31,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Fixed
 
+- A new app gets the GPUI Kit version gpuicn is tested with. Only `gpui-kit` itself was pinned, so an app made since 28 December got `gpui-base` and `gpui-component` 1.2.0, where a Message List's scrollbar no longer shows while you scroll with the wheel. They are pinned in the `gpuicn` crate and in what `gpuicn new` and `init` write; `gpuicn update` adds them to an app you have.
 - Menu: a press on a dialog's backdrop while a menu is open in the dialog closes only the menu. It closed the dialog too.
 - Slider: a press on the thumb focuses it, so the arrow keys go on from there.
 - Slider: a press anywhere in its row moves the thumb. Only the 4px line itself took one.

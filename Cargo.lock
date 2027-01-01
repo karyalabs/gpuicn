@@ -3317,6 +3317,8 @@ dependencies = [
 name = "gpuicn"
 version = "0.18.4"
 dependencies = [
+ "gpui-base",
+ "gpui-component",
  "gpui-icons",
  "gpui-kit",
  "gpui_platform",
