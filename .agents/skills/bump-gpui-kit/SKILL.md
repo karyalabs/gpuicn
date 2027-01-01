@@ -6,7 +6,8 @@ description: Move gpuicn to a new GPUI Kit, GPUI, gpui-icons or Rust version, in
 # Moving an upstream pin
 
 GPUI Kit, GPUI and gpui-icons share types, so they move together. What an app gets
-pins all three exactly (`=X`); this workspace has a range for gpui-icons only. Order: gpui-icons is released first, then gpuicn, then Matty.
+pins all three exactly (`=X`), and with the Kit its crates `gpui-base` and
+`gpui-component`, which it asks for with a range; this workspace has a range for gpui-icons only. Order: gpui-icons is released first, then gpuicn, then Matty.
 
 ## Where a pin is written
 

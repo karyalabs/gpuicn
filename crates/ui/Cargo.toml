@@ -23,6 +23,9 @@ test-support = ["gpui-kit/test-support"]
 
 [dependencies]
 gpui-kit.workspace = true
+# Not used by name: they hold GPUI Kit's own crates at the version tested here.
+gpui-base.workspace = true
+gpui-component.workspace = true
 web-time = "1.1"
 gpui-icons.workspace = true
 gpui_platform = { workspace = true, optional = true }

@@ -1504,7 +1504,7 @@ fn merge_cargo_dependencies(
 
 /// Cargo dependencies the installed source refers to.
 fn required_dependencies(files: &BTreeMap<String, String>) -> BTreeSet<&'static str> {
-    let mut required = BTreeSet::from(["gpui-kit"]);
+    let mut required = BTreeSet::from(["gpui-kit", "gpui-base", "gpui-component"]);
     for content in files.values() {
         if content.contains("gpui_icons") {
             required.insert("gpui-icons");
@@ -2520,6 +2520,8 @@ mod tests {
                 "gpui_platform",
                 "gpui-icons",
                 "gpui-kit",
+                "gpui-base",
+                "gpui-component",
                 "gpui-kit (dev-dependencies)"
             ]
         );
@@ -2588,10 +2590,13 @@ mod tests {
             deps["gpui_platform"]["version"].as_str(),
             Some(format!("={}", pins["gpui"]["version"].as_str().unwrap()).as_str())
         );
-        assert_eq!(
-            deps["gpui-kit"]["version"].as_str(),
-            Some(format!("={}", pins["gpui_kit"]["version"].as_str().unwrap()).as_str())
-        );
+        for kit in ["gpui-kit", "gpui-base", "gpui-component"] {
+            assert_eq!(
+                deps[kit]["version"].as_str(),
+                Some(format!("={}", pins["gpui_kit"]["version"].as_str().unwrap()).as_str()),
+                "{kit}"
+            );
+        }
         assert_eq!(
             deps["gpui-icons"].as_str(),
             Some(format!("={}", pins["gpui_icons"]["version"].as_str().unwrap()).as_str())
