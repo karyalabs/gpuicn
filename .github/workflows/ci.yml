@@ -103,7 +103,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: karyalabs/.github/actions/gpui-deps@v1
+      # Only the tests link GPUI. What a pull request runs here is the CLI,
+      # which doesn't, so it skips this download.
+      - if: github.event_name != 'pull_request' && !inputs.hosted
+        uses: karyalabs/.github/actions/gpui-deps@v1
       - name: MSRV tests (pushes to main only)
         if: github.event_name != 'pull_request' && !inputs.hosted
         run: cargo test -p gpuicn -p gpuicn-cli --locked
