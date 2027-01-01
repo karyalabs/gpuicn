@@ -293,7 +293,7 @@ description = "A brief notification shown above the application."
 category = "overlays"
 since = "0.2.0"
 aliases = ["sonner", "snackbar"]
-dependencies = ["button"]
+dependencies = ["button", "spinner"]
 
 [components.tooltip]
 description = "Shows short information on hover or keyboard focus."

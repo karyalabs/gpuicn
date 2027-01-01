@@ -1,6 +1,7 @@
 //! Nova notifications using Kit's toast queue, timers and measured stack.
 use super::{
     button::{Button, ButtonSize, ButtonVariant},
+    spinner::Spinner,
     theme::{
         Direction, UiText, UiTheme,
         locale::{self, DirectionalStyled as _},
@@ -110,6 +111,44 @@ impl ToastPlacement {
     }
 }
 
+/// What a notification reports, shown by an icon before its title.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NoticeVariant {
+    /// No icon.
+    #[default]
+    Default,
+    /// Something finished: a check in the `success` color.
+    Success,
+    /// Something to know: the `info` color.
+    Info,
+    /// Something to look at: the `warning` color.
+    Warning,
+    /// Something failed: the `destructive` color.
+    Error,
+    /// Something is under way: a spinner. Push another variant with the same
+    /// ID when it ends.
+    Loading,
+}
+
+impl NoticeVariant {
+    fn icon(self, id: &SharedString, theme: &UiTheme) -> Option<AnyElement> {
+        let colors = theme.colors;
+        let (icon, color) = match self {
+            Self::Default => return None,
+            Self::Success => (LucideIcon::CircleCheck, colors.success),
+            Self::Info => (LucideIcon::Info, colors.info),
+            Self::Warning => (LucideIcon::TriangleAlert, colors.warning),
+            Self::Error => (LucideIcon::CircleAlert, colors.destructive),
+            Self::Loading => {
+                let id = ElementId::from((ElementId::from(id.clone()), "loading"));
+                return Some(Spinner::new(id).into_any_element());
+            }
+        };
+        let icon = lucide(icon).size(theme.space(4.)).text_color(color);
+        Some(icon.into_any_element())
+    }
+}
+
 /// One notification: a title, optional description and leading media, up to
 /// two buttons and an auto-dismiss timeout.
 #[derive(Clone)]
@@ -122,6 +161,7 @@ pub struct Notice {
     on_dismiss: Option<DismissHandler>,
     placement: Option<ToastPlacement>,
     media: Option<Media>,
+    variant: NoticeVariant,
 }
 impl std::fmt::Debug for Notice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -134,6 +174,7 @@ impl std::fmt::Debug for Notice {
             .field("on_dismiss", &self.on_dismiss.is_some())
             .field("placement", &self.placement)
             .field("media", &self.media.is_some())
+            .field("variant", &self.variant)
             .finish()
     }
 }
@@ -149,7 +190,18 @@ impl Notice {
             on_dismiss: None,
             placement: None,
             media: None,
+            variant: NoticeVariant::default(),
         }
+    }
+    /// Says what the notification reports, with an icon before the title;
+    /// `media` takes the icon's place. `Loading` stays until it is replaced
+    /// or dismissed: call `timeout` after it for one that gives up.
+    pub fn variant(mut self, variant: NoticeVariant) -> Self {
+        self.variant = variant;
+        if variant == NoticeVariant::Loading {
+            self.timeout = None;
+        }
+        self
     }
     /// Adds a button, such as "Undo", "Retry" or "Show in folder". Pressing it
     /// runs `handler` and dismisses the notification. Hovering the stack
@@ -674,9 +726,17 @@ impl ToastState {
                 .relative()
                 .occlude()
                 .w_full();
+            let media = match &notice.media {
+                Some(media) => Some(media(window, cx)),
+                // Centered on the title's line.
+                None => notice
+                    .variant
+                    .icon(id, &theme)
+                    .map(|icon| div().pt(theme.space(0.5)).child(icon).into_any_element()),
+            };
             // An empty description keeps its line, as notices without media
             // always had it; beside media the buttons move up.
-            let described = notice.media.is_none() || !notice.description.is_empty();
+            let described = media.is_none() || !notice.description.is_empty();
             let text = |content: Div| {
                 content
                     .flex()
@@ -693,12 +753,12 @@ impl ToastState {
                     )
                     .children(buttons)
             };
-            let content = match &notice.media {
+            let content = match media {
                 Some(media) => div()
                     .flex_row_in(dir)
                     .items_start()
                     .gap(theme.space(3.))
-                    .child(div().flex_shrink_0().child(media(window, cx)))
+                    .child(div().flex_shrink_0().child(media))
                     .child(text(div().flex_1().min_w_0())),
                 None => text(div()),
             };
@@ -806,6 +866,46 @@ mod tests {
             .iter()
             .map(|(id, _, phase)| (id.clone(), phase))
             .collect()
+    }
+
+    /// A loading notice waits for the one that replaces it, which times out
+    /// like any other.
+    #[gpui_kit::test]
+    fn a_loading_notice_stays_until_its_result_replaces_it(cx: &mut TestAppContext) {
+        let (state, cx) = window(cx, 1280.);
+        let draw = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        state.update(cx, |state, cx| {
+            let notice = Notice::new("Sending").variant(NoticeVariant::Loading);
+            assert_eq!(notice.timeout, None);
+            assert!(
+                notice
+                    .variant
+                    .icon(&"send".into(), UiTheme::read(cx))
+                    .is_some()
+            );
+            state.push("send", notice, cx);
+        });
+        draw(cx);
+        for variant in [
+            NoticeVariant::Success,
+            NoticeVariant::Info,
+            NoticeVariant::Warning,
+            NoticeVariant::Error,
+        ] {
+            state.update(cx, |state, cx| {
+                let notice = Notice::new("Sent").variant(variant);
+                assert!(notice.timeout.is_some());
+                assert!(variant.icon(&"send".into(), UiTheme::read(cx)).is_some());
+                state.push("send", notice, cx);
+            });
+            draw(cx);
+        }
+        let limited = Notice::new("Sending")
+            .variant(NoticeVariant::Loading)
+            .timeout(Duration::from_secs(30));
+        assert_eq!(limited.timeout, Some(Duration::from_secs(30)));
     }
 
     #[gpui_kit::test]

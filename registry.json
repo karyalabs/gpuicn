@@ -3235,6 +3235,11 @@
           "target": "~/src/ui/button.rs"
         },
         {
+          "path": "registry/spinner/spinner.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/spinner.rs"
+        },
+        {
           "path": "registry/toast/toast.rs",
           "type": "registry:file",
           "target": "~/src/ui/toast.rs"
