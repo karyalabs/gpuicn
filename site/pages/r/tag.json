@@ -44,6 +44,9 @@
   ],
   "meta": {
     "since": "0.6.0",
-    "category": "display"
+    "category": "display",
+    "aliases": [
+      "chip"
+    ]
   }
 }

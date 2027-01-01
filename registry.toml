@@ -13,6 +13,8 @@ homepage = "https://karyalabs.dev/gpuicn/"
 #              and the site derives its "New" badges from it.
 # preview_height  Height in pixels of the preview frame on the component's
 #              page, when the default 288 is too short.
+# aliases      What other kits call it, when that is not its name here. `gpuicn
+#              add sheet` answers with drawer, and the searches find it.
 # dependencies Other components its source needs. Every component includes
 #              theme; dependencies are recursive and installed once.
 
@@ -142,6 +144,7 @@ dependencies = ["date_picker", "calendar", "button", "input", "field", "popover"
 description = "Composes a control with its label, description, and errors."
 category = "forms"
 since = "0.2.0"
+aliases = ["label"]
 preview_height = 360
 dependencies = ["input"]
 
@@ -191,6 +194,7 @@ dependencies = ["field"]
 description = "Displays a list of options for the user to pick from."
 category = "forms"
 since = "0.2.0"
+aliases = ["native-select"]
 preview_height = 360
 dependencies = ["field", "tag"]
 
@@ -237,6 +241,7 @@ dependencies = ["menu"]
 description = "A window overlaid on the primary content."
 category = "overlays"
 since = "0.1.0"
+aliases = ["modal"]
 preview_height = 432
 dependencies = ["button"]
 
@@ -244,6 +249,7 @@ dependencies = ["button"]
 description = "A panel that slides from an edge of the window."
 category = "overlays"
 since = "0.2.0"
+aliases = ["sheet"]
 preview_height = 560
 dependencies = ["button", "dialog"]
 
@@ -286,6 +292,7 @@ preview_height = 360
 description = "A brief notification shown above the application."
 category = "overlays"
 since = "0.2.0"
+aliases = ["sonner", "snackbar"]
 dependencies = ["button"]
 
 [components.tooltip]
@@ -322,6 +329,7 @@ dependencies = ["menubar"]
 description = "Controlled panes with pointer and keyboard resizing."
 category = "navigation"
 since = "0.5.0"
+aliases = ["splitter"]
 
 [components.scroll_area]
 description = "Adds styled scrolling to overflowing content."
@@ -423,6 +431,7 @@ since = "0.6.0"
 description = "A compact chip for a status, role, or removable filter."
 category = "display"
 since = "0.6.0"
+aliases = ["chip"]
 dependencies = ["button"]
 
 [components.virtual_list]

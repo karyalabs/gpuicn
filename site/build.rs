@@ -38,9 +38,15 @@ fn main() {
             let added = minor_line(since);
             added.0 == current.0 && current.1.saturating_sub(added.1) < NEW_FOR_MINOR_VERSIONS
         };
+        let aliases = meta.get("aliases").and_then(|value| value.as_array());
+        let aliases: Vec<_> = aliases
+            .into_iter()
+            .flatten()
+            .filter_map(|alias| alias.as_str())
+            .collect();
         writeln!(
             out,
-            "    Entry {{ slug: {:?}, title: {:?}, description: {:?}, category: {:?}, new: {new} }},",
+            "    Entry {{ slug: {:?}, title: {:?}, description: {:?}, category: {:?}, aliases: &{aliases:?}, new: {new} }},",
             module.replace('_', "-"),
             title,
             text("description").expect("description"),

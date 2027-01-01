@@ -277,6 +277,9 @@ struct ItemMeta {
     /// The catalog group, one of registry.toml's `categories` ids.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     category: Option<String>,
+    /// What other kits call it, such as shadcn's "sheet" for Drawer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aliases: Vec<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Registry {
@@ -316,6 +319,9 @@ struct Metadata {
     since: Option<String>,
     /// The catalog group; one of the manifest's `categories` ids.
     category: Option<String>,
+    /// What other kits call it. `gpuicn add` answers with the name it has
+    /// here, and the site's and the gallery's search find it.
+    aliases: Vec<String>,
     dependencies: Vec<String>,
 }
 
@@ -466,18 +472,28 @@ fn declared_module(line: &str) -> Option<&str> {
 
 /// mod.rs without the declarations of `modules`, and without the attributes
 /// and doc comments right above them: left behind, a `#[cfg(…)]` would apply
-/// to the next module.
+/// to the next module. Only the file's own declarations count: a `mod x;`
+/// inside an inline module, such as the app's tests, is another module.
 fn without_modules(text: &str, modules: &BTreeSet<&str>) -> String {
     let mut kept = String::new();
     let mut above = String::new();
+    let mut depth = 0_usize;
     for line in text.split_inclusive('\n') {
         let code = line.trim();
+        let nested = depth > 0;
+        for brace in code.split("//").next().unwrap_or_default().chars() {
+            match brace {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
         if (code.starts_with("#[") && code.ends_with(']')) || code.starts_with("///") {
             above.push_str(line);
             continue;
         }
         let attached = std::mem::take(&mut above);
-        if declared_module(line).is_none_or(|module| !modules.contains(module)) {
+        if nested || declared_module(line).is_none_or(|module| !modules.contains(module)) {
             kept.push_str(&attached);
             kept.push_str(line);
         }
@@ -857,7 +873,25 @@ fn suggestions<'a>(name: &str, available: impl Iterator<Item = &'a str>) -> Vec<
 
 fn unknown_component(source: &Source, name: &str) -> anyhow::Error {
     let hint = match source.index() {
+        // The index lists it, so the name is right and its file is not there.
+        Ok(index) if index.items.iter().any(|item| item.name == name) => {
+            return anyhow::anyhow!(
+                "{0}/registry.json lists {name}, but {0}/{name}.json is missing; in a gpuicn checkout the registry is site/pages/r",
+                source.location
+            );
+        }
         Ok(index) => {
+            let here = index.items.iter().find(|item| {
+                // The site shows `preview-card` under its title, Hover Card.
+                normalize(&item.title).replace(' ', "-") == name
+                    || item
+                        .meta
+                        .as_ref()
+                        .is_some_and(|meta| meta.aliases.iter().any(|alias| alias == name))
+            });
+            if let Some(item) = here {
+                return anyhow::anyhow!("gpuicn calls {name} {0}; use {0} instead", item.name);
+            }
             let close = suggestions(name, index.items.iter().map(|item| item.name.as_str()));
             if close.is_empty() {
                 String::new()
@@ -1934,6 +1968,12 @@ fn build(source: &Path, output: &Path) -> Result<()> {
             manifest.categories.iter().any(|known| known.id == category),
             "registry.toml: [components.{name}] category = \"{category}\" is not listed under [[categories]]"
         );
+        for alias in metadata.iter().flat_map(|meta| &meta.aliases) {
+            ensure!(
+                valid_name(alias) && !available.contains(alias.replace('-', "_").as_str()),
+                "registry.toml: [components.{name}] alias {alias:?} is a component's own name, or not one a component could have"
+            );
+        }
         let title = metadata
             .and_then(|meta| meta.title.clone())
             .unwrap_or_else(|| {
@@ -1957,6 +1997,9 @@ fn build(source: &Path, output: &Path) -> Result<()> {
             meta: Some(ItemMeta {
                 since,
                 category: Some(category),
+                aliases: metadata
+                    .map(|meta| meta.aliases.clone())
+                    .unwrap_or_default(),
             }),
         });
     }
@@ -2267,6 +2310,13 @@ mod tests {
             "#![allow(dead_code)]\n#[cfg(test)]\nmod mine;\nmod other;\n"
         );
         assert_eq!(without_modules(text, &BTreeSet::new()), text);
+        // The app's own module of the same name, in an inline module.
+        let text =
+            "pub mod kbd;\nmod tests {\n    mod kbd;\n}\nmod inline { /* } */ }\npub mod menu;\n";
+        assert_eq!(
+            without_modules(text, &BTreeSet::from(["kbd"])),
+            "mod tests {\n    mod kbd;\n}\nmod inline { /* } */ }\npub mod menu;\n"
+        );
     }
 
     const CONFIG: &str =
@@ -2410,8 +2460,32 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let registry = temp.path().join("r");
         fs::create_dir(&registry)?;
-        write_index(&registry, vec![item("alert-dialog", Vec::new())])?;
+        let mut card = item("preview-card", Vec::new());
+        card.title = "Hover Card".into();
+        let mut drawer = item("drawer", Vec::new());
+        drawer.meta = Some(ItemMeta {
+            since: "0.2.0".into(),
+            category: None,
+            aliases: vec!["sheet".into()],
+        });
+        let items = vec![item("alert-dialog", Vec::new()), card, drawer];
+        write_index(&registry, items)?;
         let source = Source::new("r", temp.path())?;
+        // A component asked for by its title, or by shadcn's name for it, and
+        // one whose file is missing.
+        for (asked, answer) in [
+            ("hover-card", "gpuicn calls hover-card preview-card"),
+            ("sheet", "gpuicn calls sheet drawer"),
+            ("drawer", "r/drawer.json is missing"),
+        ] {
+            let message = format!(
+                "{:#}",
+                collect_files(&source, &[asked.into()], false)
+                    .err()
+                    .unwrap()
+            );
+            assert!(message.contains(answer), "{message}");
+        }
         let message = format!(
             "{:#}",
             collect_files(&source, &["alert-dialg".into()], false)

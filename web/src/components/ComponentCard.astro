@@ -8,7 +8,7 @@ interface Props {
 const { component } = Astro.props
 ---
 
-<a class="card" href={componentHref(component.slug)} data-card data-terms={`${component.name} ${component.slug} ${component.description}`.toLowerCase()}>
+<a class="card" href={componentHref(component.slug)} data-card data-terms={`${component.name} ${component.slug} ${component.aliases.join(" ")} ${component.description}`.toLowerCase()}>
   <Thumb slug={component.slug} name={component.name} />
   <span class="card__text">
     <span class="card__name">
