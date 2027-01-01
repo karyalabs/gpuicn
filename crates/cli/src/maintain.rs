@@ -363,6 +363,7 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
         );
     }
     if let Ok(installed) = installed {
+        source.fetch(&installed);
         let mut behind = Vec::new();
         let mut missing = Vec::new();
         for name in &installed {

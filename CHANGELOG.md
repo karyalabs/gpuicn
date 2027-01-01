@@ -23,10 +23,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Changed
 
+- CLI: commands over many components are faster. With all 73 installed, `gpuicn status` takes about 1.3 seconds instead of 5, and removing a component that others use 1.3 instead of 10. Each component is downloaded once, eight at a time, and a file they share is checked once.
 - Select, Combobox, Autocomplete: the chosen option has a check mark in the list. Only a multiple selection had one.
-
-### Changed
-
 - Button and Sidebar: drawing a button or a sidebar row takes about 12% fewer CPU instructions. Each style call moved GPUI Kit's 5 KB button; the styles are now set in place.
 - Commit graph: 23% less time per frame for a history of four lanes. A lane that runs straight through a row is one path instead of two.
 - Message: a row with `copy_prefix` draws in about 26% less time. Its two invisible copy markers were Markdown views; they now draw nothing.

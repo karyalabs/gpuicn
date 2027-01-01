@@ -4,10 +4,14 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 use tempfile::NamedTempFile;
@@ -918,6 +922,11 @@ struct Source {
     location: String,
     root: PathBuf,
     client: Option<reqwest::blocking::Client>,
+    /// What was downloaded, by name. Most commands ask for an item twice.
+    downloads: Mutex<BTreeMap<String, Arc<[u8]>>>,
+    /// Source files known to parse. Every item carries the theme and the
+    /// components it is built on, so most files come many times over.
+    parsed: Mutex<HashSet<String>>,
 }
 impl Source {
     fn new(location: &str, root: &Path) -> Result<Self> {
@@ -930,13 +939,22 @@ impl Source {
             location: location.trim_end_matches('/').to_owned(),
             root: root.to_path_buf(),
             client: if remote { Some(http_client()?) } else { None },
+            downloads: Mutex::default(),
+            parsed: Mutex::default(),
         })
     }
-    fn read(&self, name: &str) -> Result<Vec<u8>> {
+    fn read(&self, name: &str) -> Result<Arc<[u8]>> {
         ensure!(valid_name(name), "invalid component name {name:?}");
         if let Some(client) = &self.client {
+            if let Some(bytes) = lock(&self.downloads).get(name) {
+                return Ok(bytes.clone());
+            }
             let url = format!("{}/{name}.json", self.location);
-            return download(client, &url, MAX_ITEM_BYTES).with_context(|| format!("fetch {url}"));
+            let bytes: Arc<[u8]> = download(client, &url, MAX_ITEM_BYTES)
+                .with_context(|| format!("fetch {url}"))?
+                .into();
+            lock(&self.downloads).insert(name.to_owned(), bytes.clone());
+            return Ok(bytes);
         }
         let path = self.root.join(&self.location).join(format!("{name}.json"));
         let file = match fs::File::open(&path) {
@@ -946,7 +964,44 @@ impl Source {
             }
             Err(error) => return Err(error.into()),
         };
-        read_limited(file, MAX_ITEM_BYTES)
+        Ok(read_limited(file, MAX_ITEM_BYTES)?.into())
+    }
+    /// Downloads `names` a few at a time, for [`Source::read`] to find. What
+    /// fails is left for `read`, which asks again and reports it.
+    fn fetch<'a>(&self, names: impl IntoIterator<Item = &'a String>) {
+        const AT_ONCE: usize = 8;
+        if self.client.is_none() {
+            return;
+        }
+        let names: Vec<_> = {
+            let have = lock(&self.downloads);
+            let missing = |name: &&String| !have.contains_key(*name);
+            names.into_iter().filter(missing).collect()
+        };
+        if names.len() < 2 {
+            return;
+        }
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..AT_ONCE.min(names.len()) {
+                scope.spawn(|| {
+                    while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        if self.read(name).is_err() {
+                            // No use asking for the rest of them.
+                            next.store(names.len(), Ordering::Relaxed);
+                        }
+                    }
+                });
+            }
+        });
+    }
+    /// Checks that a source file is Rust, each distinct file once.
+    fn check_rust(&self, module: &str, content: &str) -> Result<()> {
+        if !lock(&self.parsed).contains(content) {
+            syn::parse_file(content).with_context(|| format!("parse source module {module}"))?;
+            lock(&self.parsed).insert(content.to_owned());
+        }
+        Ok(())
     }
     fn index(&self) -> Result<Registry> {
         serde_json::from_slice(&self.read("registry")?).context("parse registry index")
@@ -959,6 +1014,11 @@ impl Source {
             .map(|item| item.name)
             .collect())
     }
+}
+
+/// A panic while one of these is held leaves it as it was, so it stays usable.
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn http_client() -> Result<reqwest::blocking::Client> {
@@ -1029,7 +1089,9 @@ fn collect_files(
     own: bool,
 ) -> Result<BTreeMap<String, String>> {
     let mut files = BTreeMap::new();
-    for name in components.iter().collect::<BTreeSet<_>>() {
+    let names: BTreeSet<_> = components.iter().collect();
+    source.fetch(names.iter().copied());
+    for name in names {
         let bytes = match source.read(name) {
             Ok(bytes) => bytes,
             Err(error) if error.downcast_ref::<Missing>().is_some() => {
@@ -1058,7 +1120,7 @@ fn collect_files(
             let content = file
                 .content
                 .context("registry source has no inline content")?;
-            syn::parse_file(&content).with_context(|| format!("parse source module {module}"))?;
+            source.check_rust(&module, &content)?;
             item_files.insert(module, content);
         }
         if own {
@@ -1587,6 +1649,7 @@ fn status(source: &Source, output: &Path, own: bool) -> Result<()> {
         );
         return Ok(());
     }
+    source.fetch(&installed);
     let width = installed.iter().map(String::len).max().unwrap_or(0);
     let mut changed = false;
     for name in &installed {
@@ -2455,6 +2518,72 @@ mod tests {
         );
         assert!(suggestions("zzzzzzzz", names.into_iter()).is_empty());
     }
+    #[test]
+    fn a_registry_on_the_web_is_asked_for_each_item_once() -> Result<()> {
+        use std::io::{BufRead as _, BufReader};
+        let names: Vec<String> = (0..20).map(|n| format!("part-{n}")).collect();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let location = format!("http://{}", listener.local_addr()?);
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let log = log.clone();
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    let mut request = BufReader::new(&stream);
+                    request.read_line(&mut line).expect("a request");
+                    let mut header = String::new();
+                    while request.read_line(&mut header).is_ok_and(|read| read > 2) {
+                        header.clear();
+                    }
+                    let name = line
+                        .split(' ')
+                        .nth(1)
+                        .and_then(|path| path.strip_prefix('/')?.strip_suffix(".json"))
+                        .expect("an item")
+                        .to_owned();
+                    let files = vec![
+                        source_file("registry/theme/theme.rs", "pub struct Theme;"),
+                        source_file(
+                            &format!("{}.rs", name.replace('-', "_")),
+                            "pub struct Part;",
+                        ),
+                    ];
+                    let body = serde_json::to_string(&item(&name, files)).expect("an answer");
+                    let status = if name == "gone" { "404 Gone" } else { "200 OK" };
+                    log.lock().expect("the log").push(name);
+                    write!(
+                        &stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .expect("the answer is sent");
+                });
+            }
+        });
+
+        let source = Source::new(&location, Path::new("."))?;
+        assert_eq!(collect_files(&source, &names, false)?.len(), 21);
+        for name in &names {
+            assert_eq!(
+                collect_files(&source, std::slice::from_ref(name), false)?.len(),
+                2
+            );
+        }
+        let mut seen = std::mem::take(&mut *asked.lock().expect("the log"));
+        seen.sort();
+        let mut expected = names.clone();
+        expected.sort();
+        assert_eq!(seen, expected);
+
+        // One that fails on the way is asked for again and reported.
+        let some = ["gone".to_owned(), "late".to_owned()];
+        let error = collect_files(&source, &some, false).expect_err("one is missing");
+        assert!(format!("{error:#}").contains("gone"), "{error:#}");
+        Ok(())
+    }
+
     #[test]
     fn missing_local_component_reports_suggestions() -> Result<()> {
         let temp = tempfile::tempdir()?;
