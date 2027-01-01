@@ -3323,6 +3323,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "serde_json",
+ "toml 0.8.23",
  "web-time",
 ]
 

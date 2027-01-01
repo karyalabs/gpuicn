@@ -7,7 +7,11 @@
 //! existed when a rule was added; a file may only move toward zero. Run with
 //! `REGISTRY_LINT_WRITE_BASELINE=1` to rewrite the baseline after adding a rule.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 struct Rule {
     name: &'static str,
@@ -329,6 +333,78 @@ fn registry_source_follows_the_design_rules() {
         improvements.is_empty(),
         "registry lint baseline is stale; lower these lines in tests/suite/registry_lint_baseline.txt:\n  {}",
         improvements.join("\n  ")
+    );
+}
+
+/// The components `file` names through `super::`, as in `super::button::Button`
+/// or `super::super::button::Button` from a test module.
+fn named_siblings<'a>(source: &str, modules: &[&'a str]) -> Vec<&'a str> {
+    let code: String = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    modules
+        .iter()
+        .copied()
+        .filter(|module| {
+            code.match_indices(&format!("super::{module}"))
+                .any(|(at, found)| {
+                    let after = &code[at + found.len()..];
+                    after.starts_with("::") || after.starts_with(';')
+                })
+                || code.match_indices("super::{").any(|(at, _)| {
+                    let list = &code[at..at + code[at..].find(';').unwrap_or(0)];
+                    names_module(list, module)
+                })
+        })
+        .collect()
+}
+
+#[test]
+fn named_siblings_finds_every_way_to_name_one() {
+    let modules = ["button", "menu", "input", "theme", "dialog"];
+    let source = "use super::{\n    input::Input,\n    theme::UiTheme,\n};\n\
+                  /// See super::dialog::Dialog\n\
+                  super::super::button::Button::new(\"a\");\nuse super::menubar::Menubar;\n";
+    assert_eq!(
+        named_siblings(source, &modules),
+        ["button", "input", "theme"]
+    );
+}
+
+/// `gpuicn add` installs a component with the ones `registry.toml` says it
+/// needs. Its tests come along, so what they name has to be there too.
+#[test]
+fn a_component_names_only_what_is_installed_with_it() {
+    fn needs<'a>(name: &'a str, list: &'a toml::Table, found: &mut BTreeSet<&'a str>) {
+        if found.insert(name) {
+            let needed = list[name].get("dependencies");
+            for other in needed.and_then(toml::Value::as_array).into_iter().flatten() {
+                needs(other.as_str().unwrap(), list, found);
+            }
+        }
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../registry.toml");
+    let registry: toml::Table = fs::read_to_string(path).unwrap().parse().unwrap();
+    let list = registry["components"].as_table().unwrap();
+    let modules: Vec<&str> = list.keys().map(String::as_str).collect();
+    let mut missing = Vec::new();
+    for (file, source) in &registry_files() {
+        let component = file.split('/').next().unwrap();
+        let mut installed = BTreeSet::from(["theme"]);
+        needs(component, list, &mut installed);
+        for named in named_siblings(source, &modules) {
+            if !installed.contains(named) {
+                missing.push(format!("{file} names {named}"));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "an app that adds one of these alone can't build it or its tests. Add the dependency \
+         to registry.toml, or move the test to tests/suite:\n  {}",
+        missing.join("\n  ")
     );
 }
 

@@ -11,9 +11,11 @@ mod keyboard;
 mod kit;
 mod kit_theme_sync;
 mod loop_indicators;
+mod message_hover;
 mod observable;
 mod registry_lint;
 mod select_readiness;
+mod sidebar;
 mod theme;
 mod theme_values;
 
