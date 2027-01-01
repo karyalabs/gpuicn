@@ -3443,6 +3443,11 @@
           "target": "~/src/ui/theme.rs"
         },
         {
+          "path": "registry/toggle/toggle.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/toggle.rs"
+        },
+        {
           "path": "registry/toggle_group/toggle_group.rs",
           "type": "registry:file",
           "target": "~/src/ui/toggle_group.rs"

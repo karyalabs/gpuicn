@@ -3,4 +3,4 @@
 Visual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:
 `crates/ui/registry/radio_group/radio_group.rs`, using GPUI Kit 0.6.4.
 
-The application owns one selected value and handles on_change. The group has one Tab stop; arrows and Home/End move and select while skipping disabled items. Kit radio primitives supply the individual controls.
+The application owns one selected value and handles on_change. The group has one Tab stop; arrows and Home/End move and select while skipping disabled items. Kit radio primitives supply the individual controls. `RadioItem::description` is shadcn's composition with FieldDescription, as the option's accessible description.

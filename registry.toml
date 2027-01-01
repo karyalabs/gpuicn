@@ -79,6 +79,7 @@ since = "0.2.0"
 description = "Groups two-state buttons with shared selection."
 category = "actions"
 since = "0.2.0"
+dependencies = ["toggle"]
 
 [components.toolbar]
 description = "Groups controls for a related set of actions."

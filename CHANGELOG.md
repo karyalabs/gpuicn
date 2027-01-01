@@ -17,6 +17,9 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Select, Combobox, Autocomplete: `SelectState::set_groups` lists options under headings. A heading hides while the search leaves its group empty.
 - Select: typing at it opens the list and goes to the option that starts with what was typed. The same letter again goes on to the next one.
 - Calendar, Date Picker: a range. `CalendarState::new(cx).range(true)` takes two picks in either order; read them with `selected_range`. The Date Picker shows both ends and closes on the second. Copied source: the new Date Picker needs the new Calendar, so update both (`gpuicn add` keeps a Calendar you already have).
+- Tabs: `Tabs::vertical` stacks the tabs beside their panel.
+- Toggle Group: `outline`, `size` and `vertical`. Copied source: it now also needs Toggle, which `gpuicn add` installs.
+- Radio Group: `RadioItem::description` adds muted text under an option's label.
 
 ### Changed
 

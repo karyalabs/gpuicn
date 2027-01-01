@@ -473,6 +473,74 @@ fn a_key_that_stays_on_the_selected_tab_reports_nothing(cx: &mut TestAppContext)
     assert_eq!(*changes.borrow(), ["two", "one"]);
 }
 
+/// Stacked tabs and toggles answer Up and Down, and not Left and Right.
+#[gpui_kit::test]
+fn stacked_tabs_and_toggles_move_with_up_and_down(cx: &mut TestAppContext) {
+    use gpuicn::tabs::{Tab, Tabs};
+    use gpuicn::toggle_group::{ToggleGroup, ToggleGroupItem};
+    struct Stacked(SharedString);
+    impl Render for Stacked {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let view = cx.entity();
+            let report = move |value: SharedString, cx: &mut gpui_kit::App| {
+                view.update(cx, |this, cx| {
+                    this.0 = value;
+                    cx.notify();
+                })
+            };
+            let toggled = report.clone();
+            div()
+                .child(
+                    Tabs::new("tabs")
+                        .vertical(true)
+                        .selected(self.0.clone())
+                        .item(Tab::new("one", "one", "One"))
+                        .item(Tab::new("two", "two", "Two"))
+                        .on_change(move |value, _, cx| report(value.clone(), cx)),
+                )
+                .child(
+                    ToggleGroup::new("toggles")
+                        .vertical(true)
+                        .outline(true)
+                        .item(ToggleGroupItem::new("a", "a").child("A"))
+                        .item(ToggleGroupItem::new("b", "b").child("B"))
+                        .on_change(move |value, _, cx| toggled(value[0].clone(), cx)),
+                )
+        }
+    }
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|window, _| {
+        window.activate_window();
+        Stacked("one".into())
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    for (keys, value) in [
+        ("tab", "one"),
+        ("right", "one"),
+        ("down", "two"),
+        ("up", "one"),
+        ("tab", "one"),
+        ("right", "one"),
+        ("down", "one"),
+        ("enter", "b"),
+    ] {
+        cx.simulate_keystrokes(keys);
+        // A press counts when its key comes up.
+        cx.update(|window, cx| {
+            let keystroke = gpui_kit::Keystroke::parse(keys).unwrap();
+            let up = gpui_kit::KeyUpEvent { keystroke };
+            window.dispatch_event(gpui_kit::PlatformInput::KeyUp(up), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            view.read_with(cx, |view, _| view.0.clone()),
+            value,
+            "{keys}"
+        );
+    }
+}
+
 /// A press on nothing closes the menu and moves focus nowhere, so the row
 /// the menu was opened on has it again and the next key reaches it.
 #[gpui_kit::test]
