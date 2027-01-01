@@ -93,7 +93,11 @@ jobs:
           PY
       - name: Check ejectable components use no crate-private items
         # An ejected file reaches the crate through `super::`.
-        run: if grep -rnE "pub\((crate|super)\)" crates/ui/registry; then exit 1; fi
+        # Only grep's "nothing found" (1) is good: a folder that moved is a 2.
+        run: |
+          found=0
+          grep -rnE "pub\((crate|super)\)" crates/ui/registry || found=$?
+          [ "$found" = 1 ]
       - id: msrv
         run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')" >>"$GITHUB_OUTPUT"
       - uses: karyalabs/.github/actions/rust-toolchain@v1
@@ -155,7 +159,12 @@ jobs:
 
   # The one check to wait on: the required status check.
   check:
-    if: ${{ !cancelled() }}
+    # A hosted run skips it: canary.yml looks at the jobs themselves, and one of
+    # GitHub's Macs often doesn't come. It has another name there, since GitHub
+    # takes a skipped job for a passed one, and a run started by hand on a pull
+    # request's branch would stand in for the real check.
+    name: ${{ inputs.hosted && 'hosted check' || 'check' }}
+    if: ${{ !cancelled() && !inputs.hosted }}
     needs: [rust, linux, wasm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -211,5 +220,6 @@ jobs:
         run: |
           echo "$RESULTS"
           for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+            # None of them is ever left out, so a skipped one is a fault.
+            [ "$r" = success ] || exit 1
           done

@@ -8,7 +8,7 @@ and `check` is the one required check:
 | every pull request | macOS fmt, clippy and workspace tests; the registry and version checks, the package list, the WASM check, the website build and lint; a release-train PR's plan |
 | every push to main | the same, plus the MSRV tests on Linux. A failure here is fixed forward |
 | `release.yml` | `ci.yml` once more before a release |
-| Canary | push to main, nightly, or the `canary` label: `canary.yml` builds Matty's master against this tree; a failure on main opens an issue |
+| Canary | push to main, nightly, or the `canary` label: `canary.yml` builds Matty's master against this tree. Nightly also `ci.yml` on GitHub's machines and the slow checks of a release (`verify.yml`). A failure opens an issue, and the next good run closes it |
 | Release | merging a version bump: `verify.yml`, crates.io, the showcase builds, the GitHub release, the site, then Matty's pin bump PR |
 
 There is no merge queue: a pull request merges as soon as `check` is green

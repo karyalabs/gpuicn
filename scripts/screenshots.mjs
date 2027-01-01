@@ -9,8 +9,8 @@
 // which the showcase honors, and SwiftShader draws the frames. With --compare,
 // every image is diffed against the same file in that folder and the sheet
 // lists the ones that changed by more than --threshold percent of pixels
-// (default 0.5) and the ones that folder lacks; the exit code is 1 when any
-// changed, so CI can gate on it.
+// (default 0.5) and the ones that folder lacks. The exit code is 1 when any
+// changed and 2 when one failed to draw or threw, so CI can tell them apart.
 
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -115,8 +115,8 @@ if (failed.length) {
 writeFileSync(join(out, "README.md"), sheet.join("\n") + "\n");
 console.log(`Wrote ${rows.length} screenshots and ${join(out, "README.md")}`);
 if (failed.length) {
-  console.error(`${failed.length} preview(s) reported errors`);
-  process.exit(1);
+  for (const row of failed) console.error(`::error::${row.file}: ${row.errors.join("; ")}`);
+  process.exit(2);
 }
 if (changed.length) {
   console.error(`${changed.length} preview(s) changed by more than ${threshold}%`);
