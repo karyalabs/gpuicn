@@ -1,0 +1,55 @@
+name: After merge
+
+# Every merge is checked again on main, now with the oldest Rust too (ci.yml).
+# A failure opens an issue and is fixed forward.
+on:
+  push:
+    branches: [main]
+  # Only when the repository has a merge queue (docs/ci.md): then this runs before
+  # the merge, and the `queue` job below is what has to be green.
+  merge_group:
+  workflow_dispatch:
+
+# A run that has started goes on, and of those that wait only the newest stays:
+# it holds all that the others do.
+concurrency:
+  group: after-merge-${{ github.event_name == 'merge_group' && github.sha || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  queue:
+    name: check
+    if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+    needs: [ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.ci.result }}
+        run: |
+          echo "ci=$RESULT"
+          [[ "$RESULT" == success ]]
+
+  report:
+    needs: [ci]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      issues: write
+    steps:
+      - uses: karyalabs/.github/actions/report-failure@main
+        with:
+          title: Main is failing
+          needs: ${{ toJSON(needs) }}

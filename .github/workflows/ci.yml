@@ -4,7 +4,7 @@ name: CI
 #
 # - rust (macOS): fmt, clippy and the workspace tests, on every pull request.
 # - linux: the registry, version and package checks; the MSRV tests run on
-#   pushes to main only (rust already tests every pull request).
+#   after a merge only (rust already tests every pull request).
 # - wasm: the WASM preview compiles and the website builds and lints.
 # - check: green when all of them passed, and, for a release-train PR, when
 #   it carries exactly the commit the active plan approved. The required check.
@@ -17,9 +17,7 @@ name: CI
 # this tree; verify.yml has the slow end-to-end checks a release runs.
 on:
   pull_request:
-  # Every merge is checked again on main; a failure there is fixed forward.
-  push:
-    branches: [main]
+  # after-merge.yml, canary.yml and release.yml.
   workflow_call:
     inputs:
       hosted:
@@ -33,11 +31,9 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels its older run. On main a run that has
-# started goes on, and of those that wait only the newest stays: it holds all
-# that the others do. A release, which calls this file, waits for nobody.
+# A new push to a pull request cancels its older run.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || (github.workflow == 'CI' && github.event_name == 'push' && github.ref) || github.sha }}${{ inputs.hosted && '-hosted' || '' }}
+  group: ci-${{ github.event.pull_request.number || format('{0}-{1}', github.workflow, github.sha) }}${{ inputs.hosted && '-hosted' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -130,7 +126,7 @@ jobs:
       # which doesn't, so it skips this download.
       - if: github.event_name != 'pull_request' && !inputs.hosted
         uses: karyalabs/.github/actions/gpui-deps@v1
-      - name: MSRV tests (pushes to main only)
+      - name: MSRV tests (after a merge only)
         if: github.event_name != 'pull_request' && !inputs.hosted
         run: cargo test -p gpuicn -p gpuicn-cli --locked
       - uses: ./.github/actions/setup-bun
