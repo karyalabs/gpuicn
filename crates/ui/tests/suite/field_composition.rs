@@ -4,13 +4,15 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, TestAppContext, Window, div, px,
+    ParentElement as _, Render, Role, SharedString, Styled as _, TestAppContext, Window, div, px,
     test::TestQueryExt as _,
 };
 use gpuicn::{
+    checkbox::Checkbox,
     checkbox_group::{CheckboxGroup, CheckboxGroupItem},
     field::{Field, FieldControl},
     otp_field::OtpField,
+    radio_group::{RadioGroup, RadioItem},
     slider::Slider,
     switch::Switch,
 };
@@ -148,5 +150,64 @@ fn field_names_choice_controls_and_forwards_presses_on_its_label(cx: &mut TestAp
     cx.update(|window, cx| {
         let code = view.read(cx).code.clone();
         assert!(code.read(cx).focus_handle(cx).is_focused(window));
+    });
+}
+
+struct Form {
+    checked: bool,
+}
+
+impl Render for Form {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                Field::from_control(
+                    "notify",
+                    Checkbox::new("notify-box").checked(self.checked).on_change(
+                        move |next, _, cx| {
+                            view.update(cx, |form, cx| {
+                                form.checked = *next;
+                                cx.notify()
+                            })
+                        },
+                    ),
+                )
+                .label("Notify the channel")
+                .error("Pick at least one option."),
+            )
+            .child(
+                Field::from_control(
+                    "size",
+                    RadioGroup::new("size-group")
+                        .item(RadioItem::new("s", "s").label("Small"))
+                        .item(RadioItem::new("l", "l").label("Large")),
+                )
+                .label("Size")
+                .description("Applies to new posts."),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn checkboxes_and_radio_groups_take_the_field_label_and_note(cx: &mut TestAppContext) {
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|_, _| Form { checked: false });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let checkbox = cx.update(|window, _| {
+        window.find_by_label("Small");
+        window.find_by_label("Notify the channel")
+    });
+    let bounds = checkbox.bounds();
+    // The label sits on the checkbox's row, after it.
+    let on_label = gpui_kit::point(bounds.right() + px(40.), bounds.center().y);
+    cx.simulate_click(on_label, gpui_kit::Modifiers::default());
+    cx.update(|_, cx| {
+        assert!(
+            view.read(cx).checked,
+            "a click on the label toggles the box"
+        )
     });
 }

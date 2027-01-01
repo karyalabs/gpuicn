@@ -518,13 +518,13 @@ mod tests {
                     .h(px(30.))
             };
             window_drag_area("header.drag", header, window, cx)
-                .child(
-                    super::super::button::Button::new("more")
+                .child(press::claim(
+                    gpui_kit::base::Button::new("more")
                         .w(px(30.))
                         .h(px(30.))
-                        .aria_label("More")
+                        .accessibility_label("More")
                         .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
-                )
+                ))
                 .child(press::claim_drag(at(100.).id("handle")))
                 .child(at(150.).w(px(40.)).id("field").track_focus(&self.field))
         }

@@ -270,51 +270,9 @@ pub fn field_separator(cx: &App) -> Div {
 
 #[cfg(test)]
 mod choice_tests {
-    use super::super::checkbox::Checkbox;
     use super::super::input::TextareaState;
-    use super::super::radio_group::{RadioGroup, RadioItem};
     use super::*;
-    use gpui_kit::{
-        Context, Entity, Focusable as _, Render, TestAppContext, test::TestQueryExt as _,
-    };
-
-    struct Form {
-        checked: bool,
-    }
-
-    impl Render for Form {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let view = cx.entity();
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    Field::from_control(
-                        "notify",
-                        Checkbox::new("notify-box").checked(self.checked).on_change(
-                            move |next, _, cx| {
-                                view.update(cx, |form, cx| {
-                                    form.checked = *next;
-                                    cx.notify()
-                                })
-                            },
-                        ),
-                    )
-                    .label("Notify the channel")
-                    .error("Pick at least one option."),
-                )
-                .child(
-                    Field::from_control(
-                        "size",
-                        RadioGroup::new("size-group")
-                            .item(RadioItem::new("s", "s").label("Small"))
-                            .item(RadioItem::new("l", "l").label("Large")),
-                    )
-                    .label("Size")
-                    .description("Applies to new posts."),
-                )
-        }
-    }
+    use gpui_kit::{Context, Entity, Focusable as _, Render, TestAppContext};
 
     struct Locked {
         name: Entity<InputState>,
@@ -358,26 +316,5 @@ mod choice_tests {
         }
         assert_eq!(name.read_with(cx, |state, _| state.value()), "");
         assert_eq!(notes.read_with(cx, |state, _| state.value()), "");
-    }
-
-    #[gpui_kit::test]
-    fn checkboxes_and_radio_groups_take_the_field_label_and_note(cx: &mut TestAppContext) {
-        cx.update(super::super::theme::init);
-        let (view, cx) = cx.add_window_view(|_, _| Form { checked: false });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let checkbox = cx.update(|window, _| {
-            window.find_by_label("Small");
-            window.find_by_label("Notify the channel")
-        });
-        let bounds = checkbox.bounds();
-        // The label sits on the checkbox's row, after it.
-        let on_label = gpui_kit::point(bounds.right() + px(40.), bounds.center().y);
-        cx.simulate_click(on_label, gpui_kit::Modifiers::default());
-        cx.update(|_, cx| {
-            assert!(
-                view.read(cx).checked,
-                "a click on the label toggles the box"
-            )
-        });
     }
 }

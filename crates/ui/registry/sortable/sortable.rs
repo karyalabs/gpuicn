@@ -1034,10 +1034,10 @@ mod tests {
                                         // A control that keys its focus by
                                         // element path, as most rows hold.
                                         .child(
-                                            super::super::button::Button::new(
-                                                gpui_kit::ElementId::from(format!("{name}-button")),
-                                            )
-                                            .label(name),
+                                            gpui_kit::base::Button::new(gpui_kit::ElementId::from(
+                                                format!("{name}-button"),
+                                            ))
+                                            .accessibility_label(name),
                                         )
                                 })
                             },
@@ -1191,10 +1191,10 @@ mod tests {
                                         .h(px(28.))
                                         .debug_selector(move || format!("chip-{name}"))
                                         .child(
-                                            super::super::button::Button::new(
-                                                gpui_kit::ElementId::from(format!("{name}-chip")),
-                                            )
-                                            .label(name),
+                                            gpui_kit::base::Button::new(gpui_kit::ElementId::from(
+                                                format!("{name}-chip"),
+                                            ))
+                                            .accessibility_label(name),
                                         )
                                 })
                             })),
@@ -1319,10 +1319,10 @@ mod tests {
                         row.clone(),
                         row.clone(),
                         move |_, _| {
-                            super::super::button::Button::new(gpui_kit::ElementId::from(format!(
+                            gpui_kit::base::Button::new(gpui_kit::ElementId::from(format!(
                                 "{row}-button"
                             )))
-                            .label(row.clone())
+                            .accessibility_label(row.clone())
                         },
                     )])
                 }))
