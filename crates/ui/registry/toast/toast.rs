@@ -156,6 +156,8 @@ pub struct Notice {
     title: SharedString,
     description: SharedString,
     timeout: Option<Duration>,
+    /// Whether the app chose the timeout, or chose none.
+    timeout_chosen: bool,
     action: Option<(SharedString, ActionHandler)>,
     cancel: Option<SharedString>,
     on_dismiss: Option<DismissHandler>,
@@ -185,6 +187,7 @@ impl Notice {
             title: title.into(),
             description: SharedString::default(),
             timeout: Some(Duration::from_secs(5)),
+            timeout_chosen: false,
             action: None,
             cancel: None,
             on_dismiss: None,
@@ -195,12 +198,9 @@ impl Notice {
     }
     /// Says what the notification reports, with an icon before the title;
     /// `media` takes the icon's place. `Loading` stays until it is replaced
-    /// or dismissed: call `timeout` after it for one that gives up.
+    /// or dismissed, unless `timeout` says when to give up.
     pub fn variant(mut self, variant: NoticeVariant) -> Self {
         self.variant = variant;
-        if variant == NoticeVariant::Loading {
-            self.timeout = None;
-        }
         self
     }
     /// Adds a button, such as "Undo", "Retry" or "Show in folder". Pressing it
@@ -254,12 +254,22 @@ impl Notice {
     /// Dismisses the notification after `timeout`.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
+        self.timeout_chosen = true;
         self
     }
     /// Keeps the notification until the user dismisses it.
     pub fn persistent(mut self) -> Self {
         self.timeout = None;
+        self.timeout_chosen = true;
         self
+    }
+    /// How long it stays: until replaced while it loads, unless the app
+    /// chose a timeout.
+    fn lifetime(&self) -> Option<Duration> {
+        if self.variant == NoticeVariant::Loading && !self.timeout_chosen {
+            return None;
+        }
+        self.timeout
     }
 }
 /// Poll interval while a hovered stack holds its timers, the only state the
@@ -480,7 +490,7 @@ impl ToastState {
         now: Instant,
         cx: &mut App,
     ) {
-        let timeout = notice.timeout;
+        let timeout = notice.lifetime();
         self.pressed.retain(|pressed| *pressed != id);
         let stack = &mut self.stacks[index];
         let showing = stack.contains(&id);
@@ -539,7 +549,7 @@ impl ToastState {
             stack.hold(now);
             let advance = stack.manager.advance(now, stack.held.is_some());
             for id in advance.presented {
-                match stack.manager.get(&id).and_then(|notice| notice.timeout) {
+                match stack.manager.get(&id).and_then(Notice::lifetime) {
                     Some(timeout) => stack.set_deadline(id, now + timeout),
                     None => stack.deadlines.retain(|(other, _)| *other != id),
                 }
@@ -878,7 +888,10 @@ mod tests {
         };
         state.update(cx, |state, cx| {
             let notice = Notice::new("Sending").variant(NoticeVariant::Loading);
-            assert_eq!(notice.timeout, None);
+            assert_eq!(notice.lifetime(), None);
+            // The same notice reused for the result times out again.
+            let result = notice.clone().variant(NoticeVariant::Success);
+            assert!(result.lifetime().is_some());
             assert!(
                 notice
                     .variant
@@ -896,7 +909,7 @@ mod tests {
         ] {
             state.update(cx, |state, cx| {
                 let notice = Notice::new("Sent").variant(variant);
-                assert!(notice.timeout.is_some());
+                assert!(notice.lifetime().is_some());
                 assert!(variant.icon(&"send".into(), UiTheme::read(cx)).is_some());
                 state.push("send", notice, cx);
             });
@@ -905,7 +918,7 @@ mod tests {
         let limited = Notice::new("Sending")
             .variant(NoticeVariant::Loading)
             .timeout(Duration::from_secs(30));
-        assert_eq!(limited.timeout, Some(Duration::from_secs(30)));
+        assert_eq!(limited.lifetime(), Some(Duration::from_secs(30)));
     }
 
     #[gpui_kit::test]

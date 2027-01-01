@@ -1,6 +1,57 @@
 use crate::*;
 use gpuicn::slider::SliderState;
 
+/// Range
+///
+/// A pair of values gives the slider a thumb at each end. Each is a tab stop, and a press moves the nearer one.
+pub(crate) fn range(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let state = window.use_keyed_state("range.state", cx, |_, _| {
+        SliderState::new()
+            .min(0.)
+            .max(500.)
+            .step(10.)
+            .default_value((120., 340.))
+    });
+    let price = state.read(cx).value();
+    div()
+        .w_full()
+        .max_w(px(280.))
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(format!("Price: {} to {}", price.start(), price.end()))
+        .child(
+            Slider::new(&state)
+                .start_aria_label("Lowest price")
+                .aria_label("Highest price"),
+        )
+}
+
+/// Vertical
+///
+/// A vertical slider has its lowest value at the bottom and is as tall as its container.
+pub(crate) fn vertical(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let bands = [("Low", 60.), ("Mid", 35.), ("High", 75.)].map(|(name, value)| {
+        let state = window.use_keyed_state(name, cx, |_, _| {
+            SliderState::new().min(0.).max(100.).default_value(value)
+        });
+        (name, state)
+    });
+    div()
+        .h(px(180.))
+        .flex()
+        .gap(px(24.))
+        .children(bands.map(|(name, state)| Slider::new(&state).aria_label(name).vertical()))
+}
+
 /// Steps
 ///
 /// `step` snaps the value. This one moves in tens.

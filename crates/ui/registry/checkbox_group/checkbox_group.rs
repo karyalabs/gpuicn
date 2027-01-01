@@ -106,6 +106,21 @@ impl Styled for CheckboxGroup {
         &mut self.style
     }
 }
+impl super::field::FieldControl for CheckboxGroup {
+    fn field_label_focus(&self, _: &App) -> Option<gpui_kit::FocusHandle> {
+        None
+    }
+
+    fn into_field_control(
+        self,
+        label: SharedString,
+        disabled: bool,
+        _invalid: bool,
+    ) -> gpui_kit::AnyElement {
+        let disabled = self.disabled || disabled;
+        self.aria_label(label).disabled(disabled).into_any_element()
+    }
+}
 impl RenderOnce for CheckboxGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();
