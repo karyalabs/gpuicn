@@ -556,6 +556,48 @@ fn a_press_on_nothing_gives_focus_back_to_the_row(cx: &mut TestAppContext) {
         .update(|window, cx| assert!(view.read(cx).row.is_focused(window)));
 }
 
+/// A press on the backdrop of a dialog closes the menu open in it, and the
+/// next one closes the dialog.
+#[gpui_kit::test]
+fn a_press_beside_a_menu_in_a_dialog_closes_only_the_menu(cx: &mut TestAppContext) {
+    use gpuicn::dialog::{DialogHandle, dialog, dialog_popup};
+    struct Host(DialogHandle, Entity<MenuState>);
+    impl Render for Host {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let popup = dialog_popup("popup", "Settings", cx).child(self.1.clone());
+            div()
+                .size_full()
+                .child(dialog("settings", &self.0, popup, window, cx))
+        }
+    }
+    cx.update(gpuicn::init);
+    let handle = DialogHandle::new(true);
+    let (view, cx) = cx.add_window_view({
+        let handle = handle.clone();
+        |window, cx| {
+            window.activate_window();
+            let items = vec![MenuItem::new("rename", "Rename")];
+            Host(handle, cx.new(|cx| MenuState::new(items, cx)))
+        }
+    });
+    draw(cx);
+    let menu = view.read_with(cx, |view, _| view.1.clone());
+    cx.update(|window, cx| {
+        menu.update(cx, |menu, cx| {
+            menu.open_at(Some(point(px(300.), px(300.))), window, cx)
+        })
+    });
+    draw(cx);
+    let beside = point(px(4.), px(4.));
+    cx.simulate_click(beside, gpui_kit::Modifiers::none());
+    draw(cx);
+    assert!(!menu.read_with(cx, |menu, _| menu.is_open()));
+    assert!(handle.is_open(), "the press was the menu's");
+    cx.simulate_click(beside, gpui_kit::Modifiers::none());
+    draw(cx);
+    assert!(!handle.is_open());
+}
+
 /// A press that focuses something else keeps that focus.
 #[gpui_kit::test]
 fn a_press_on_another_control_keeps_its_focus(cx: &mut TestAppContext) {
