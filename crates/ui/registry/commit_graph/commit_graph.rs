@@ -260,6 +260,36 @@ pub fn geometry(row: &GraphRow, max_lanes: usize) -> RowGeometry {
     }
 }
 
+/// The segments to paint, with the two halves of a lane that runs straight
+/// through the row as one: most of a graph is such lanes, and each segment
+/// is a path to build. Halves that another edge meets or crosses stay apart,
+/// so edges overlap in the same order.
+fn joined(segments: &[Segment]) -> Vec<Segment> {
+    let straight = |segment: &Segment| segment.from.0 == segment.to.0;
+    let mut joined: Vec<Segment> = Vec::with_capacity(segments.len());
+    for segment in segments {
+        let lane = segment.from.0;
+        let alone = || {
+            segments.iter().all(|other| {
+                (straight(other) && other.color == segment.color)
+                    || lane < other.from.0.min(other.to.0)
+                    || lane > other.from.0.max(other.to.0)
+            })
+        };
+        if straight(segment)
+            && let Some(upper) = joined
+                .iter_mut()
+                .find(|upper| straight(upper) && upper.to == segment.from)
+            && alone()
+        {
+            upper.to = segment.to;
+        } else {
+            joined.push(*segment);
+        }
+    }
+    joined
+}
+
 struct Data {
     rows: Chunked<GraphRow>,
     lanes: usize,
@@ -589,7 +619,7 @@ fn paint_row(
     let color = |index: usize| colors[index % colors.len()];
     let stroke = (lane_width * 0.14).max(px(1.5));
 
-    for segment in &shape.segments {
+    for segment in &joined(&shape.segments) {
         let (from, to) = (at(segment.from), at(segment.to));
         let mut path = PathBuilder::stroke(stroke);
         path.move_to(from);
@@ -676,6 +706,29 @@ mod tests {
                 row
             })
             .collect()
+    }
+
+    #[test]
+    fn a_lane_straight_through_a_row_is_one_segment() {
+        let segments = |row: &GraphRow| joined(&geometry(row, 8).segments);
+        let whole = |lane: f32, color| Segment {
+            from: (lane, 0.),
+            to: (lane, 1.),
+            color,
+        };
+        let row = GraphRow::new("a", "a", 0).through(0, 0).through(1, 1);
+        assert_eq!(segments(&row), [whole(0., 0), whole(1., 1)]);
+        // A merge into lane 0 crosses lane 1: both stay in halves, and lane 3
+        // is clear of it.
+        let crossed = row.outgoing(GraphEdge::new(2, 0, 2)).through(3, 3);
+        assert_eq!(segments(&crossed).len(), 6);
+        assert!(segments(&crossed).contains(&whole(3., 3)));
+        // A lane that changes color at the node, or only starts there.
+        let recolored = GraphRow::new("b", "b", 0)
+            .incoming(GraphEdge::straight(0, 0))
+            .outgoing(GraphEdge::straight(0, 1))
+            .outgoing(GraphEdge::straight(1, 1));
+        assert_eq!(segments(&recolored).len(), 3);
     }
 
     #[test]

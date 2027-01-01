@@ -24,6 +24,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Changed
 
 - Button and Sidebar: drawing a button or a sidebar row takes about 12% fewer CPU instructions. Each style call moved GPUI Kit's 5 KB button; the styles are now set in place.
+- Commit graph: 23% less time per frame for a history of four lanes. A lane that runs straight through a row is one path instead of two.
 
 ### Fixed
 
