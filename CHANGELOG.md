@@ -25,11 +25,13 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 - Button and Sidebar: drawing a button or a sidebar row takes about 12% fewer CPU instructions. Each style call moved GPUI Kit's 5 KB button; the styles are now set in place.
 - Commit graph: 23% less time per frame for a history of four lanes. A lane that runs straight through a row is one path instead of two.
+- Message: a row with `copy_prefix` draws in about 26% less time. Its two invisible copy markers were Markdown views; they now draw nothing.
 
 ### Fixed
 
 - Slider: a press on the thumb focuses it, so the arrow keys go on from there.
 - Slider: a press anywhere in its row moves the thumb. Only the 4px line itself took one.
+- Message: a selection that starts or ends at the very edge of a message with `copy_prefix` no longer copies part of a hidden marker, such as `¤E5573`.
 - CLI: `gpuicn theme import theme.css` and `init --theme theme.css` read the file from the directory the command runs in, also with `--config` somewhere else. A file beside gpuicn.toml is still found.
 - CLI: `gpuicn --registry <one> update` with a mistyped registry stops before it writes anything.
 - CLI: `gpuicn remove` leaves alone a module of the same name inside an inline module, such as the app's own tests in mod.rs.

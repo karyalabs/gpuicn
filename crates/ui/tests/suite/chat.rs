@@ -610,6 +610,71 @@ fn give_copy_source(cx: &mut TestAppContext, source: &'static str, text: &'stati
     });
 }
 
+#[gpui_kit::test]
+fn copy_markers_are_hidden_from_screen_readers(cx: &mut TestAppContext) {
+    cx.update(gpuicn::init);
+    let (_, cx) = cx.add_window_view(|_, cx| Selectable {
+        list: cx.new(|cx| MessageListState::new(3, cx)),
+        focus: cx.focus_handle(),
+        selected: Default::default(),
+        claimed: Default::default(),
+        bodies: Default::default(),
+    });
+    cx.simulate_accessibility_activation();
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let tree = window.debug_a11y_tree_json().expect("a tree");
+        assert!(tree.contains("Message number 2"), "{tree}");
+        // What a marker's text starts with.
+        assert!(!tree.contains('¤'), "{tree}");
+    });
+}
+
+/// Text from the middle of a group keeps no prefix, also when the drag ends
+/// on the blank space beside the group, whose start marker is then the
+/// nearest thing to the pointer. A drag past the group's start takes it.
+#[gpui_kit::test]
+fn a_drag_ending_beside_a_group_does_not_take_its_prefix(cx: &mut TestAppContext) {
+    use gpui_kit::point;
+    struct Group;
+    impl Render for Group {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let body = gpuicn::markdown::markdown("body", "first line\n\nsecond line", cx);
+            let group = gpuicn::message::selection_group("group", "Ada: ", body, cx);
+            gpuicn::markdown::selection_root("root").child(
+                div()
+                    .w(px(400.))
+                    .p(px(40.))
+                    .child(group.debug_selector(|| "group".into())),
+            )
+        }
+    }
+    cx.update(gpuicn::init);
+    let (_, cx) = cx.add_window_view(|_, _| Group);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let group = cx.debug_bounds("group").expect("the group is painted");
+    let from = point(group.right() - px(3.), group.bottom() - px(6.));
+    for (to, whole) in [
+        (point(group.left() - px(20.), group.center().y), false),
+        (point(group.left() + px(3.), group.top() - px(20.)), true),
+    ] {
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(
+            point(group.left() + px(20.), from.y),
+            Some(MouseButton::Left),
+            Modifiers::default(),
+        );
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let copied = cx.update(gpuicn::message::selection_copy_text);
+        assert!(copied.contains("second line"), "{copied:?}");
+        assert_eq!(copied.starts_with("Ada: "), whole, "{copied:?}");
+        cx.update(gpui_kit::base::TextSelection::clear);
+    }
+}
+
 /// A drag that starts off the text of a message, on blank space inside its
 /// body, selects from the nearest text, as in a browser.
 #[gpui_kit::test]
