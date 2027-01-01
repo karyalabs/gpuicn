@@ -31,6 +31,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Fixed
 
+- Select, Combobox, Autocomplete: a label too long for the list ends in "…". It was cut off at the list's edge, and in a multiple selection it pushed the check mark out of view.
+- Hover popover: a press on a dialog's backdrop while a popover opened by a click is showing in the dialog closes only the popover. It closed the dialog too.
 - Copied source: an app that adds only Field, Message List, Sidebar, Sortable or Title Bar can run `cargo test` again. Their tests named components that were not installed with them.
 - A new app gets the GPUI Kit version gpuicn is tested with. Only `gpui-kit` itself was pinned, so an app made since 28 December got `gpui-base` and `gpui-component` 1.2.0, where a Message List's scrollbar no longer shows while you scroll with the wheel. They are pinned in the `gpuicn` crate and in what `gpuicn new` and `init` write; `gpuicn update` adds them to an app you have.
 - Menu: a press on a dialog's backdrop while a menu is open in the dialog closes only the menu. It closed the dialog too.

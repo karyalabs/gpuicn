@@ -598,6 +598,69 @@ fn a_press_beside_a_menu_in_a_dialog_closes_only_the_menu(cx: &mut TestAppContex
     assert!(!handle.is_open());
 }
 
+/// A hover popover opened by a click takes the press beside it. What comes
+/// after is the dialog's: the next press, or Escape after a press inside.
+#[gpui_kit::test]
+fn a_press_beside_a_pinned_popover_in_a_dialog_closes_only_the_popover(cx: &mut TestAppContext) {
+    use gpuicn::dialog::{DialogHandle, dialog, dialog_popup};
+    use gpuicn::popover::{hover_popover, popover_popup};
+    struct Host(DialogHandle);
+    impl Render for Host {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let card = hover_popover("card", "Ada Lovelace")
+                .trigger(div().debug_selector(|| "trigger".into()).size(px(20.)))
+                .content(|_, cx| {
+                    popover_popup("content", "Ada Lovelace", cx)
+                        .debug_selector(|| "content".into())
+                        .h(px(40.))
+                });
+            let popup = dialog_popup("popup", "Settings", cx).child(card).child(
+                div()
+                    .debug_selector(|| "blank".into())
+                    .ml(px(300.))
+                    .size(px(10.)),
+            );
+            div()
+                .size_full()
+                .child(dialog("settings", &self.0, popup, window, cx))
+        }
+    }
+    cx.update(gpuicn::init);
+    let handle = DialogHandle::new(true);
+    let (_, cx) = cx.add_window_view({
+        let handle = handle.clone();
+        |window, _| {
+            window.activate_window();
+            Host(handle)
+        }
+    });
+    draw(cx);
+    let press = |at, cx: &mut VisualTestContext| {
+        cx.simulate_click(at, gpui_kit::Modifiers::none());
+        draw(cx);
+    };
+    let trigger = cx.debug_bounds("trigger").unwrap().center();
+    let backdrop = point(px(4.), px(4.));
+    press(trigger, cx);
+    assert!(cx.debug_bounds("content").is_some());
+    press(backdrop, cx);
+    assert!(cx.debug_bounds("content").is_none());
+    assert!(handle.is_open(), "the press was the popover's");
+    press(backdrop, cx);
+    assert!(!handle.is_open(), "the next one is the dialog's");
+
+    cx.update(|window, cx| handle.open(window, cx));
+    draw(cx);
+    press(trigger, cx);
+    let blank = cx.debug_bounds("blank").unwrap().center();
+    press(blank, cx);
+    assert!(cx.debug_bounds("content").is_none());
+    assert!(handle.is_open());
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(!handle.is_open(), "Escape is the dialog's again");
+}
+
 /// A press that focuses something else keeps that focus.
 #[gpui_kit::test]
 fn a_press_on_another_control_keeps_its_focus(cx: &mut TestAppContext) {

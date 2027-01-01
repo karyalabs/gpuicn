@@ -758,6 +758,32 @@ mod tests {
         });
     }
 
+    /// The check stays in the list beside a label that is too long for it, and
+    /// the cut label keeps the tails of g, p and y.
+    #[gpui_kit::test]
+    fn a_long_label_leaves_room_for_the_check(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let long = "Typography, a group of glyphs and every space between them";
+        let (view, cx) = cx.add_window_view(|window, cx| Field {
+            state: options([long, "Fig"], window, cx),
+        });
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            view.read(cx).state.clone().update(cx, |state, cx| {
+                state.set_value(Some(long.to_lowercase().into()), window, cx);
+                state.set_open(true, window, cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let chosen = cx.debug_bounds("select-label-0").expect("the long label");
+        let other = cx.debug_bounds("select-label-1").expect("the short label");
+        let check = other.right() - chosen.right();
+        assert!(check >= gpui_kit::px(16.), "{check:?} left for the check");
+        assert!(chosen.size.height >= gpui_kit::px(14. * 1.3));
+    }
+
     #[gpui_kit::test]
     fn typing_at_a_select_goes_to_the_label(cx: &mut gpui_kit::TestAppContext) {
         cx.update(super::super::theme::init);
@@ -1510,14 +1536,24 @@ impl Render for SelectState {
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.choose(i, window, cx)
                                     }))
-                                    .child(item.label.clone())
+                                    .gap(row_theme.space(2.))
+                                    .child(
+                                        // A long label gives way to the check. The line box is
+                                        // the Kit button's otherwise, which cuts off descenders.
+                                        div()
+                                            .line_height(gpui_kit::relative(1.5))
+                                            .debug_selector(move || format!("select-label-{i}"))
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(item.label.clone()),
+                                    )
                                     .when(chosen, |row| {
                                         row.child(
-                                            div().flex_1().flex().justify_end().child(
-                                                lucide(LucideIcon::Check)
-                                                    .size(row_theme.space(4.))
-                                                    .text_color(row_theme.colors.foreground),
-                                            ),
+                                            lucide(LucideIcon::Check)
+                                                .flex_shrink_0()
+                                                .size(row_theme.space(4.))
+                                                .text_color(row_theme.colors.foreground),
                                         )
                                     })
                                     .into_any_element()
