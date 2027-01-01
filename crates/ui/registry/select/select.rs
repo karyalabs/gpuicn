@@ -13,11 +13,15 @@ use gpui_kit::base::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderOnce, Role,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Subscription, UniformListScrollHandle, Window, div, prelude::FluentBuilder as _, uniform_list,
+    Focusable, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    RenderOnce, Role, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Subscription, Task, UniformListScrollHandle, Window, div,
+    prelude::FluentBuilder as _, uniform_list,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
+
+/// How long a typed label prefix waits for its next key.
+const TYPE_AHEAD_PAUSE: Duration = Duration::from_millis(700);
 
 #[derive(Clone)]
 /// One selectable value and its visible label.
@@ -63,9 +67,20 @@ pub enum Mode {
 }
 type VisibleCache = (SharedString, Vec<usize>);
 
+/// A line of the open list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Row {
+    /// The heading of the group at this index.
+    Heading(usize),
+    /// The option at this index.
+    Item(usize),
+}
+
 /// Own the state and subscribe to `SelectEvent::Change` for committed values.
 pub struct SelectState {
     items: Vec<SelectItem>,
+    /// Each group's first option and heading, in list order.
+    groups: Vec<(usize, SharedString)>,
     value: Option<SharedString>,
     input: Entity<InputState>,
     focus: FocusHandle,
@@ -86,6 +101,8 @@ pub struct SelectState {
     multiple: bool,
     /// A multiple selection's picks with their labels, in pick order.
     chosen: Vec<SelectItem>,
+    /// The label prefix typed at a plain select, until a pause ends it.
+    typed: Option<(String, Task<()>)>,
     label: SharedString,
     placeholder: SharedString,
     style: StyleRefinement,
@@ -118,6 +135,7 @@ impl SelectState {
         ];
         Self {
             items: items.into_iter().collect(),
+            groups: Vec::new(),
             value: None,
             input,
             focus,
@@ -135,6 +153,7 @@ impl SelectState {
             value_label: None,
             multiple: false,
             chosen: Vec::new(),
+            typed: None,
             label: "Selection".into(),
             placeholder: "Select…".into(),
             style: Default::default(),
@@ -238,11 +257,43 @@ impl SelectState {
         items: impl IntoIterator<Item = SelectItem>,
         cx: &mut Context<Self>,
     ) {
+        self.replace_items(items.into_iter().collect(), Vec::new(), cx);
+    }
+    /// Replaces the options with groups of them, each listed under its
+    /// heading, and otherwise as `set_items` does.
+    ///
+    /// A group with an empty heading is listed without one. While a search
+    /// leaves a group without options, its heading is hidden.
+    pub fn set_groups(
+        &mut self,
+        groups: impl IntoIterator<
+            Item = (
+                impl Into<SharedString>,
+                impl IntoIterator<Item = SelectItem>,
+            ),
+        >,
+        cx: &mut Context<Self>,
+    ) {
+        let mut items = Vec::new();
+        let mut headings = Vec::new();
+        for (heading, options) in groups {
+            headings.push((items.len(), heading.into()));
+            items.extend(options);
+        }
+        self.replace_items(items, headings, cx);
+    }
+    fn replace_items(
+        &mut self,
+        items: Vec<SelectItem>,
+        groups: Vec<(usize, SharedString)>,
+        cx: &mut Context<Self>,
+    ) {
         let highlighted = self
             .highlighted
             .and_then(|index| self.items.get(index))
             .map(|item| item.value.clone());
-        self.items = items.into_iter().collect();
+        self.items = items;
+        self.groups = groups;
         *self.visible_cache.borrow_mut() = None;
         let visible = self.visible(cx);
         self.highlighted = highlighted
@@ -358,6 +409,105 @@ impl SelectState {
         *self.visible_cache.borrow_mut() = Some((raw_query, indices.clone()));
         indices
     }
+    /// The open list's lines: the visible options, each group's under its
+    /// heading.
+    fn rows(&self, visible: &[usize]) -> Vec<Row> {
+        let mut rows = Vec::with_capacity(visible.len() + self.groups.len());
+        let mut next_group = 0;
+        for &item in visible {
+            let mut heading = None;
+            while self
+                .groups
+                .get(next_group)
+                .is_some_and(|(start, _)| *start <= item)
+            {
+                heading = Some(next_group);
+                next_group += 1;
+            }
+            rows.extend(
+                heading
+                    .filter(|&group| !self.groups[group].1.is_empty())
+                    .map(Row::Heading),
+            );
+            rows.push(Row::Item(item));
+        }
+        rows
+    }
+    /// Scrolls the highlighted option into view, with the heading above it
+    /// when it is the first of its group.
+    fn reveal(&self, visible: &[usize]) {
+        let Some(target) = self.highlighted else {
+            return;
+        };
+        let rows = self.rows(visible);
+        if let Some(row) = rows.iter().position(|row| *row == Row::Item(target)) {
+            let under_heading = row > 0 && matches!(rows[row - 1], Row::Heading(_));
+            self.scroll
+                .scroll_to_item(row - usize::from(under_heading), ScrollStrategy::Nearest);
+        }
+    }
+    /// Moves to the next option whose label starts with what was typed,
+    /// opening the list first. The same letter again goes on to the next
+    /// option with it. Returns whether `key` was used.
+    fn type_ahead(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.disabled || key.chars().count() != 1 || key.chars().any(char::is_control) {
+            return false;
+        }
+        let mut typed = self
+            .typed
+            .take()
+            .map(|(typed, _)| typed)
+            .unwrap_or_default();
+        typed.push_str(&key.to_lowercase());
+        let first = typed.chars().next().unwrap_or_default();
+        let repeated = typed.chars().all(|typed| typed == first);
+        let committed = || {
+            self.items
+                .iter()
+                .position(|item| Some(&item.value) == self.value.as_ref())
+        };
+        let current = if self.open {
+            self.highlighted
+        } else {
+            committed()
+        };
+        let find = |prefix: &str, from: usize| {
+            (from..self.items.len())
+                .chain(0..from.min(self.items.len()))
+                .find(|&index| {
+                    let item = &self.items[index];
+                    !item.disabled && item.label.to_lowercase().starts_with(prefix)
+                })
+        };
+        // A first letter moves on from the current option; more of the word
+        // may still mean the one it found.
+        let found = if repeated {
+            find(
+                first.encode_utf8(&mut [0; 4]),
+                current.map_or(0, |index| index + 1),
+            )
+        } else {
+            find(&typed, current.unwrap_or(0))
+        };
+        let used = found.is_some() || typed.chars().count() > 1;
+        if let Some(index) = found {
+            self.set_open(true, window, cx);
+            self.highlighted = Some(index);
+            self.reveal(&self.visible(cx));
+        }
+        if used {
+            let pause = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(TYPE_AHEAD_PAUSE).await;
+                _ = this.update(cx, |this, cx| {
+                    this.typed = None;
+                    cx.notify();
+                });
+            });
+            self.typed = Some((typed, pause));
+            cx.notify();
+        }
+        used
+    }
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled && open {
             return;
@@ -366,6 +516,7 @@ impl SelectState {
             return;
         }
         self.open = open;
+        self.typed = None;
         if open {
             if self.mode != Mode::Select {
                 self.input
@@ -380,11 +531,7 @@ impl SelectState {
                         && (self.multiple || Some(&self.items[i].value) == self.value.as_ref())
                 })
                 .or_else(|| visible.iter().copied().find(|&i| !self.items[i].disabled));
-            if let Some(target) = self.highlighted
-                && let Some(row) = visible.iter().position(|&i| i == target)
-            {
-                self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-            }
+            self.reveal(&visible);
         } else {
             self.sync_editor(window, cx);
         }
@@ -417,9 +564,7 @@ impl SelectState {
             _ => (current as isize + direction).rem_euclid(enabled.len() as isize) as usize,
         };
         self.highlighted = Some(enabled[next]);
-        if let Some(row) = visible.iter().position(|i| *i == enabled[next]) {
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        }
+        self.reveal(&visible);
         cx.notify();
     }
     /// Highlights the row under the pointer.
@@ -459,6 +604,7 @@ impl SelectState {
         }
         self.set_value(Some(item.value), window, cx);
         self.open = false;
+        self.typed = None;
         self.focus_handle(cx).focus(window, cx);
         cx.emit(SelectEvent::Change(self.value.clone()));
     }
@@ -561,6 +707,142 @@ mod tests {
             "a second press closes it"
         );
     }
+    #[gpui_kit::test]
+    fn groups_list_their_options_under_a_heading(cx: &mut gpui_kit::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            super::super::theme::init(cx);
+            let state = options([], window, cx);
+            state.update(cx, |state, cx| {
+                state.mode = Mode::Combobox;
+                state.editor_ready = true;
+                state.set_groups(
+                    [
+                        ("", vec![SelectItem::new("any", "Any")]),
+                        ("Empty", vec![]),
+                        (
+                            "Fruit",
+                            vec![
+                                SelectItem::new("fig", "Fig"),
+                                SelectItem::new("pear", "Pear"),
+                            ],
+                        ),
+                        ("Roots", vec![SelectItem::new("beet", "Beet")]),
+                    ],
+                    cx,
+                );
+                assert!(
+                    state.rows(&state.visible(cx))
+                        == [
+                            Row::Item(0),
+                            Row::Heading(2),
+                            Row::Item(1),
+                            Row::Item(2),
+                            Row::Heading(3),
+                            Row::Item(3)
+                        ]
+                );
+                state.set_open(true, window, cx);
+                state.navigate(1, window, cx);
+                assert_eq!(state.highlighted, Some(1), "headings are passed over");
+                state
+                    .input
+                    .update(cx, |input, cx| input.set_value("pea", window, cx));
+                assert!(
+                    state.rows(&state.visible(cx)) == [Row::Heading(2), Row::Item(2)],
+                    "a group without a match loses its heading"
+                );
+                state.set_items([SelectItem::new("pea", "Pea")], cx);
+                assert!(state.rows(&state.visible(cx)) == [Row::Item(0)]);
+            });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn typing_at_a_select_goes_to_the_label(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|window, cx| Field {
+            state: options(["Fig", "Apple", "Pear", "Plum", "Peach"], window, cx),
+        });
+        let state = view.read_with(cx, |field, _| field.state.clone());
+        state.update(cx, |state, _| state.items[3].disabled = true);
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            window.focus(&state.focus_handle(cx), cx);
+        });
+        let highlighted = |cx: &mut gpui_kit::VisualTestContext| {
+            state.read_with(cx, |state, _| {
+                state.highlighted.map(|i| state.items[i].label.clone())
+            })
+        };
+        cx.simulate_keystrokes("z");
+        assert!(
+            !state.read_with(cx, |state, _| state.is_open()),
+            "no such label"
+        );
+        cx.simulate_keystrokes("p");
+        assert!(state.read_with(cx, |state, _| state.is_open()));
+        assert_eq!(highlighted(cx).as_deref(), Some("Pear"));
+        cx.simulate_keystrokes("p");
+        assert_eq!(
+            highlighted(cx).as_deref(),
+            Some("Peach"),
+            "past the disabled one"
+        );
+        // After a pause a letter starts a new word.
+        cx.executor().advance_clock(TYPE_AHEAD_PAUSE);
+        cx.run_until_parked();
+        cx.simulate_keystrokes("p e a r");
+        assert_eq!(highlighted(cx).as_deref(), Some("Pear"));
+        cx.simulate_keystrokes("enter");
+        assert_eq!(
+            state
+                .read_with(cx, |state, _| state.value().cloned())
+                .as_deref(),
+            Some("pear")
+        );
+    }
+
+    #[gpui_kit::test]
+    fn typing_takes_spaces_capitals_and_other_scripts(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|window, cx| Field {
+            state: options(["Newark", "New York", "Gleb", "Пётр"], window, cx),
+        });
+        let state = view.read_with(cx, |field, _| field.state.clone());
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            window.focus(&state.focus_handle(cx), cx);
+        });
+        let highlighted = |cx: &mut gpui_kit::VisualTestContext| {
+            state.read_with(cx, |state, _| state.highlighted)
+        };
+        cx.simulate_keystrokes("shift-n e w space y");
+        assert_eq!(state.read_with(cx, |state, _| state.value().cloned()), None);
+        assert_eq!(highlighted(cx), Some(1));
+        // After a pause Space picks again.
+        cx.executor().advance_clock(TYPE_AHEAD_PAUSE);
+        cx.run_until_parked();
+        cx.simulate_keystrokes("space");
+        assert_eq!(
+            state
+                .read_with(cx, |state, _| state.value().cloned())
+                .as_deref(),
+            Some("new york")
+        );
+        cx.update(|window, cx| {
+            let key = gpui_kit::Keystroke {
+                key: "g".into(),
+                key_char: Some("п".into()),
+                ..Default::default()
+            };
+            window.dispatch_keystroke(key, cx);
+        });
+        assert_eq!(highlighted(cx), Some(3));
+    }
+
     #[gpui_kit::test]
     fn free_text_replaces_the_label_of_an_earlier_pick(cx: &mut gpui_kit::TestAppContext) {
         let window = cx.add_empty_window();
@@ -1132,7 +1414,8 @@ impl Render for SelectState {
         let mut content = div().w_full().child(trigger);
         if self.open && !self.disabled {
             let visible = self.visible(cx);
-            let visible_len = visible.len();
+            let rows = self.rows(&visible);
+            let row_count = rows.len();
             let row_h = theme.space(8.);
             let max_rows_h = theme.space(60.) - theme.space(2.) - gpui_kit::px(2.);
             let mut list = div()
@@ -1175,16 +1458,33 @@ impl Render for SelectState {
                         }),
                 );
             }
-            if visible_len > 0 {
+            if row_count > 0 {
                 let row_id = id.clone();
                 let row_theme = theme.clone();
-                let rows = uniform_list(
+                let lines = uniform_list(
                     (id.clone(), "rows"),
-                    visible_len,
+                    row_count,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         range
                             .map(|row_ix| {
-                                let i = visible[row_ix];
+                                let i = match rows[row_ix] {
+                                    Row::Item(i) => i,
+                                    Row::Heading(group) => {
+                                        return div()
+                                            .id((row_id.clone(), format!("heading-{group}")))
+                                            .role(Role::Heading)
+                                            .w_full()
+                                            .h(row_h)
+                                            .px(row_theme.space(1.5))
+                                            .pt(row_theme.space(2.5))
+                                            .text_size(row_theme.text(12.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(row_theme.colors.muted_foreground)
+                                            .truncate()
+                                            .child(this.groups[group].1.clone())
+                                            .into_any_element();
+                                    }
+                                };
                                 let item = &this.items[i];
                                 let chosen = this.is_chosen(&item.value);
                                 Button::new((row_id.clone(), item.value.clone()))
@@ -1211,7 +1511,7 @@ impl Render for SelectState {
                                         this.choose(i, window, cx)
                                     }))
                                     .child(item.label.clone())
-                                    .when(this.multiple && chosen, |row| {
+                                    .when(chosen, |row| {
                                         row.child(
                                             div().flex_1().flex().justify_end().child(
                                                 lucide(LucideIcon::Check)
@@ -1220,14 +1520,15 @@ impl Render for SelectState {
                                             ),
                                         )
                                     })
+                                    .into_any_element()
                             })
                             .collect::<Vec<_>>()
                     }),
                 )
                 .track_scroll(&self.scroll)
                 .w_full()
-                .h((row_h * visible_len as f32).min(max_rows_h));
-                list = list.child(rows);
+                .h((row_h * row_count as f32).min(max_rows_h));
+                list = list.child(lines);
             }
             content = content.child(
                 gpui_kit::deferred(
@@ -1243,7 +1544,13 @@ impl Render for SelectState {
             );
         }
         let root = BaseSelect::new(id.clone())
-            .key_context(if editing { "Combobox" } else { "Select" })
+            .key_context(match (editing, self.typed.is_some()) {
+                (true, _) => "Combobox",
+                // Kit's Space confirms except in an input, and a label being
+                // typed can have a space in it.
+                (false, true) => "Select Input",
+                (false, false) => "Select",
+            })
             .open(self.open)
             .disabled(self.disabled)
             .accessibility_label(accessibility_label)
@@ -1294,10 +1601,22 @@ impl Render for SelectState {
                 }))
                 .on_key_down(cx.listener(
                     move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                        if !editing && !event.keystroke.modifiers.modified() {
-                            match event.keystroke.key.as_str() {
-                                "home" => this.navigate(-2, window, cx),
-                                "end" => this.navigate(2, window, cx),
+                        let keystroke = &event.keystroke;
+                        let held = keystroke.modifiers;
+                        if !editing && !(held.control || held.alt || held.platform || held.function)
+                        {
+                            // What the key writes: `key` is its Latin letter
+                            // on a layout for another script.
+                            let typed = match (&keystroke.key_char, keystroke.key.as_str()) {
+                                (Some(typed), _) => typed,
+                                (None, "space") => " ",
+                                (None, key) => key,
+                            };
+                            match keystroke.key.as_str() {
+                                "home" if !held.shift => this.navigate(-2, window, cx),
+                                "end" if !held.shift => this.navigate(2, window, cx),
+                                "space" if this.typed.is_none() => return,
+                                _ if this.type_ahead(typed, window, cx) => {}
                                 _ => return,
                             }
                             cx.stop_propagation();

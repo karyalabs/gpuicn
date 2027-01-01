@@ -14,6 +14,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - Field: `Field::from_control` takes a Switch, Checkbox Group, Input OTP and Slider. Copied source: each of them now also needs Field. `gpuicn add` installs it, but keeps one you already have, so update an older one too.
 - Input OTP: `OtpField::invalid` marks a wrong code with the destructive border and says so to a screen reader.
 - Slider: `Slider::vertical` stands it up, lowest value at the bottom.
+- Select, Combobox, Autocomplete: `SelectState::set_groups` lists options under headings. A heading hides while the search leaves its group empty.
+- Select: typing at it opens the list and goes to the option that starts with what was typed. The same letter again goes on to the next one.
+
+### Changed
+
+- Select, Combobox, Autocomplete: the chosen option has a check mark in the list. Only a multiple selection had one.
 
 ### Fixed
 

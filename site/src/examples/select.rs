@@ -85,3 +85,43 @@ pub(crate) fn disabled(
         .w_full()
         .max_w(px(240.))
 }
+
+/// Grouped
+///
+/// `set_groups` lists options under headings. Type a letter to jump to an
+/// option.
+pub(crate) fn grouped(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let state = window.use_keyed_state("grouped.state", cx, |window, cx| {
+        let mut state = SelectState::new([], window, cx);
+        state.set_groups(
+            [
+                (
+                    "Fruit",
+                    vec![
+                        SelectItem::new("apple", "Apple"),
+                        SelectItem::new("banana", "Banana"),
+                        SelectItem::new("pear", "Pear"),
+                    ],
+                ),
+                (
+                    "Vegetables",
+                    vec![
+                        SelectItem::new("carrot", "Carrot"),
+                        SelectItem::new("leek", "Leek"),
+                    ],
+                ),
+            ],
+            cx,
+        );
+        state.set_value(Some("banana".into()), window, cx);
+        state
+    });
+    Select::new(&state)
+        .aria_label("Ingredient")
+        .w_full()
+        .max_w(px(240.))
+}

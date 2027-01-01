@@ -67,3 +67,32 @@ pub(crate) fn multiple(
         .placeholder("Add a country…")
         .w(px(320.))
 }
+
+/// Grouped
+///
+/// `set_groups` lists options under headings. A heading hides while the
+/// search leaves it nothing to list.
+pub(crate) fn grouped(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let state = window.use_keyed_state("grouped.state", cx, |window, cx| {
+        let [brazil, india, japan, kenya, norway] = countries();
+        let mut state = SelectState::new([], window, cx);
+        state.set_groups(
+            [
+                ("Africa", vec![kenya]),
+                ("Americas", vec![brazil]),
+                ("Asia", vec![india, japan]),
+                ("Europe", vec![norway]),
+            ],
+            cx,
+        );
+        state
+    });
+    combobox(&state)
+        .aria_label("Country")
+        .placeholder("Search countries…")
+        .w(px(240.))
+}
