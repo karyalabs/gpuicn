@@ -99,6 +99,7 @@ pub struct OtpField {
     label: Option<SharedString>,
     disabled: bool,
     read_only: bool,
+    invalid: bool,
 }
 impl OtpField {
     /// Creates a Nova code editor using the caller's retained Kit state.
@@ -109,6 +110,7 @@ impl OtpField {
             label: None,
             disabled: false,
             read_only: false,
+            invalid: false,
         }
     }
     /// Sets the accessible name of the control.
@@ -126,10 +128,34 @@ impl OtpField {
         self.read_only = value;
         self
     }
+    /// Marks the code as wrong or missing, with the destructive border.
+    pub fn invalid(mut self, value: bool) -> Self {
+        self.invalid = value;
+        self
+    }
 }
 impl Styled for OtpField {
     fn style(&mut self) -> &mut gpui_kit::StyleRefinement {
         &mut self.style
+    }
+}
+impl super::field::FieldControl for OtpField {
+    fn field_focus_handle(&self, cx: &App) -> gpui_kit::FocusHandle {
+        self.state.focus_handle(cx)
+    }
+
+    fn into_field_control(
+        self,
+        label: SharedString,
+        disabled: bool,
+        invalid: bool,
+    ) -> gpui_kit::AnyElement {
+        let disabled = self.disabled || disabled;
+        let invalid = self.invalid || invalid;
+        self.aria_label(label)
+            .disabled(disabled)
+            .invalid(invalid)
+            .into_any_element()
     }
 }
 impl RenderOnce for OtpField {
@@ -154,7 +180,11 @@ impl RenderOnce for OtpField {
                 .items_center()
                 .justify_center()
                 .border_1()
-                .border_color(t.colors.input)
+                .border_color(if self.invalid {
+                    t.colors.destructive
+                } else {
+                    t.colors.input
+                })
                 .rounded(t.radius.md)
                 .font_family(t.fonts.mono.clone())
                 .text_size(t.text(14.))
@@ -184,11 +214,17 @@ impl RenderOnce for OtpField {
                 super::theme::locale::text(cx, super::theme::UiText::OneTimeCode)
             }))
             .aria_value(value)
-            .when(self.read_only, |root| {
-                root.aria_description(super::theme::locale::text(
-                    cx,
-                    super::theme::UiText::ReadOnly,
-                ))
+            .when(self.invalid || self.read_only, |root| {
+                use super::theme::{UiText, locale};
+                let said: Vec<_> = [
+                    (self.invalid, UiText::InvalidValue),
+                    (self.read_only, UiText::ReadOnly),
+                ]
+                .into_iter()
+                .filter(|(applies, _)| *applies)
+                .map(|(_, text)| locale::text(cx, text))
+                .collect();
+                root.aria_description(said.join(", "))
             })
             .key_context(super::theme::OTP_CONTEXT)
             .when(!self.disabled && !self.read_only, |root| {

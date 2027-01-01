@@ -65,7 +65,7 @@ examples! {
     embed: link_preview, status_colors, quoted_message;
     emoji_picker: small_set;
     empty: without_an_action, two_actions;
-    field: required, with_an_error, horizontal;
+    field: required, with_an_error, horizontal, switch_and_code;
     fieldset: label_legend, with_a_description;
     form: sign_in, with_fieldsets;
     input: placeholder, invalid, disabled;
@@ -91,7 +91,7 @@ examples! {
     select: with_a_value, invalid, disabled;
     separator: vertical, in_a_list;
     skeleton: card, text;
-    slider: steps, gradient, disabled;
+    slider: range, vertical, steps, gradient, disabled;
     sortable: flat_list, between_groups;
     spinner: sizes, in_a_button;
     switch: settings, disabled;
