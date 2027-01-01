@@ -239,6 +239,9 @@ struct ActivePopover {
     /// What held focus before a keyboard open of a passive popover.
     return_focus: Option<FocusHandle>,
     suppress: Option<Suppress>,
+    /// The press being handled closed a pinned popup, so a `Cancel` it also
+    /// causes is spent.
+    closed_by_press: bool,
     /// The view that draws the popover, notified when it opens or closes.
     view: EntityId,
 }
@@ -260,6 +263,7 @@ impl ActivePopover {
             on_open_change: None,
             return_focus: None,
             suppress: None,
+            closed_by_press: false,
             view,
         }
     }
@@ -484,10 +488,19 @@ impl RenderOnce for HoverPopover {
         };
 
         let measured = state.clone();
+        let spent = state.clone();
         let mut root = div()
             .id(self.id.clone())
             .relative()
             .flex()
+            // The backdrop of a dialog around the popover sends Cancel from
+            // the trigger, which has focus again by then. The press was the
+            // popup's, so the dialog stays.
+            .on_action(move |_: &gpui_kit::base::actions::Cancel, _, cx| {
+                if !std::mem::take(&mut spent.borrow_mut().closed_by_press) {
+                    cx.propagate();
+                }
+            })
             .on_prepaint(move |bounds, _, _| measured.borrow_mut().trigger_bounds = bounds)
             .child(trigger);
         if open && let (Some(content), Some(content_focus)) = (self.content, content_focus) {
@@ -512,13 +525,24 @@ impl RenderOnce for HoverPopover {
                 pointer_moved(&hover, open_delay, close_delay, window, cx);
             })
             .on_mouse_down_out(move |event, window, cx| {
-                let inside = {
+                let (inside, pinned) = {
                     let entry = outside.borrow();
-                    entry.trigger_bounds.contains(&event.position)
-                        || entry.content_bounds.contains(&event.position)
+                    let inside = entry.trigger_bounds.contains(&event.position)
+                        || entry.content_bounds.contains(&event.position);
+                    (inside, entry.pinned)
                 };
-                if !inside {
-                    set_open(&outside, false, false, window, cx);
+                if inside {
+                    return;
+                }
+                set_open(&outside, false, false, window, cx);
+                if pinned {
+                    outside.borrow_mut().closed_by_press = true;
+                    // Deferred twice, to end after a Cancel from this press,
+                    // which is deferred once: a later one is the dialog's.
+                    let outside = outside.clone();
+                    cx.defer(move |cx| {
+                        cx.defer(move |_| outside.borrow_mut().closed_by_press = false);
+                    });
                 }
             })
             .child(content(window, cx));
