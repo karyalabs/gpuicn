@@ -54,7 +54,7 @@ examples! {
     checkbox_group: several_checked, disabled;
     collapsible: text_trigger, show_more;
     color_picker: without_swatches, disabled;
-    combobox: empty, disabled, multiple;
+    combobox: empty, disabled, multiple, grouped;
     command: inline, keywords;
     composer: send_button_only, formatting_buttons;
     context_menu: on_a_list_row, checked_items;
@@ -88,7 +88,7 @@ examples! {
     radio_group: plans, disabled;
     resizable: vertical, sidebar_limits;
     scroll_area: horizontal;
-    select: with_a_value, invalid, disabled;
+    select: with_a_value, invalid, disabled, grouped;
     separator: vertical, in_a_list;
     skeleton: card, text;
     slider: range, vertical, steps, gradient, disabled;
