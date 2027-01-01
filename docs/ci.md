@@ -6,12 +6,12 @@ and `check` is the one required check:
 | When | What |
 | --- | --- |
 | every pull request | macOS fmt, clippy and workspace tests; the registry and version checks, the package list, the WASM check, the website build and lint; a release-train PR's plan |
-| every push to main | the same, plus the MSRV tests on Linux. A failure here is fixed forward. When merges come faster than the checks, only the newest waiting commit is checked |
+| every push to main | `after-merge.yml`: the same, plus the MSRV tests on Linux. A failure opens the issue "Main is failing", which the next good run closes, and is fixed forward. When merges come faster than the checks, only the newest waiting commit is checked |
 | `release.yml` | `ci.yml` once more before a release |
 | Canary | push to main, nightly, or the `canary` label: `canary.yml` builds Matty's master against this tree. Nightly also `ci.yml` on GitHub's machines and the slow checks of a release (`verify.yml`). A failure opens an issue, and the next good run closes it |
 | Release | merging a version bump: `verify.yml`, crates.io, the showcase builds, the GitHub release, the site, then Matty's pin bump PR |
 
-There is no merge queue: a pull request merges as soon as `check` is green
+There is no merge queue (to add one, see [below](#a-merge-queue)): a pull request merges as soon as `check` is green
 (turn on auto-merge to have it merge itself). Pull requests from this
 repository run on Karya's machines, with macOS on the `karya-ci-macos`
 runners (a separate `ci` user on the Mac mini) and the short `linux` and `wasm`
@@ -22,6 +22,16 @@ GitHub's machines (`hosted`) to save them. Setup steps
 come from the shared actions in
 [karyalabs/.github](https://github.com/karyalabs/.github/tree/main/actions);
 the Rust toolchain is read from `release-pins.toml`.
+
+## A merge queue
+
+Two pull requests that pass alone can break main together, and the MSRV tests run
+only after the merge. A queue would catch both first. `after-merge.yml` is ready
+for one (`merge_group`), but has not run that way yet. To turn it on, a maintainer
+opens Settings, Rules, Rulesets, "default branches", ticks "Require merge queue"
+with the method "Squash and merge" and a status check timeout of 60 minutes, and
+saves. Unticking it undoes it. The push to `after-merge.yml` can go then: it would
+test the same commit twice.
 
 ## Runners
 
