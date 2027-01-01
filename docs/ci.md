@@ -17,7 +17,7 @@ repository run on Karya's machines, with macOS on the `karya-ci-macos`
 runners (a separate `ci` user on the Mac mini) and the short `linux` and `wasm`
 jobs on GitHub's, where they don't wait behind Matty's; forks run every job on
 GitHub's. A pull request there can read only the build caches saved on main,
-and main runs on our machines, so the nightly Canary also runs `ci.yml` on
+and main runs `rust` on our Mac, so the nightly Canary also runs `ci.yml` on
 GitHub's machines (`hosted`) to save them. Setup steps
 come from the shared actions in
 [karyalabs/.github](https://github.com/karyalabs/.github/tree/main/actions);
@@ -53,8 +53,7 @@ What runs where once both are set:
 | Workflow | Job | Runner |
 | --- | --- | --- |
 | CI | `rust` | `karya-ci-macos`, whatever the variables say |
-| CI | `linux` | GitHub's Ubuntu on pull requests, self-hosted Linux on main |
-| CI | `wasm` | GitHub's Ubuntu on pull requests, self-hosted Linux on main |
+| CI | `linux`, `wasm` | GitHub's Ubuntu |
 | Verify release | `registry-install` | self-hosted macOS |
 | Verify release | `new-apps` | self-hosted Linux |
 | Verify release | `wasm-size`, `previews` | GitHub's Ubuntu 24.04 (Playwright needs that image) |
