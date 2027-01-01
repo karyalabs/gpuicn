@@ -230,7 +230,8 @@ impl RenderOnce for Button {
                 style_button_with(root, self.disabled, variant, tint, size, &theme)
             }
         };
-        let mut root = super::theme::apply_style(root, &self.style).children(self.children);
+        let mut root = super::theme::apply_style(root, &self.style);
+        root.extend(self.children);
 
         if let Some(label) = self.aria_label {
             root = root.accessibility_label(label);
@@ -263,7 +264,7 @@ pub fn style_button<T: Styled + gpui_kit::InteractiveElement + gpui_kit::prelude
 fn style_button_with<
     T: Styled + gpui_kit::InteractiveElement + gpui_kit::prelude::FluentBuilder,
 >(
-    base: T,
+    mut base: T,
     disabled: bool,
     variant: ButtonVariant,
     tint: Option<Rgba>,
@@ -275,8 +276,65 @@ fn style_button_with<
     let metrics = size.metrics(theme.radius);
     let invalid_ring = variant == ButtonVariant::Destructive;
     let focus_theme = theme.clone();
+    let clear = colors.background.opacity(0.0);
 
-    let base = base
+    // Each variant's fill, text and border, then its fill and text on hover.
+    let (fill, text_color, border, hover_fill, hover_text) = match (tint, variant) {
+        (Some(tint), _) => {
+            let (fill, hover, foreground) = tint_colors(tint, theme);
+            (fill, foreground, clear, Some(hover), None)
+        }
+        (None, ButtonVariant::Default) => (
+            colors.primary,
+            colors.primary_foreground,
+            clear,
+            Some(colors.primary.opacity(0.80)),
+            None,
+        ),
+        (None, ButtonVariant::Outline) => (
+            control.background,
+            colors.foreground,
+            control.border,
+            Some(control.hover),
+            Some(colors.foreground),
+        ),
+        (None, ButtonVariant::Secondary) => (
+            colors.secondary,
+            colors.secondary_foreground,
+            clear,
+            Some(
+                colors
+                    .secondary
+                    .blend(colors.secondary_foreground.opacity(0.08)),
+            ),
+            None,
+        ),
+        (None, ButtonVariant::Ghost) => (
+            clear,
+            colors.foreground,
+            clear,
+            Some(control.ghost_hover),
+            Some(colors.foreground),
+        ),
+        (None, ButtonVariant::Destructive) => (
+            control.destructive_background,
+            colors.destructive,
+            control.destructive_border,
+            Some(control.destructive_hover),
+            None,
+        ),
+        // Underlined on hover instead.
+        (None, ButtonVariant::Link) => (clear, colors.link(), clear, None, None),
+        (None, ButtonVariant::Sidebar) => (
+            colors.sidebar.opacity(0.0),
+            colors.sidebar_foreground,
+            clear,
+            Some(colors.sidebar_accent),
+            Some(colors.sidebar_accent_foreground),
+        ),
+    };
+
+    let style = InPlace(base.style())
         .flex_row_in(theme.direction)
         .flex_shrink_0()
         .items_center()
@@ -286,78 +344,37 @@ fn style_button_with<
         .gap(theme.space(metrics.gap / 4.))
         .rounded(px(metrics.radius))
         .border_1()
-        .border_color(colors.background.opacity(0.0))
+        .border_color(border)
         .font_family(theme.fonts.body.clone())
         .font_weight(FontWeight::MEDIUM)
-        .map(|base| text::control(base, theme, theme.text(metrics.text_size)))
-        .focus_visible(move |style| focus::ring_for(style, &focus_theme, invalid_ring))
-        .when(metrics.icon_only, |base| {
-            base.w(theme.space(metrics.height / 4.)).p_0()
-        })
-        .when(!metrics.icon_only, |base| {
-            base.px(theme.space(metrics.horizontal_padding / 4.))
-        });
-
-    if let Some(tint) = tint {
-        let (fill, hover, foreground) = tint_colors(tint, theme);
-        let base = base
-            .bg(fill)
-            .text_color(foreground)
-            .when(!disabled, |base| base.hover(move |style| style.bg(hover)));
-        return disabled_style::interactive(base, disabled);
-    }
-    let base = match variant {
-        ButtonVariant::Default => base
-            .bg(colors.primary)
-            .text_color(colors.primary_foreground)
-            .when(!disabled, |base| {
-                base.hover(move |style| style.bg(colors.primary.opacity(0.80)))
-            }),
-        ButtonVariant::Outline => base
-            .bg(control.background)
-            .text_color(colors.foreground)
-            .border_color(control.border)
-            .when(!disabled, |base| {
-                base.hover(move |style| style.bg(control.hover).text_color(colors.foreground))
-            }),
-        ButtonVariant::Secondary => {
-            let hover = colors
-                .secondary
-                .blend(colors.secondary_foreground.opacity(0.08));
-            base.bg(colors.secondary)
-                .text_color(colors.secondary_foreground)
-                .when(!disabled, |base| base.hover(move |style| style.bg(hover)))
-        }
-        ButtonVariant::Ghost => base
-            .bg(colors.background.opacity(0.0))
-            .text_color(colors.foreground)
-            .when(!disabled, |base| {
-                base.hover(move |style| style.bg(control.ghost_hover).text_color(colors.foreground))
-            }),
-        ButtonVariant::Destructive => base
-            .bg(control.destructive_background)
-            .border_color(control.destructive_border)
-            .text_color(colors.destructive)
-            .when(!disabled, |base| {
-                base.hover(move |style| style.bg(control.destructive_hover))
-            }),
-        ButtonVariant::Link => base
-            .bg(colors.background.opacity(0.0))
-            .text_color(colors.link())
-            .when(!disabled, |base| base.hover(|style| style.underline())),
-        ButtonVariant::Sidebar => base
-            .bg(colors.sidebar.opacity(0.0))
-            .text_color(colors.sidebar_foreground)
-            .when(!disabled, |base| {
-                base.hover(move |style| {
-                    style
-                        .bg(colors.sidebar_accent)
-                        .text_color(colors.sidebar_accent_foreground)
-                })
-            }),
+        .bg(fill)
+        .text_color(text_color);
+    let style = text::control(style, theme, theme.text(metrics.text_size));
+    let style = if metrics.icon_only {
+        style.w(theme.space(metrics.height / 4.)).p_0()
+    } else {
+        style.px(theme.space(metrics.horizontal_padding / 4.))
     };
+    disabled_style::interactive(style, disabled);
 
-    disabled_style::interactive(base, disabled)
+    base.focus_visible(move |style| focus::ring_for(style, &focus_theme, invalid_ring))
+        .when(!disabled, |base| {
+            base.hover(move |style| match (hover_fill, hover_text) {
+                (Some(fill), Some(text)) => style.bg(fill).text_color(text),
+                (Some(fill), None) => style.bg(fill),
+                (None, _) => style.underline(),
+            })
+        })
+}
+
+/// Styles an element where it is. GPUI Kit's button is 5 KB, and every style
+/// method called on it moves all of it.
+struct InPlace<'a>(&'a mut gpui_kit::StyleRefinement);
+
+impl Styled for InPlace<'_> {
+    fn style(&mut self) -> &mut gpui_kit::StyleRefinement {
+        self.0
+    }
 }
 
 /// WCAG relative luminance of an opaque color.

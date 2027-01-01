@@ -701,134 +701,133 @@ impl RenderOnce for SidebarItem {
                     .into_any_element()
             })
         });
-        BaseButton::new(part(&self.id, "button"))
-            .accessibility_label(accessible)
-            .disabled(self.disabled)
-            .when_some(roving, |base, (slot, tab_stop)| {
-                base.track_focus(&slot.focus).tab_stop(tab_stop).child(
-                    gpui_kit::canvas(move |row, _, _| slot.bounds.set(row), |_, _, _, _| {})
-                        .absolute()
-                        .size_full(),
-                )
+        let small = size == SidebarItemSize::Small;
+        let mut row = BaseButton::new(part(&self.id, "button")).accessibility_label(accessible);
+        let style = InPlace(row.style())
+            .relative()
+            .flex_row_in(theme.direction)
+            .w_full()
+            .h(spacing
+                * if collapsed {
+                    8_f32
+                } else {
+                    match size {
+                        SidebarItemSize::Small => 7.,
+                        SidebarItemSize::Default => 8.,
+                        SidebarItemSize::Large => 12.,
+                    }
+                })
+            .text_size(theme.text(if small { 12. } else { 14. }))
+            .line_height(theme.text(if small { 16. } else { 20. }))
+            .font_family(theme.fonts.body.clone())
+            .font_weight(if selected {
+                FontWeight::MEDIUM
+            } else {
+                FontWeight::NORMAL
             })
-            .map(|base| {
-                let base = base
-                    .when(collapsed, |el| {
-                        let label = self.label.clone();
-                        el.anchored_tooltip(move |_, cx| text_tooltip(label.clone(), cx))
-                    })
-                    .relative()
-                    .flex_row_in(theme.direction)
-                    .w_full()
-                    .h(spacing
-                        * if collapsed {
-                            8_f32
-                        } else {
-                            match size {
-                                SidebarItemSize::Small => 7.,
-                                SidebarItemSize::Default => 8.,
-                                SidebarItemSize::Large => 12.,
-                            }
-                        })
-                    .text_size(
-                        px(if size == SidebarItemSize::Small {
-                            12.
-                        } else {
-                            14.
-                        }) * theme.text_scale,
-                    )
-                    .line_height(
-                        px(if size == SidebarItemSize::Small {
-                            16.
-                        } else {
-                            20.
-                        }) * theme.text_scale,
-                    )
-                    .font_family(theme.fonts.body.clone())
-                    .font_weight(FontWeight::NORMAL)
-                    .border_1()
-                    .border_color(if outline { border } else { rest.opacity(0.) })
-                    .min_w_0()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap(spacing * 2_f32)
-                    .px(spacing * 2_f32)
-                    .rounded(theme.radius.md)
-                    .text_color(if selected { active_fg } else { fg })
-                    .bg(if selected {
-                        active
-                    } else if outline {
-                        theme.colors.background
-                    } else {
-                        rest
-                    })
-                    .when(selected, |el| el.font_weight(FontWeight::MEDIUM))
-                    .when(collapsed, |el| el.w(spacing * 8_f32).justify_center())
-                    .when(self.disabled, disabled::style)
-                    // The selected item is already in its active
-                    // colors; hovering it changes nothing, so an app's
-                    // own selected colors stay put too.
-                    .when(!self.disabled, |el| el.cursor_pointer())
-                    .when(!self.disabled && !selected, |el| {
-                        el.hover(|style| style.bg(active).text_color(active_fg))
-                    })
-                    .focus_visible(|style| style.border_color(ring));
-                super::theme::apply_style(base, &self.style)
+            .border_1()
+            .border_color(if outline { border } else { rest.opacity(0.) })
+            .min_w_0()
+            .flex_shrink_0()
+            .items_center()
+            .gap(spacing * 2_f32)
+            .px(spacing * 2_f32)
+            .rounded(theme.radius.md)
+            .text_color(if selected { active_fg } else { fg })
+            .bg(if selected {
+                active
+            } else if outline {
+                theme.colors.background
+            } else {
+                rest
+            });
+        let style = if collapsed {
+            style.w(spacing * 8_f32).justify_center()
+        } else {
+            style
+        };
+        disabled::interactive(style, self.disabled);
+        let mut row = super::theme::apply_style(row, &self.style)
+            .disabled(self.disabled)
+            .focus_visible(|style| style.border_color(ring))
+            // The selected item is already in its active colors; hovering it
+            // changes nothing, so an app's own selected colors stay put too.
+            .when(!self.disabled && !selected, |el| {
+                el.hover(|style| style.bg(active).text_color(active_fg))
             })
             .on_click(move |event, window, cx| {
                 if let Some(handler) = &self.on_activate {
                     handler(event, window, cx);
                 }
-            })
-            .when_some(icon, |el, icon| el.child(div().flex_shrink_0().child(icon)))
-            .when(!collapsed, |el| {
-                let label = div()
-                    .min_w_0()
-                    .truncate()
-                    .child(Text::new_inaccessible(self.label.clone()));
-                match self.label_suffix {
-                    None => el.child(label.flex_1()),
-                    Some(suffix) => {
-                        let tooltip = self.label_suffix_tooltip.clone();
-                        let tooltip_view = self.label_suffix_tooltip_view.clone();
-                        el.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex_row_in(theme.direction)
-                                .items_center()
-                                .gap(spacing * 1.5_f32)
-                                .child(label.flex_shrink(1.))
-                                .child(
-                                    div()
-                                        .id(part(&self.id, "suffix"))
-                                        .flex_none()
-                                        .flex()
-                                        .items_center()
-                                        .map(|suffix| match (tooltip_view, tooltip) {
-                                            (Some(build), _) => {
-                                                suffix.anchored_tooltip(move |window, cx| {
-                                                    build(window, cx)
-                                                })
-                                            }
-                                            (None, Some(text)) => {
-                                                suffix.anchored_tooltip(move |_, cx| {
-                                                    text_tooltip(text.clone(), cx)
-                                                })
-                                            }
-                                            (None, None) => suffix,
-                                        })
-                                        .child(suffix),
-                                ),
-                        )
-                    }
+            });
+        if collapsed {
+            let label = self.label.clone();
+            row = row.anchored_tooltip(move |_, cx| text_tooltip(label.clone(), cx));
+        }
+        let mut children = Vec::with_capacity(4);
+        if let Some((slot, tab_stop)) = roving {
+            row = row.track_focus(&slot.focus).tab_stop(tab_stop);
+            children.push(
+                gpui_kit::canvas(move |row, _, _| slot.bounds.set(row), |_, _, _, _| {})
+                    .absolute()
+                    .size_full()
+                    .into_any_element(),
+            );
+        }
+        children.extend(icon.map(|icon| div().flex_shrink_0().child(icon).into_any_element()));
+        if !collapsed {
+            let label = div()
+                .min_w_0()
+                .truncate()
+                .child(Text::new_inaccessible(self.label.clone()));
+            children.push(match self.label_suffix {
+                None => label.flex_1().into_any_element(),
+                Some(suffix) => {
+                    let suffix = div()
+                        .id(part(&self.id, "suffix"))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .map(|el| {
+                            match (self.label_suffix_tooltip_view, self.label_suffix_tooltip) {
+                                (Some(build), _) => {
+                                    el.anchored_tooltip(move |window, cx| build(window, cx))
+                                }
+                                (None, Some(text)) => {
+                                    el.anchored_tooltip(move |_, cx| text_tooltip(text.clone(), cx))
+                                }
+                                (None, None) => el,
+                            }
+                        })
+                        .child(suffix);
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_row_in(theme.direction)
+                        .items_center()
+                        .gap(spacing * 1.5_f32)
+                        .child(label.flex_shrink(1.))
+                        .child(suffix)
+                        .into_any_element()
                 }
-            })
-            .when(!collapsed, |el| {
-                el.when_some(self.trailing, |el, content| {
-                    el.child(div().flex_shrink_0().child(content))
-                })
-            })
+            });
+            children.extend(
+                self.trailing
+                    .map(|content| div().flex_shrink_0().child(content).into_any_element()),
+            );
+        }
+        row.extend(children);
+        row
+    }
+}
+
+/// Styles an element where it is. GPUI Kit's button is 5 KB, and every style
+/// method called on it moves all of it.
+struct InPlace<'a>(&'a mut gpui_kit::StyleRefinement);
+
+impl gpui_kit::Styled for InPlace<'_> {
+    fn style(&mut self) -> &mut gpui_kit::StyleRefinement {
+        self.0
     }
 }
 

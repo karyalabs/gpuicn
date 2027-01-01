@@ -21,6 +21,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 - Select, Combobox, Autocomplete: the chosen option has a check mark in the list. Only a multiple selection had one.
 
+### Changed
+
+- Button and Sidebar: drawing a button or a sidebar row takes about 12% fewer CPU instructions. Each style call moved GPUI Kit's 5 KB button; the styles are now set in place.
+
 ### Fixed
 
 - Slider: a press on the thumb focuses it, so the arrow keys go on from there.
