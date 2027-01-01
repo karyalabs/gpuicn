@@ -42,8 +42,27 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # Which Mac a pull request gets. The number of the attempt goes with it: when
+  # only rust runs again, because GitHub had no Mac free, it goes to ours.
+  mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B scripts/ci/test_pick_mac.py
+      - id: pick
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mac=$(scripts/ci/pick-mac.py)
+          echo "mac=$mac-$GITHUB_RUN_ATTEMPT" | tee -a "$GITHUB_OUTPUT"
+
   rust:
-    runs-on: ${{ fromJSON(!inputs.hosted && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["karya-ci-macos"]' || '"macos-15"') }}
+    needs: mac
+    runs-on: ${{ fromJSON(!inputs.hosted && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.mac.outputs.mac != format('github-{0}', github.run_attempt) && '["karya-ci-macos"]' || '"macos-15"') }}
     steps:
       - uses: actions/checkout@v4
         with:
