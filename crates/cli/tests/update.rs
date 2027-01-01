@@ -90,3 +90,46 @@ fn a_registry_override_updates_the_components_of_an_app_on_the_latest_release() 
     assert!(output.status.success(), "{output:?}");
     assert_ne!(std::fs::read_to_string(&button).unwrap(), "// old\n");
 }
+
+/// A mistyped `--registry` stops the command before it writes the release's files.
+#[test]
+fn updating_from_a_missing_registry_writes_nothing() {
+    let app = app();
+    let before = std::fs::read_to_string(app.path().join("gpuicn.toml")).unwrap();
+    let output = gpuicn(
+        app.path(),
+        Path::new(REPOSITORY),
+        &["--registry", "no-such-registry", "update"],
+    );
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("no-such-registry"), "{said}");
+    let after = std::fs::read_to_string(app.path().join("gpuicn.toml")).unwrap();
+    assert_eq!(after, before);
+    assert!(!app.path().join("assets").exists());
+}
+
+/// A CSS file named on the command line is read from where the command runs,
+/// and beside gpuicn.toml when it is not there.
+#[test]
+fn a_theme_file_is_found_from_the_current_directory_or_beside_the_config() {
+    let app = app();
+    let set = ["theme", "set", "--base-color", "zinc"];
+    let output = gpuicn(app.path(), Path::new(REPOSITORY), &set);
+    assert!(output.status.success(), "{output:?}");
+    let css = std::fs::read_to_string(app.path().join("assets/theme.css")).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("here.css"), &css).unwrap();
+    std::fs::write(app.path().join("beside.css"), &css).unwrap();
+    for file in ["here.css", "beside.css"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_gpuicn"))
+            .arg("--config")
+            .arg(app.path().join("gpuicn.toml"))
+            .args(["theme", "import", file])
+            .current_dir(elsewhere.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{file}: {output:?}");
+    }
+}

@@ -44,6 +44,10 @@
   ],
   "meta": {
     "since": "0.2.0",
-    "category": "overlays"
+    "category": "overlays",
+    "aliases": [
+      "sonner",
+      "snackbar"
+    ]
   }
 }

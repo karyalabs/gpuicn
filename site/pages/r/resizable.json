@@ -38,6 +38,9 @@
   ],
   "meta": {
     "since": "0.5.0",
-    "category": "navigation"
+    "category": "navigation",
+    "aliases": [
+      "splitter"
+    ]
   }
 }

@@ -79,14 +79,19 @@ pub(super) fn update(
         println!("Already on gpuicn v{target}.");
         return Ok(());
     }
-    // Everything that can fail on a wrong version or a broken Cargo.toml comes
-    // before the first line that says something is written.
+    // Everything that can fail on a wrong version, a mistyped `--registry` or
+    // a broken Cargo.toml comes before the first line that says something is written.
     let template_text = release_file(
         &mut client,
         &release_location_for(&target, "crates/cli/templates/dependencies.toml"),
         MAX_ITEM_BYTES,
     )
     .with_context(|| format!("look up gpuicn v{target}; nothing was changed"))?;
+    if let Some(source) = &components {
+        source
+            .index()
+            .with_context(|| format!("read {}; nothing was changed", source.location))?;
+    }
     let mut template: toml_edit::DocumentMut = String::from_utf8(template_text)?.parse()?;
     if config.mode == Mode::Crate {
         template["dependencies"]["gpuicn"] = toml_edit::value(format!("={target}"));

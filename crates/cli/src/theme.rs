@@ -482,13 +482,21 @@ pub(super) fn write_theme_files(root: &Path, config: &Config, replace: bool) -> 
     Ok(())
 }
 
-/// Reads CSS from a path or URL, such as the shadcn theme editor's export.
+/// Reads CSS from a path or URL, such as the shadcn theme editor's export. A
+/// relative path is read from the current directory, like any path on a
+/// command line, and beside gpuicn.toml when nothing is there.
 pub(super) fn read_css(location: &str, root: &Path) -> Result<String> {
     let bytes = if location.starts_with("https://") || location.starts_with("http://") {
         download(&http_client()?, location, MAX_ITEM_BYTES)
             .with_context(|| format!("fetch {location}"))?
     } else {
-        fs::read(root.join(location)).with_context(|| format!("read {location}"))?
+        let here = Path::new(location);
+        let path = if here.exists() {
+            here.to_path_buf()
+        } else {
+            root.join(here)
+        };
+        fs::read(path).with_context(|| format!("read {location}"))?
     };
     String::from_utf8(bytes).context("theme CSS is not UTF-8")
 }
