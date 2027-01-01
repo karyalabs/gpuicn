@@ -16,11 +16,12 @@ use gpui_kit::{
     FontWeight, GlobalElementId, Hitbox, HitboxBehavior, ImageSource, InspectorElementId,
     InteractiveElement as _, IntoElement, LayoutId, MouseButton, MouseDownEvent, ParentElement,
     Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    Window, accesskit, div, prelude::FluentBuilder as _, px, relative,
+    Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use gpui_kit::base::{
-    ElementExt as _, TextSelection, TextSelectionHandle, TextSelectionRegistration,
+    ElementExt as _, TextSelection, TextSelectionCoverage, TextSelectionEndpoint,
+    TextSelectionHandle, TextSelectionRegistration,
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
@@ -1058,57 +1059,32 @@ fn marker_hex_text(kind: char, mark: &str) -> String {
     format!("{MARK_OPEN}{kind}{mark}{MARK_TOKEN}{token}{MARK_CLOSE}")
 }
 
-/// An invisible selectable marker at the top (`end` false) or bottom of a
-/// copy group. A selection that reaches past it takes its text, which
-/// [`apply_copy_prefixes`] turns back into the group's prefix. It is a
-/// Markdown view so it joins the selection in paint order, like the bodies.
+/// An invisible marker at the top (`end` false) or bottom of a copy group. A
+/// selection that reaches past it takes its text, which
+/// [`apply_copy_prefixes`] turns back into the group's prefix.
 fn copy_marker(id: &ElementId, kind: char, mark: &str, end: bool, theme: &UiTheme) -> AnyElement {
-    let text = marker_hex_text(kind, mark);
-    div()
-        .absolute()
-        .left_0()
-        .map(|marker| {
-            if end {
-                marker.bottom_0()
-            } else {
-                marker.top_0()
-            }
-        })
-        .whitespace_nowrap()
-        .text_size(theme.text(1.))
-        .line_height(theme.text(1.))
-        .text_color(theme.colors.background.opacity(0.))
-        .child(Unspoken {
-            id: (
-                id.clone(),
-                if end {
-                    "unspoken-end"
-                } else {
-                    "unspoken-start"
-                },
-            )
-                .into(),
-            child: gpui_kit::component::text::TextView::markdown(
-                (id.clone(), if end { "copy-end" } else { "copy-start" }),
-                text,
-            )
-            .selectable(true)
-            .into_any_element(),
-        })
-        .into_any_element()
+    CopyMarker {
+        id: (id.clone(), if end { "copy-end" } else { "copy-start" }).into(),
+        copy: marker_hex_text(kind, mark).into(),
+        end,
+        size: theme.text(1.),
+    }
+    .into_any_element()
 }
 
-/// Keeps `child` from assistive technology. A copy marker's text is of no
-/// use to a person, and a screen reader would spell it out around every
-/// message.
-struct Unspoken {
+/// What draws [`copy_marker`]: nothing, in a box of `size` at the start edge
+/// of a `relative` parent. It is no node for assistive technology, as its
+/// text is of no use to a person.
+struct CopyMarker {
     id: ElementId,
-    child: AnyElement,
+    copy: SharedString,
+    end: bool,
+    size: Pixels,
 }
 
-impl Element for Unspoken {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
+impl Element for CopyMarker {
+    type RequestLayoutState = Rc<TextSelectionHandle>;
+    type PrepaintState = Hitbox;
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -1118,47 +1094,51 @@ impl Element for Unspoken {
         None
     }
 
-    fn a11y_role(&self) -> Option<Role> {
-        Some(Role::GenericContainer)
-    }
-
-    fn write_a11y_info(&self, node: &mut accesskit::Node) {
-        node.set_hidden();
-    }
-
     fn request_layout(
         &mut self,
-        _: Option<&GlobalElementId>,
+        global_id: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.child.request_layout(window, cx), ())
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let (handle, _) = selection_unit(global_id, &self.copy, true, window, cx);
+        let mut style = gpui_kit::Style {
+            position: gpui_kit::Position::Absolute,
+            size: gpui_kit::size(self.size.into(), self.size.into()),
+            ..Default::default()
+        };
+        style.inset.left = px(0.).into();
+        if self.end {
+            style.inset.bottom = px(0.).into();
+        } else {
+            style.inset.top = px(0.).into();
+        }
+        (window.request_layout(style, [], cx), handle)
     }
 
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
+        bounds: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
         window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.child.prepaint(window, cx);
+        _: &mut App,
+    ) -> Hitbox {
+        window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
+        bounds: Bounds<Pixels>,
+        handle: &mut Self::RequestLayoutState,
+        hitbox: &mut Hitbox,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        register_unit(handle, hitbox, bounds, window, cx);
     }
 }
 
@@ -1193,7 +1173,13 @@ pub fn quote_markers(id: &ElementId, header: &str, theme: &UiTheme) -> (AnyEleme
 }
 
 fn hex(text: &str) -> String {
-    text.bytes().map(|byte| format!("{byte:02x}")).collect()
+    const DIGITS: [char; 16] = [
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+    ];
+    text.bytes()
+        .flat_map(|byte| [byte >> 4, byte & 15])
+        .map(|digit| DIGITS[usize::from(digit)])
+        .collect()
 }
 
 /// A marker's payload: `prefix`, and the group's source key when it has one.
@@ -1553,18 +1539,130 @@ struct SelectionUnit {
     child: AnyElement,
 }
 
-/// What a [`SelectionUnit`] keeps between frames.
+type UnitView = Rc<std::cell::Cell<Option<EntityId>>>;
+
+/// Whether the selection goes past the [`CopyMarker`] of `handle`. An end on
+/// blank space can belong to the marker, as the nearest thing above it, and
+/// then counts by the side of the marker it is on.
+fn passes_marker(handle: &TextSelectionHandle, cx: &App) -> bool {
+    let Some(selection) = handle.snapshot(cx) else {
+        return false;
+    };
+    let size = UiTheme::read(cx).text(1.);
+    let before = |end: TextSelectionEndpoint| {
+        let point = end.content_point();
+        point.y < px(0.) || (point.y < size && point.x <= px(0.))
+    };
+    let (anchor, cursor) = (selection.anchor(), selection.cursor());
+    // Only an end that belongs to the marker is measured from its corner.
+    let own = if anchor.entity_id() == Some(handle.entity_id()) {
+        anchor
+    } else {
+        cursor
+    };
+    match selection.coverage() {
+        TextSelectionCoverage::Full => true,
+        TextSelectionCoverage::ToEnd => before(own),
+        TextSelectionCoverage::FromStart => !before(own),
+        TextSelectionCoverage::Bounded => before(anchor) != before(cursor),
+    }
+}
+
+/// Sets what a unit copies: `copy`, for a marker only when the selection
+/// [passes it](passes_marker).
+fn set_unit_copy(
+    handle: &Rc<TextSelectionHandle>,
+    copy: &SharedString,
+    marker: bool,
+    cx: &mut App,
+) {
+    if !marker {
+        handle.set_fallback_copy_text(copy.to_string(), cx);
+        return;
+    }
+    // Weak, as the handle keeps the callback.
+    let (weak, copy) = (Rc::downgrade(handle), copy.clone());
+    handle.copy_with(
+        move |cx| match weak.upgrade() {
+            Some(handle) if passes_marker(&handle, cx) => copy.to_string(),
+            _ => String::new(),
+        },
+        cx,
+    );
+}
+
+/// What [`selection_unit`] keeps between frames.
 struct UnitState {
-    handle: TextSelectionHandle,
+    handle: Rc<TextSelectionHandle>,
     copy: SharedString,
     /// The view that last painted the unit, drawn again when its selection
     /// changes; a cached view would otherwise replay the old highlight.
-    view: Rc<std::cell::Cell<Option<EntityId>>>,
+    view: UnitView,
     _changed: Subscription,
 }
 
+/// The retained state of the element `id`, which copies `copy` when a
+/// selection reaches it: its place in the selection, and the view to draw
+/// again when its part of the selection changes.
+fn selection_unit(
+    id: Option<&GlobalElementId>,
+    copy: &SharedString,
+    marker: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Rc<TextSelectionHandle>, UnitView) {
+    window.with_element_state(
+        id.expect("a selection unit has an id"),
+        |state: Option<UnitState>, _| {
+            let mut state = state.unwrap_or_else(|| {
+                let handle = Rc::new(TextSelectionHandle::new("", cx));
+                set_unit_copy(&handle, copy, marker, cx);
+                let view = UnitView::default();
+                let changed = handle.subscribe(
+                    {
+                        let view = view.clone();
+                        move |_, cx| {
+                            if let Some(view) = view.get() {
+                                cx.notify(view);
+                            }
+                        }
+                    },
+                    cx,
+                );
+                UnitState {
+                    handle,
+                    copy: copy.clone(),
+                    view,
+                    _changed: changed,
+                }
+            });
+            if state.copy != *copy {
+                set_unit_copy(&state.handle, copy, marker, cx);
+                state.copy = copy.clone();
+            }
+            ((state.handle.clone(), state.view.clone()), state)
+        },
+    )
+}
+
+/// Reports a unit to the window's selection. Called as it paints, so it
+/// takes its place in reading order among the Markdown views around it.
+fn register_unit(
+    handle: &TextSelectionHandle,
+    hitbox: &Hitbox,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
+        .in_paint_order()
+        .with_text_bounds(vec![bounds])
+        .with_rendered_element(handle, window, cx);
+    handle.register(registration, window, cx);
+}
+
 impl Element for SelectionUnit {
-    type RequestLayoutState = (TextSelectionHandle, Rc<std::cell::Cell<Option<EntityId>>>);
+    type RequestLayoutState = (Rc<TextSelectionHandle>, UnitView);
     type PrepaintState = Hitbox;
 
     fn id(&self) -> Option<ElementId> {
@@ -1582,38 +1680,7 @@ impl Element for SelectionUnit {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let copy = self.copy.clone();
-        let state = window.with_element_state(
-            global_id.expect("a selection unit has an id"),
-            |state: Option<UnitState>, _| {
-                let state = state.unwrap_or_else(|| {
-                    let handle = TextSelectionHandle::new(copy.to_string(), cx);
-                    let view = Rc::new(std::cell::Cell::new(None));
-                    let changed = handle.subscribe(
-                        {
-                            let view = view.clone();
-                            move |_, cx| {
-                                if let Some(view) = view.get() {
-                                    cx.notify(view);
-                                }
-                            }
-                        },
-                        cx,
-                    );
-                    UnitState {
-                        handle,
-                        copy: copy.clone(),
-                        view,
-                        _changed: changed,
-                    }
-                });
-                if state.copy != copy {
-                    state.handle.set_fallback_copy_text(copy.to_string(), cx);
-                }
-                let state = UnitState { copy, ..state };
-                ((state.handle.clone(), state.view.clone()), state)
-            },
-        );
+        let state = selection_unit(global_id, &self.copy, false, window, cx);
         (self.child.request_layout(window, cx), state)
     }
 
@@ -1643,13 +1710,7 @@ impl Element for SelectionUnit {
         cx: &mut App,
     ) {
         view.set(Some(window.current_view()));
-        // Registered as it paints, so it takes its place in reading order
-        // among the Markdown views around it.
-        let registration = TextSelectionRegistration::new(hitbox.clone(), bounds)
-            .in_paint_order()
-            .with_text_bounds(vec![bounds])
-            .with_rendered_element(handle, window, cx);
-        handle.register(registration, window, cx);
+        register_unit(handle, hitbox, bounds, window, cx);
         if handle.snapshot(cx).is_some() {
             let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
             window.paint_quad(gpui_kit::fill(bounds, color));
@@ -1933,17 +1994,6 @@ mod tests {
 
     fn marker_text(kind: char, prefix: &str) -> String {
         marker_hex_text(kind, &hex(prefix))
-    }
-
-    #[test]
-    fn copy_markers_are_hidden_from_screen_readers() {
-        let marker = Unspoken {
-            id: "marker".into(),
-            child: gpui_kit::Empty.into_any_element(),
-        };
-        let mut node = accesskit::Node::new(marker.a11y_role().unwrap());
-        marker.write_a11y_info(&mut node);
-        assert!(node.is_hidden());
     }
 
     #[test]
