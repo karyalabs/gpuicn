@@ -71,15 +71,12 @@ jobs:
       - run: cargo test --workspace --locked --features gpui_platform/runtime_shaders
 
   linux:
-    # Linux on the minimum supported Rust. A pull request runs it on GitHub's
-    # machines: it takes seconds, and would wait behind Matty's long jobs, and
-    # hold up wasm, on ours. Main also runs the MSRV tests, on ours.
-    runs-on: ${{ fromJSON(!inputs.hosted && github.event_name != 'pull_request' && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
+    # Linux on the minimum supported Rust. Main also runs the MSRV tests. This and
+    # wasm run on GitHub's machines: on ours they waited up to an hour behind
+    # Matty's long jobs.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          clean: ${{ runner.environment != 'self-hosted' }}
-      - uses: karyalabs/.github/actions/self-hosted-prep@v1
       - name: Check every release version reference agrees
         run: python3 scripts/release-version.py check
       - name: Check rust-toolchain.toml pins the same toolchain as release-pins.toml
@@ -103,9 +100,10 @@ jobs:
       - uses: karyalabs/.github/actions/rust-toolchain@v1
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
-      - if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
         with:
+          # The MSRV tests build GPUI, which a pull request need not download.
+          key: ${{ github.event_name != 'pull_request' && !inputs.hosted && 'msrv-tests' || '' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Only the tests link GPUI. What a pull request runs here is the CLI,
       # which doesn't, so it skips this download.
@@ -124,13 +122,9 @@ jobs:
       - run: cargo package -p gpuicn --list --locked > /dev/null
 
   wasm:
-    # A pull request doesn't wait behind Matty's builds on our Linux machines.
-    runs-on: ${{ fromJSON(!inputs.hosted && github.event_name != 'pull_request' && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          clean: ${{ runner.environment != 'self-hosted' }}
-      - uses: karyalabs/.github/actions/self-hosted-prep@v1
       - uses: karyalabs/.github/actions/rust-toolchain@v1
         with:
           toolchain: nightly-2026-11-28
@@ -140,10 +134,8 @@ jobs:
       # from source, and everything else is built on top of that. Cargo also
       # compares the age of those sources, and they are as new as the
       # toolchain's installation, so give them one date.
-      - if: runner.environment == 'github-hosted'
-        run: find "$(rustc --print sysroot)/lib/rustlib/src" -exec touch -d '2001-01-01' {} +
-      - if: runner.environment == 'github-hosted'
-        id: cache
+      - run: find "$(rustc --print sysroot)/lib/rustlib/src" -exec touch -d '2001-01-01' {} +
+      - id: cache
         uses: actions/cache/restore@v4
         with:
           path: &wasm-cache |
@@ -157,7 +149,7 @@ jobs:
         env:
           CARGO_UNSTABLE_BUILD_STD: std,panic_abort
         run: cargo check --bin showcase --target wasm32-unknown-unknown --locked
-      - if: runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: *wasm-cache
