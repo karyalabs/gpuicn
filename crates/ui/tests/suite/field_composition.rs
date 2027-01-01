@@ -3,10 +3,17 @@
 use std::{cell::RefCell, rc::Rc};
 
 use gpui_kit::{
-    AnyElement, App, Context, FocusHandle, IntoElement, Render, SharedString, TestAppContext,
-    Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
+    ParentElement as _, Render, Role, SharedString, TestAppContext, Window, div, px,
+    test::TestQueryExt as _,
 };
-use gpuicn::field::{Field, FieldControl};
+use gpuicn::{
+    checkbox_group::{CheckboxGroup, CheckboxGroupItem},
+    field::{Field, FieldControl},
+    otp_field::OtpField,
+    slider::Slider,
+    switch::Switch,
+};
 
 type AppliedField = (String, bool, bool);
 
@@ -62,4 +69,84 @@ fn field_applies_shared_state_to_composed_controls(cx: &mut TestAppContext) {
         captured.borrow().as_ref(),
         Some(&("Quantity (required)".into(), true, true))
     );
+}
+
+struct Choices {
+    on: bool,
+    code: Entity<gpuicn::otp_field::OtpState>,
+    volume: Entity<gpuicn::slider::SliderState>,
+}
+
+impl Render for Choices {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let switch = Switch::new("sync").checked(self.on);
+        div()
+            .child(
+                Field::from_control(
+                    "sync-field",
+                    switch.on_change(cx.listener(|this, on: &bool, _, cx| {
+                        this.on = *on;
+                        cx.notify();
+                    })),
+                )
+                .label("Sync theme")
+                .description("Follow the system."),
+            )
+            .child(
+                Field::from_control("code-field", OtpField::new(&self.code))
+                    .label("Code")
+                    .error("That code has expired."),
+            )
+            .child(
+                Field::from_control("volume-field", Slider::new(&self.volume))
+                    .label("Volume")
+                    .disabled(true),
+            )
+            .child(
+                Field::from_control(
+                    "days-field",
+                    CheckboxGroup::new("days")
+                        .item(CheckboxGroupItem::new("mon", "mon").label("Mon")),
+                )
+                .label("Days"),
+            )
+    }
+}
+
+/// A switch, a code, a slider and a checkbox group take a field's label,
+/// error and disabled state; a press on the label turns a switch over and
+/// puts the caret in a code.
+#[gpui_kit::test]
+fn field_names_choice_controls_and_forwards_presses_on_its_label(cx: &mut TestAppContext) {
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|window, cx| Choices {
+        on: false,
+        code: cx.new(|cx| gpuicn::otp_field::OtpState::new(6, window, cx)),
+        volume: cx.new(|_| gpuicn::slider::SliderState::new()),
+    });
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.draw(cx).clear(cx);
+    });
+    cx.update(|window, _| {
+        let nodes = gpui_kit::base::test_support::snapshots(window);
+        let slider = nodes.iter().find(|node| node.role() == Some(Role::Slider));
+        assert_eq!(slider.unwrap().label(), Some("Volume"));
+        assert_eq!(slider.unwrap().disabled(), Some(true));
+        let code = nodes.iter().find(|node| node.label() == Some("Code"));
+        assert_eq!(code.unwrap().description(), Some("Invalid value"));
+        assert!(nodes.iter().any(|node| node.role() == Some(Role::Switch) && node.label() == Some("Sync theme")));
+    });
+    // The switch is 32px wide and its label starts 12px after it.
+    cx.simulate_click(gpui_kit::point(px(70.), px(8.)), Default::default());
+    view.update(cx, |this, _| assert!(this.on));
+    let code_label = cx.update(|window, _| {
+        let code = window.find_by_label("Code").bounds();
+        gpui_kit::point(code.origin.x + px(4.), code.origin.y - px(14.))
+    });
+    cx.simulate_click(code_label, Default::default());
+    cx.update(|window, cx| {
+        let code = view.read(cx).code.clone();
+        assert!(code.read(cx).focus_handle(cx).is_focused(window));
+    });
 }

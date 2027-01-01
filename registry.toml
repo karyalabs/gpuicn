@@ -112,6 +112,7 @@ dependencies = ["field"]
 description = "Groups related checkboxes under shared state."
 category = "forms"
 since = "0.2.0"
+dependencies = ["field"]
 
 [components.color_picker]
 description = "Picks a color with hue, chroma and lightness sliders in OKLCH, plus optional swatches."
@@ -183,6 +184,7 @@ title = "Input OTP"
 description = "A segmented input for one-time passcodes."
 category = "forms"
 since = "0.2.0"
+dependencies = ["field"]
 
 [components.radio_group]
 description = "A set of checkable options where one value is selected."
@@ -202,11 +204,13 @@ dependencies = ["field", "tag"]
 description = "Selects a value or range along a track."
 category = "forms"
 since = "0.2.0"
+dependencies = ["field"]
 
 [components.switch]
 description = "Toggles a setting on or off."
 category = "forms"
 since = "0.2.0"
+dependencies = ["field"]
 
 [components.textarea]
 description = "A styled multi-line editor backed by native GPUI editing."

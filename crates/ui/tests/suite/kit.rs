@@ -1,7 +1,8 @@
 //! Keyboard checks for Kit-based controls.
 use gpui_kit::{
     App, AppContext, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled, TestAppContext, VisualTestContext, Window, div, px,
+    MouseButton, ParentElement as _, Render, Styled, TestAppContext, VisualTestContext, Window,
+    div, px,
 };
 use gpuicn::{
     input::{Input, InputState},
@@ -219,6 +220,60 @@ fn slider_keys_report_the_change(cx: &mut TestAppContext) {
             ("release", 9.)
         ]
     );
+}
+
+/// A range has two tab stops, the lower value first. Each moves only its own
+/// end, stops at the other, and a press moves the nearer one.
+#[gpui_kit::test]
+fn a_range_slider_moves_either_end(cx: &mut TestAppContext) {
+    use gpuicn::slider::{SliderState, SliderValue};
+    cx.update(gpuicn::init);
+    let (view, cx) = cx.add_window_view(|_, cx| SliderView {
+        state: cx.new(|_| SliderState::new().step(10.).default_value((20., 80.))),
+        disabled: false,
+    });
+    activate(cx);
+    let value = |cx: &mut gpui_kit::VisualTestContext| {
+        cx.update(|_, cx| view.read(cx).state.read(cx).value())
+    };
+    cx.simulate_keystrokes("tab right");
+    assert_eq!(value(cx), SliderValue::Range(30., 80.));
+    cx.simulate_keystrokes("tab left");
+    assert_eq!(value(cx), SliderValue::Range(30., 70.));
+    cx.simulate_keystrokes("shift-tab end");
+    assert_eq!(value(cx), SliderValue::Range(70., 70.));
+    cx.simulate_keystrokes("home");
+    assert_eq!(value(cx), SliderValue::Range(0., 70.));
+
+    // The slider is 300px wide, and the whole height of its row takes a press.
+    let press = |cx: &mut gpui_kit::VisualTestContext, x: f32| {
+        cx.simulate_click(
+            gpui_kit::point(px(x), px(2.)),
+            gpui_kit::Modifiers::default(),
+        );
+    };
+    press(cx, 60.);
+    assert_eq!(value(cx), SliderValue::Range(20., 70.));
+    cx.simulate_keystrokes("right");
+    assert_eq!(value(cx), SliderValue::Range(30., 70.));
+    press(cx, 270.);
+    assert_eq!(value(cx), SliderValue::Range(30., 90.));
+    cx.simulate_keystrokes("left");
+    assert_eq!(value(cx), SliderValue::Range(30., 80.));
+
+    // Both ends at the top: a drag from there takes the one that can move.
+    view.update(cx, |this, cx| {
+        this.state = cx.new(|_| SliderState::new().step(10.).default_value((100., 100.)));
+        cx.notify();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let at = |x: f32| gpui_kit::point(px(x), px(10.));
+    cx.simulate_mouse_down(at(298.), MouseButton::Left, Default::default());
+    for x in [290., 200., 150.] {
+        cx.simulate_mouse_move(at(x), MouseButton::Left, Default::default());
+    }
+    cx.simulate_mouse_up(at(150.), MouseButton::Left, Default::default());
+    assert_eq!(value(cx), SliderValue::Range(50., 100.));
 }
 
 struct ModalView {

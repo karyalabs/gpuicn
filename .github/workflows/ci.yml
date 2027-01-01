@@ -11,7 +11,7 @@ name: CI
 #
 # Pull requests from this repository run on Karya's machines (macOS on the
 # karya-ci-macos runners, which run as a separate ci user on the Mac mini),
-# except linux; pull requests from forks run every job on GitHub's machines.
+# except linux and wasm; pull requests from forks run every job on GitHub's machines.
 # canary.yml runs them there every night too (`hosted`), which fills the
 # build caches those jobs start from. canary.yml also builds Matty against
 # this tree; verify.yml has the slow end-to-end checks a release runs.
@@ -93,7 +93,11 @@ jobs:
           PY
       - name: Check ejectable components use no crate-private items
         # An ejected file reaches the crate through `super::`.
-        run: if grep -rnE "pub\((crate|super)\)" crates/ui/registry; then exit 1; fi
+        # Only grep's "nothing found" (1) is good: a folder that moved is a 2.
+        run: |
+          found=0
+          grep -rnE "pub\((crate|super)\)" crates/ui/registry || found=$?
+          [ "$found" = 1 ]
       - id: msrv
         run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')" >>"$GITHUB_OUTPUT"
       - uses: karyalabs/.github/actions/rust-toolchain@v1
@@ -120,7 +124,8 @@ jobs:
       - run: cargo package -p gpuicn --list --locked > /dev/null
 
   wasm:
-    runs-on: ${{ fromJSON(!inputs.hosted && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
+    # A pull request doesn't wait behind Matty's builds on our Linux machines.
+    runs-on: ${{ fromJSON(!inputs.hosted && github.event_name != 'pull_request' && (vars.KARYA_LINUX_RUNNER || vars.GPUICN_LINUX_RUNNER) || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,15 +136,32 @@ jobs:
           toolchain: nightly-2026-11-28
           targets: wasm32-unknown-unknown
           components: rust-src
+      # Not rust-cache: it deletes the standard library, which this job builds
+      # from source, and everything else is built on top of that. Cargo also
+      # compares the age of those sources, and they are as new as the
+      # toolchain's installation, so give them one date.
       - if: runner.environment == 'github-hosted'
-        uses: Swatinem/rust-cache@v2
+        run: find "$(rustc --print sysroot)/lib/rustlib/src" -exec touch -d '2001-01-01' {} +
+      - if: runner.environment == 'github-hosted'
+        id: cache
+        uses: actions/cache/restore@v4
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          path: &wasm-cache |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: wasm-nightly-2026-11-28-${{ hashFiles('Cargo.lock') }}
+          restore-keys: wasm-nightly-2026-11-28-
       - name: Check the WASM preview compiles
         working-directory: site
         env:
           CARGO_UNSTABLE_BUILD_STD: std,panic_abort
         run: cargo check --bin showcase --target wasm32-unknown-unknown --locked
+      - if: runner.environment == 'github-hosted' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *wasm-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       # Astro runs on Node and refuses runner images older than its minimum
       # (22.23.4), so pin a current one instead of the image's default.
       - uses: actions/setup-node@v4
@@ -158,7 +180,9 @@ jobs:
 
   # The one check to wait on: the required status check.
   check:
-    if: ${{ !cancelled() }}
+    # A hosted run skips it: canary.yml looks at the jobs themselves, and one of
+    # GitHub's Macs often doesn't come.
+    if: ${{ !cancelled() && !inputs.hosted }}
     needs: [rust, linux, wasm]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -214,5 +238,6 @@ jobs:
         run: |
           echo "$RESULTS"
           for r in $RESULTS; do
-            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+            # None of them is ever left out, so a skipped one is a fault.
+            [ "$r" = success ] || exit 1
           done

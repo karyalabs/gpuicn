@@ -70,6 +70,35 @@ impl Switch {
     }
 }
 
+impl super::field::FieldControl for Switch {
+    fn field_label_focus(&self, _: &App) -> Option<gpui_kit::FocusHandle> {
+        None
+    }
+
+    fn field_label_click(&self) -> Option<super::field::FieldLabelClick> {
+        if self.disabled || self.read_only {
+            return None;
+        }
+        let handler = self.on_change.clone()?;
+        let next = !self.checked;
+        Some(Rc::new(move |_, window, cx| handler(&next, window, cx)))
+    }
+
+    fn field_inline(&self) -> bool {
+        true
+    }
+
+    fn into_field_control(
+        self,
+        label: SharedString,
+        disabled: bool,
+        _invalid: bool,
+    ) -> gpui_kit::AnyElement {
+        let disabled = self.disabled || disabled;
+        self.aria_label(label).disabled(disabled).into_any_element()
+    }
+}
+
 impl RenderOnce for Switch {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = UiTheme::read(cx).clone();

@@ -56,3 +56,42 @@ pub(crate) fn horizontal(
         .description("Anonymous, and only crash counts."),
     )
 }
+
+/// Switch and code
+///
+/// A switch sits before its label, and a press on the label turns it over. A code takes the error's border.
+pub(crate) fn switch_and_code(
+    view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let code = window.use_keyed_state("switch.code", cx, |window, cx| {
+        let mut code = OtpState::new(6, window, cx);
+        code.set_value("204815", window, cx);
+        code
+    });
+    div()
+        .w_full()
+        .max_w(px(300.))
+        .flex()
+        .flex_col()
+        .gap(px(20.))
+        .child(
+            Field::from_control(
+                "switch.field",
+                Switch::new("switch.box")
+                    .checked(view.checked)
+                    .on_change(cx.listener(|view, checked: &bool, _, cx| {
+                        view.checked = *checked;
+                        cx.notify();
+                    })),
+            )
+            .label("Two-step sign-in")
+            .description("Ask for a code on a new computer."),
+        )
+        .child(
+            Field::from_control("code.field", OtpField::new(&code))
+                .label("Code")
+                .error("That code has expired."),
+        )
+}

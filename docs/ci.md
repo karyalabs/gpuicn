@@ -8,14 +8,14 @@ and `check` is the one required check:
 | every pull request | macOS fmt, clippy and workspace tests; the registry and version checks, the package list, the WASM check, the website build and lint; a release-train PR's plan |
 | every push to main | the same, plus the MSRV tests on Linux. A failure here is fixed forward |
 | `release.yml` | `ci.yml` once more before a release |
-| Canary | push to main, nightly, or the `canary` label: `canary.yml` builds Matty's master against this tree; a failure on main opens an issue |
+| Canary | push to main, nightly, or the `canary` label: `canary.yml` builds Matty's master against this tree. Nightly also `ci.yml` on GitHub's machines and the slow checks of a release (`verify.yml`). A failure opens an issue, and the next good run closes it |
 | Release | merging a version bump: `verify.yml`, crates.io, the showcase builds, the GitHub release, the site, then Matty's pin bump PR |
 
 There is no merge queue: a pull request merges as soon as `check` is green
 (turn on auto-merge to have it merge itself). Pull requests from this
 repository run on Karya's machines, with macOS on the `karya-ci-macos`
-runners (a separate `ci` user on the Mac mini) and the short `linux` job on
-GitHub's, where it doesn't wait behind Matty's; forks run every job on
+runners (a separate `ci` user on the Mac mini) and the short `linux` and `wasm`
+jobs on GitHub's, where they don't wait behind Matty's; forks run every job on
 GitHub's. A pull request there can read only the build caches saved on main,
 and main runs on our machines, so the nightly Canary also runs `ci.yml` on
 GitHub's machines (`hosted`) to save them. Setup steps
@@ -54,7 +54,7 @@ What runs where once both are set:
 | --- | --- | --- |
 | CI | `rust` | `karya-ci-macos`, whatever the variables say |
 | CI | `linux` | GitHub's Ubuntu on pull requests, self-hosted Linux on main |
-| CI | `wasm` | self-hosted Linux |
+| CI | `wasm` | GitHub's Ubuntu on pull requests, self-hosted Linux on main |
 | Verify release | `registry-install` | self-hosted macOS |
 | Verify release | `new-apps` | self-hosted Linux |
 | Verify release | `wasm-size`, `previews` | GitHub's Ubuntu 24.04 (Playwright needs that image) |
