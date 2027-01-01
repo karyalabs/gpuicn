@@ -95,10 +95,11 @@ run before it).
 
 ## Gotchas
 
-- A new test file does nothing until it is named in `crates/ui/tests/suite/main.rs`.
-- `registry-install` and the WASM size check run only for a release
+- A new test file does nothing until it is named in `crates/ui/tests/suite/main.rs`;
+  `every_test_file_is_named` says so.
+- `registry-install` and the WASM size check run only nightly and for a release
   (`verify.yml`). A file whose tests need something an app doesn't have passes
-  every pull request and stops the release: run the check in the skill
+  every pull request and turns the nightly run red: run the check in the skill
   `change-component`.
 - The minimum Rust (`rust-version`) is older than the toolchain. Pull requests
   build only the CLI with it; the component tests run on it after the merge. A newly stable library function can turn `main` red.

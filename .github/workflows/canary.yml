@@ -4,7 +4,9 @@ name: Canary
 # Labs engineering process), so a change here that breaks Matty shows up
 # before it is released and Matty bumps its pin. It runs on every push to
 # main, nightly, and on a pull request with the `canary` label. It does not
-# block a release yet; a failure on main opens an issue.
+# block a release yet; a failure on main opens an issue, which the next good
+# run closes. Every night it also runs ci.yml on GitHub's machines and the slow
+# checks of a release.
 on:
   push:
     branches: [main]
@@ -15,7 +17,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: canary-${{ github.event.pull_request.number || github.ref }}
+  # A merge must not cancel the nightly run.
+  group: canary-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -37,9 +40,6 @@ jobs:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'canary')
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    permissions:
-      contents: read
-      issues: write
     steps:
       - uses: actions/checkout@v4
       - uses: karyalabs/.github/actions/gpui-deps@v1
@@ -50,17 +50,30 @@ jobs:
           command: |
             if [[ -f scripts/prepare-gpui.py ]]; then python3 scripts/prepare-gpui.py; fi
             cargo check --workspace --all-targets
-      - name: Report a break on main
-        if: failure() && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Matty no longer builds against gpuicn main"
-          body="The canary failed on ${GITHUB_SHA::7}: $RUN_URL"
-          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
-          if [ -n "$open" ]; then
-            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
-          else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
+
+  # The slow checks of a release, every night, so that a component whose tests
+  # need something an app doesn't have shows up the next morning and not in the
+  # middle of a release.
+  verify:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/verify.yml
+    with:
+      ref: ${{ github.sha }}
+
+  report:
+    needs: [fork-ci, matty, verify]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      issues: write
+    steps:
+      # A merge tries Matty only, the night all three, so each has its issue.
+      - uses: karyalabs/.github/actions/report-failure@main
+        with:
+          title: ${{ github.event_name == 'push' && 'Matty no longer builds against gpuicn main' || 'The nightly checks are failing' }}
+          needs: ${{ toJSON(needs) }}
+          # GitHub often has no Mac free.
+          may-be-cancelled: '^fork-ci / rust'
