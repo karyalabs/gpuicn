@@ -193,6 +193,7 @@ impl Item {
                         .debug_selector(|| "item-description".into())
                         .text_color(theme.colors.muted_foreground)
                         .line_clamp(2)
+                        .text_ellipsis()
                         .child(description),
                 )
             })

@@ -398,6 +398,7 @@ fn title_text(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.colors.link())
                         .line_clamp(lines)
+                        .text_ellipsis()
                         .rounded(theme.radius.sm)
                         // A block, so the title wraps at the card's width
                         // and clamps instead of growing past it.
@@ -415,6 +416,7 @@ fn title_text(
         None => text::sm(div().id(id), theme)
             .font_weight(FontWeight::SEMIBOLD)
             .line_clamp(lines)
+            .text_ellipsis()
             .child(title)
             .into_any_element(),
     }
@@ -695,7 +697,10 @@ impl RenderOnce for LinkPreview {
                                 &theme,
                             ))
                             .children(self.description.map(|description| {
-                                text::muted(div(), &theme).line_clamp(2).child(description)
+                                text::muted(div(), &theme)
+                                    .line_clamp(2)
+                                    .text_ellipsis()
+                                    .child(description)
                             })),
                     )
                     .children(thumb),
