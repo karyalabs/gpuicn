@@ -33,9 +33,11 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels its older run.
+# A new push to a pull request cancels its older run. On main a run that has
+# started goes on, and of those that wait only the newest stays: it holds all
+# that the others do. A release, which calls this file, waits for nobody.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}${{ inputs.hosted && '-hosted' || '' }}
+  group: ci-${{ github.event.pull_request.number || (github.workflow == 'CI' && github.event_name == 'push' && github.ref) || github.sha }}${{ inputs.hosted && '-hosted' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
