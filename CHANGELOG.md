@@ -33,6 +33,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 ### Fixed
 
+- Menu: a press on a dialog's backdrop while a menu is open in the dialog closes only the menu. It closed the dialog too.
 - Slider: a press on the thumb focuses it, so the arrow keys go on from there.
 - Slider: a press anywhere in its row moves the thumb. Only the 4px line itself took one.
 - Message: a selection that starts or ends at the very edge of a message with `copy_prefix` no longer copies part of a hidden marker, such as `¤E5573`.

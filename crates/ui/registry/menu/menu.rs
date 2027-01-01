@@ -223,6 +223,8 @@ pub struct MenuState {
     max_height: Option<Pixels>,
     compact: bool,
     consume_dismissing_press: bool,
+    /// A press outside closed the menu, and a `Cancel` it causes is spent.
+    closed_by_press: bool,
     /// Each open panel's scroll position, root first.
     scroll: Vec<gpui_kit::ScrollHandle>,
     /// A key moved the highlight, so the next render scrolls it into view.
@@ -298,6 +300,7 @@ impl MenuState {
             max_height: None,
             compact: false,
             consume_dismissing_press: false,
+            closed_by_press: false,
             scroll: Vec::new(),
             reveal: false,
         }
@@ -402,6 +405,7 @@ impl MenuState {
             self.anchor = Bounds::new(point, gpui_kit::size(gpui_kit::px(0.), gpui_kit::px(0.)));
         }
         self.open = true;
+        self.closed_by_press = false;
         self.path.clear();
         self.scroll.clear();
         self.query.clear();
@@ -831,6 +835,15 @@ impl Render for MenuState {
         })
         .id(("menu", cx.entity_id()))
         .track_focus(&self.focus)
+        // The backdrop of a dialog around the menu sends Cancel from what has
+        // focus. The press already closed the menu, so the dialog stays.
+        .on_action(
+            cx.listener(|this, _: &gpui_kit::base::actions::Cancel, _, cx| {
+                if !std::mem::take(&mut this.closed_by_press) {
+                    cx.propagate();
+                }
+            }),
+        )
         .capture_key_down(cx.listener(Self::key));
         if !self.open {
             return root;
@@ -894,6 +907,7 @@ impl Render for MenuState {
                                     .any(|b| b.contains(&event.position))
                             {
                                 this.close(false, window, cx);
+                                this.closed_by_press = true;
                                 // A press that focuses nothing would leave
                                 // focus on the closed menu, and keys nowhere.
                                 cx.defer_in(window, Self::focus_returned);
