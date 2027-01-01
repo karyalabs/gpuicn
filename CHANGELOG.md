@@ -12,6 +12,10 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 - Toast: `Notice::variant` shows what a notice reports with an icon: `NoticeVariant::Success`, `Info`, `Warning`, `Error`, or `Loading`, a spinner that stays until the result is pushed with the same ID. Copied source: Toast now also needs Spinner, which `gpuicn add toast` installs.
 
+### Changed
+
+- Button and Sidebar: drawing a button or a sidebar row takes about 12% fewer CPU instructions. Each style call moved GPUI Kit's 5 KB button; the styles are now set in place.
+
 ### Fixed
 
 - CLI: `gpuicn theme import theme.css` and `init --theme theme.css` read the file from the directory the command runs in, also with `--config` somewhere else. A file beside gpuicn.toml is still found.
