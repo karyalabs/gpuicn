@@ -28,7 +28,7 @@ Use Rust 1.101.0 for development (CI's toolchain); the minimum supported Rust is
 libraries, for example on Ubuntu:
 
 ```sh
-sudo apt-get install libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+sudo apt-get install build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
 ```
 
 The website additionally needs the pinned WASM nightly, Trunk 0.21.14 and Bun:

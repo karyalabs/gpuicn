@@ -9,6 +9,7 @@ Notable changes to gpuicn. Detailed notes for each release are in
 ### Added
 
 - CLI: a component asked for by its title on the site or by its name in shadcn/ui is answered with its name here: `gpuicn add sheet` says that gpuicn calls it drawer, and `hover-card`, `dropdown-menu`, `sonner` and others likewise. The search on the site and in the gallery app finds them too.
+- CLI: `gpuicn new`, `init` and `doctor` say what the computer lacks to build a GPUI app, such as the Wayland or fontconfig headers on Linux or the Metal toolchain on macOS, with the command that installs it. Before, the first `cargo run` stopped in a build script minutes later.
 - Toast: `Notice::variant` shows what a notice reports with an icon: `NoticeVariant::Success`, `Info`, `Warning`, `Error`, or `Loading`, a spinner that stays until the result is pushed with the same ID. Copied source: Toast now also needs Spinner, which `gpuicn add toast` installs.
 - Slider: a range. A state with a pair of values, `default_value((20., 80.))`, draws a thumb at each end, and each is a tab stop with its own keys and accessible name (`Slider::start_aria_label`). It panicked before.
 - Field: `Field::from_control` takes a Switch, Checkbox Group, Input OTP and Slider. Copied source: each of them now also needs Field. `gpuicn add` installs it, but keeps one you already have, so update an older one too.

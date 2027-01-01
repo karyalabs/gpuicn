@@ -227,6 +227,15 @@ pub(super) fn doctor(root: &Path, config_path: &Path, config: &Config) -> Result
         None => report.ok(format!("registry is {} (not a release URL)", config.registry)),
     }
 
+    match crate::system::missing() {
+        None => report.ok("this computer has what GPUI needs to build"),
+        // Not a finding: it is about the computer, and the app can be fine.
+        Some(missing) => println!(
+            "note this computer needs {} to build a GPUI app\n     → {}",
+            missing.what, missing.fix
+        ),
+    }
+
     let manifest_path = root.join("Cargo.toml");
     match current_file(&manifest_path)? {
         None => report.fix("no Cargo.toml beside gpuicn.toml", "run `cargo init` here"),

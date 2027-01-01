@@ -17,6 +17,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 mod maintain;
+mod system;
 mod theme;
 
 use maintain::{CLI_VERSION, REPOSITORY, doctor, release_location_for, unused_components, update};
@@ -1422,6 +1423,12 @@ fn setup(root: &Path, config: &Config) -> Result<()> {
             );
         }
         println!("Then {next}; `gpuicn list` shows every component.");
+    }
+    if let Some(missing) = system::missing() {
+        println!(
+            "\nBefore the first build, this computer needs {}:\n  {}",
+            missing.what, missing.fix
+        );
     }
     Ok(())
 }
