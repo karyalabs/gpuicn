@@ -110,7 +110,7 @@ in the repository: `cargo run -p gpuicn --example hello`.
 On Linux, install GPUI's system libraries first, for example on Ubuntu:
 
 ```sh
-sudo apt-get install libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+sudo apt-get install build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
 ```
 
 On macOS, install Xcode's Metal toolchain.

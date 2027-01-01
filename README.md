@@ -32,7 +32,7 @@ Needs Rust 1.100 or newer. On Linux, first install GPUI's system libraries, for
 example on Ubuntu:
 
 ```sh
-sudo apt-get install libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+sudo apt-get install build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
 ```
 
 ```sh
