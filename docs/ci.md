@@ -23,6 +23,10 @@ come from the shared actions in
 [karyalabs/.github](https://github.com/karyalabs/.github/tree/main/actions);
 the Rust toolchain is read from `release-pins.toml`.
 
+`scripts/ci/job-times` prints how long each job waits and runs on pull
+requests. The nightly Canary runs it with `--check`, which fails when a job's
+median run time is over its budget in `scripts/ci/job-budgets.json`.
+
 ## A merge queue
 
 Two pull requests that pass alone can break main together, and the MSRV tests run

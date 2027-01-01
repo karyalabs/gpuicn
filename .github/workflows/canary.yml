@@ -6,7 +6,7 @@ name: Canary
 # main, nightly, and on a pull request with the `canary` label. It does not
 # block a release yet; a failure on main opens an issue, which the next good
 # run closes. Every night it also runs ci.yml on GitHub's machines and the slow
-# checks of a release.
+# checks of a release, and holds pull request jobs to their time budgets.
 on:
   push:
     branches: [main]
@@ -60,8 +60,22 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
+  # Whether pull request jobs got slower (scripts/ci/job-budgets.json).
+  job-times:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/ci/job-times --runs 40 --check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   report:
-    needs: [fork-ci, matty, verify]
+    needs: [fork-ci, matty, verify, job-times]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

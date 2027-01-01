@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""How long ci.yml's jobs wait and run on pull requests, from GitHub's own record.
+
+    scripts/ci/job-times              the last 100 runs
+    scripts/ci/job-times --check      fail when a job's median run time is over
+                                      its budget in job-budgets.json
+
+Needs `gh`. Passing and other jobs are counted apart, and reruns, skips and
+cancellations are always listed. Budgets cover run time only: the wait for a
+Mac depends on the other repositories that share it. They are there to stop a
+slow creep, so lower one when a job gets faster, and raise one only with a
+reason in the pull request.
+"""
+
+import argparse
+import collections
+import concurrent.futures
+import datetime
+import json
+import pathlib
+import subprocess
+import sys
+import time
+
+REPO = "karyalabs/gpuicn"
+BUDGETS = pathlib.Path(__file__).with_name("job-budgets.json")
+# Fewer passing jobs than this say nothing about the median.
+ENOUGH = 10
+
+
+def api(path):
+    for attempt in range(3):
+        answer = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+        if answer.returncode == 0:
+            return json.loads(answer.stdout)
+        time.sleep(2 * attempt)
+    sys.exit(f"gh api {path}: {answer.stderr.strip()}")
+
+
+def seconds(start, end):
+    parse = datetime.datetime.fromisoformat
+    return (parse(end.replace("Z", "+00:00")) - parse(start.replace("Z", "+00:00"))).total_seconds()
+
+
+def at(values, share):
+    values = sorted(values)
+    return values[round(share * (len(values) - 1))]
+
+
+def summarize(jobs):
+    """{(job, machine): {"passed": [(wait, run)], "other": Counter}}"""
+    table = collections.defaultdict(lambda: {"passed": [], "other": collections.Counter()})
+    seen = set()
+    for job in jobs:
+        # "Re-run failed jobs" copies the jobs that had passed into the new attempt.
+        key = (job["run_id"], job["name"], job["started_at"], job["completed_at"])
+        if key in seen:
+            continue
+        seen.add(key)
+        hosted = not any(label == "self-hosted" or label.startswith("karya-") for label in job["labels"])
+        row = table[job["name"], "github" if hosted else "karya"]
+        if job["conclusion"] == "success":
+            row["passed"].append(
+                (seconds(job["created_at"], job["started_at"]), seconds(job["started_at"], job["completed_at"]))
+            )
+        else:
+            row["other"][job["conclusion"] or job["status"]] += 1
+    return table
+
+
+def over_budget(table, budgets):
+    problems = []
+    known = {job for job, _ in table}
+    for name, budget in budgets.items():
+        runs = [run for _, run in table[tuple(name.split(" on "))]["passed"]]
+        if name.split(" on ")[0] not in known:
+            # Renamed or gone: the budget watches nothing.
+            problems.append(f"{name}: has a budget, and no job has that name")
+        elif len(runs) < ENOUGH:
+            print(f"{name}: only {len(runs)} passing jobs, budget not checked")
+        elif at(runs, 0.5) > budget:
+            problems.append(f"{name}: median {at(runs, 0.5):.0f} s, budget {budget} s")
+    for name in (" on ".join(key) for key, row in sorted(table.items()) if len(row["passed"]) >= ENOUGH):
+        if name not in budgets:
+            print(f"::warning::{name} has no budget")
+    return problems
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--runs", type=int, default=100, help="how many runs to read, at most 100")
+    parser.add_argument("--check", action="store_true", help="fail when a job is over its budget")
+    args = parser.parse_args()
+
+    runs = api(
+        f"repos/{REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=completed&per_page={args.runs}"
+    )["workflow_runs"]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        # filter=all keeps the jobs of earlier attempts, which a rerun would hide.
+        pages = pool.map(
+            lambda run: api(f"repos/{REPO}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"], runs
+        )
+        table = summarize([job for page in pages for job in page])
+
+    results = collections.Counter(run["conclusion"] for run in runs)
+    reruns = sum(run["run_attempt"] > 1 for run in runs)
+    print(f"{len(runs)} pull request runs: {dict(results)}, {reruns} rerun")
+    print(f"{'job':<20}{'passed':>7}{'wait p50':>10}{'p95':>6}{'run p50':>9}{'p95':>6}  not passed")
+    for (job, machine), row in sorted(table.items()):
+        waits, times = zip(*row["passed"]) if row["passed"] else ((0,), (0,))
+        print(
+            f"{job + ' on ' + machine:<20}{len(row['passed']):>7}{at(waits, 0.5):>10.0f}{at(waits, 0.95):>6.0f}"
+            f"{at(times, 0.5):>9.0f}{at(times, 0.95):>6.0f}  {dict(row['other']) or ''}"
+        )
+    if args.check:
+        problems = over_budget(table, json.loads(BUDGETS.read_text()))
+        for problem in problems:
+            print(f"::error::{problem}")
+        sys.exit(bool(problems))
+
+
+if __name__ == "__main__":
+    main()

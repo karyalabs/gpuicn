@@ -1,0 +1,8 @@
+{
+  "check on github": 10,
+  "linux on github": 50,
+  "mac on github": 20,
+  "rust on github": 180,
+  "rust on karya": 65,
+  "wasm on github": 75
+}
