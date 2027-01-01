@@ -9,8 +9,9 @@
 // which the showcase honors, and SwiftShader draws the frames. With --compare,
 // every image is diffed against the same file in that folder and the sheet
 // lists the ones that changed by more than --threshold percent of pixels
-// (default 0.5) and the ones that folder lacks. The exit code is 1 when any
-// changed and 2 when one failed to draw or threw, so CI can tell them apart.
+// (default 0.5) and the ones that folder lacks. The exit code is 3 when any
+// changed. Anything else but 0 is a fault: 2 when a preview threw or never got
+// ready, 1 when the script itself did.
 
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -120,5 +121,5 @@ if (failed.length) {
 }
 if (changed.length) {
   console.error(`${changed.length} preview(s) changed by more than ${threshold}%`);
-  process.exit(1);
+  process.exit(3);
 }

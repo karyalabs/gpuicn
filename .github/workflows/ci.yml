@@ -160,10 +160,7 @@ jobs:
   # The one check to wait on: the required status check.
   check:
     # A hosted run skips it: canary.yml looks at the jobs themselves, and one of
-    # GitHub's Macs often doesn't come. It has another name there, since GitHub
-    # takes a skipped job for a passed one, and a run started by hand on a pull
-    # request's branch would stand in for the real check.
-    name: ${{ inputs.hosted && 'hosted check' || 'check' }}
+    # GitHub's Macs often doesn't come.
     if: ${{ !cancelled() && !inputs.hosted }}
     needs: [rust, linux, wasm]
     runs-on: ubuntu-latest

@@ -196,8 +196,9 @@ jobs:
           (cd "$previous" && gh release download --repo "$GITHUB_REPOSITORY" --pattern 'catalog-screenshots-*.zip' --output sheet.zip && unzip -q sheet.zip) || echo "::warning::The latest release has no screenshots to compare with."
           result=0
           bun scripts/screenshots.mjs --dist web/public/demo --out screenshots --compare "$previous" || result=$?
-          [ "$result" != 1 ] || echo "::warning::Some previews changed; see the screenshots artifact."
-          if [ "$result" -gt 1 ]; then
+          if [ "$result" = 3 ]; then
+            echo "::warning::Some previews changed; see the screenshots artifact."
+          elif [ "$result" != 0 ]; then
             echo "::warning::Some previews failed; see the screenshots artifact."
             [ "$WORKFLOW" = Release ]
           fi

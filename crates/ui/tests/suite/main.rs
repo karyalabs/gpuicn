@@ -25,10 +25,10 @@ fn every_test_file_is_named() {
     for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/suite")).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_stem().unwrap().to_string_lossy();
-        if path.extension().is_some_and(|end| end == "rs") && name != "main" {
+        if (path.is_dir() || path.extension().is_some_and(|end| end == "rs")) && name != "main" {
             assert!(
                 named.contains(&format!("\nmod {name};")),
-                "{name}.rs is not named in main.rs, so its tests never run"
+                "{name} is not named in main.rs, so its tests never run"
             );
         }
     }
