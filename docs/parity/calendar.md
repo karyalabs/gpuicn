@@ -19,3 +19,9 @@ Cells are GridCells named with the full date ("Saturday, March 14, 2026,
 today"), mark the picked day as selected and the cursor as the active
 descendant, and show the focus ring on the cursor. The first weekday is
 Sunday by default (`set_first_weekday`). The application owns the date.
+
+`CalendarState::range` is react-day-picker's range mode: two picks in either
+order, the ends `primary` and the days between on one `muted` strip, all marked
+as selected. A third pick starts a new range. Like shadcn's, it shows no preview
+of the range under the pointer. Only one month is drawn; the `multiple` mode and
+month and year menus are outside this API.

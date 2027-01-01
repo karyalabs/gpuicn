@@ -48,7 +48,7 @@ examples! {
     avatar_group: overflow, sizes, names_on_hover;
     badge: variants, counts, with_icon;
     button: sizes, with_icon, icon_only, tinted, disabled;
-    calendar: limits, monday_first;
+    calendar: limits, monday_first, range;
     carousel: arrows_only, dots_only;
     checkbox: with_description, indeterminate, disabled;
     checkbox_group: several_checked, disabled;
@@ -58,7 +58,7 @@ examples! {
     command: inline, keywords;
     composer: send_button_only, formatting_buttons;
     context_menu: on_a_list_row, checked_items;
-    date_picker: placeholder, custom_format, disabled;
+    date_picker: placeholder, custom_format, disabled, range;
     date_time_picker: placeholder, twenty_four_hour, disabled;
     dialog: with_a_cancel_button, long_content;
     drawer: from_the_side, must_choose;

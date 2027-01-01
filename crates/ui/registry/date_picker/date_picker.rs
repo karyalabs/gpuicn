@@ -20,6 +20,9 @@ type Format = std::rc::Rc<dyn Fn(CalendarDate) -> SharedString>;
 
 /// A button showing the picked date that opens a calendar under it.
 ///
+/// Over a state with `CalendarState::range` it shows both ends, and closes
+/// when the second is picked.
+///
 /// The date lives in the `CalendarState` you pass; subscribe to its
 /// `CalendarEvent::Select` to hear about picks.
 #[derive(IntoElement)]
@@ -113,7 +116,15 @@ impl RenderOnce for DatePicker {
         let theme = UiTheme::read(cx).clone();
         let colors = theme.colors;
         let selected = self.state.read(cx).selected();
-        let text = selected.map(|date| match &self.format {
+        let span = self.state.read(cx).selected_range();
+        let range_open = self.state.read(cx).is_range_open();
+        // Both ends of a range, or the one date.
+        let written = |text: &dyn Fn(CalendarDate) -> SharedString| match (span, selected) {
+            (Some((start, end)), _) => Some(format!("{} – {}", text(start), text(end)).into()),
+            (None, Some(start)) if range_open => Some(format!("{} –", text(start)).into()),
+            (None, date) => date.map(text),
+        };
+        let text = written(&|date| match &self.format {
             Some(format) => format(date),
             None => locale::text(cx, date.short_text()),
         });
@@ -121,7 +132,7 @@ impl RenderOnce for DatePicker {
             .placeholder
             .clone()
             .unwrap_or_else(|| locale::text(cx, UiText::PickDate));
-        let spoken = selected.map(|date| locale::text(cx, date.long_text()));
+        let spoken = written(&|date| locale::text(cx, date.long_text()));
         let label: SharedString = match (&self.label, spoken) {
             (Some(label), Some(date)) => format!("{label}, {date}").into(),
             (Some(label), None) => label.clone(),
@@ -147,6 +158,7 @@ impl RenderOnce for DatePicker {
                     .child(text.unwrap_or(placeholder)),
             );
         let state = self.state.clone();
+        let picked = state.clone();
         let focus = state.read(cx).focus.clone();
         let popover = Popover::new(self.id)
             .anchor(theme.direction.anchor(gpui_kit::Anchor::TopLeft))
@@ -156,10 +168,13 @@ impl RenderOnce for DatePicker {
             .content(move |_, _, cx| {
                 let popover = cx.entity();
                 let dismiss = popover.clone();
+                let picked = picked.clone();
                 calendar_popup(&theme).child(
                     Calendar::new(&state)
                         .on_select(move |_, window, cx| {
-                            popover.update(cx, |popover, cx| popover.dismiss(window, cx))
+                            if !picked.read(cx).is_range_open() {
+                                popover.update(cx, |popover, cx| popover.dismiss(window, cx))
+                            }
                         })
                         .on_cancel(move |window, cx| {
                             dismiss.update(cx, |popover, cx| popover.dismiss(window, cx))
@@ -218,6 +233,37 @@ mod tests {
         cx.update(|window, cx| {
             assert_eq!(state.read(cx).selected(), CalendarDate::new(2026, 3, 16));
             window.find_by_label("Due date, Monday, March 16, 2026");
+            assert!(window.try_find_by_label("March 2026").is_none(), "closed");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_range_closes_on_its_second_pick(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, cx| Form {
+            state: cx.new(|cx| {
+                let mut state = CalendarState::new(cx).range(true);
+                state.set_today(CalendarDate::new(2026, 3, 14).unwrap(), cx);
+                state
+            }),
+        });
+        cx.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        let trigger = cx.update(|window, _| window.find_by_label("Due date"));
+        cx.simulate_click(trigger.bounds().center(), gpui_kit::Modifiers::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes("enter");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| {
+            window.find_by_label("March 2026");
+            window.find_by_label("Due date, Saturday, March 14, 2026 –");
+        });
+        cx.simulate_keystrokes("right right enter");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, _| {
+            window.find_by_label("Due date, Saturday, March 14, 2026 – Monday, March 16, 2026");
             assert!(window.try_find_by_label("March 2026").is_none(), "closed");
         });
     }

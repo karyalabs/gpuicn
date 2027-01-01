@@ -1,5 +1,5 @@
-//! Nova Calendar: a month grid for picking one date with the keyboard or
-//! the pointer.
+//! Nova Calendar: a month grid for picking a date, or a range of them, with
+//! the keyboard or the pointer.
 //!
 //! Visual source: shadcn/ui 4.19.0 `calendar.tsx` (react-day-picker), Nova
 //! style. The grid is one tab stop: arrow keys move by day and week, Page Up
@@ -273,7 +273,9 @@ impl fmt::Display for CalendarDate {
 /// Notifications from a calendar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CalendarEvent {
-    /// A date was picked with Enter, Space or a click.
+    /// A date was picked with Enter, Space or a click. In a range calendar
+    /// each end sends one; read the range with
+    /// `CalendarState::selected_range`.
     Select(CalendarDate),
     /// Escape was pressed.
     Cancel,
@@ -282,6 +284,9 @@ pub enum CalendarEvent {
 /// The selected date, the keyboard cursor, the shown month and the limits.
 pub struct CalendarState {
     selected: Option<CalendarDate>,
+    range: bool,
+    /// The picked range, its earlier end first.
+    span: Option<(CalendarDate, CalendarDate)>,
     cursor: CalendarDate,
     today: CalendarDate,
     min: Option<CalendarDate>,
@@ -305,6 +310,8 @@ impl CalendarState {
         let today = CalendarDate::today_utc();
         Self {
             selected: None,
+            range: false,
+            span: None,
             cursor: today,
             today,
             min: None,
@@ -314,14 +321,50 @@ impl CalendarState {
         }
     }
 
-    /// The selected date.
+    /// Picks a range instead of one date: the first pick is one end and the
+    /// second the other, in either order. A pick after that starts a new
+    /// range. Read it with `selected_range`.
+    pub fn range(mut self, range: bool) -> Self {
+        self.range = range;
+        self
+    }
+
+    /// The picked range, its earlier date first, or `None` until both ends
+    /// are picked. A range of one day has it twice.
+    pub fn selected_range(&self) -> Option<(CalendarDate, CalendarDate)> {
+        self.span
+    }
+
+    /// Selects a range given by its ends in either order, or clears the
+    /// selection, and shows the month the range starts in.
+    pub fn set_selected_range(
+        &mut self,
+        range: Option<(CalendarDate, CalendarDate)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.span = range.map(|(a, b)| (a.min(b), a.max(b)));
+        self.selected = self.span.map(|(_, end)| end);
+        if let Some((start, _)) = self.span {
+            self.cursor = self.clamp(start);
+        }
+        cx.notify();
+    }
+
+    /// Whether one end of a range is picked and the other is not yet.
+    pub fn is_range_open(&self) -> bool {
+        self.range && self.selected.is_some() && self.span.is_none()
+    }
+
+    /// The selected date. In a range calendar it is the end picked last.
     pub fn selected(&self) -> Option<CalendarDate> {
         self.selected
     }
 
-    /// Selects a date, or clears the selection, and shows its month.
+    /// Selects a date, or clears the selection, and shows its month. In a
+    /// range calendar the date is the first end of a new range.
     pub fn set_selected(&mut self, date: Option<CalendarDate>, cx: &mut Context<Self>) {
         self.selected = date;
+        self.span = None;
         if let Some(date) = date {
             self.cursor = self.clamp(date);
         }
@@ -393,6 +436,10 @@ impl CalendarState {
         if !self.is_enabled(date) {
             return false;
         }
+        self.span = match self.selected {
+            Some(first) if self.is_range_open() => Some((first.min(date), first.max(date))),
+            _ => None,
+        };
         self.selected = Some(date);
         self.cursor = date;
         cx.emit(CalendarEvent::Select(date));
@@ -513,6 +560,7 @@ impl RenderOnce for Calendar {
         let focused = state.focus.is_focused(window);
         let cursor = state.cursor;
         let selected = state.selected;
+        let span = state.span;
         let today = state.today;
         let weeks = state.weeks();
         let first_weekday = state.first_weekday;
@@ -609,10 +657,15 @@ impl RenderOnce for Calendar {
                 .zip(long_labels)
                 .map(|((week, enabled), labels)| {
                     div().flex_row_in(dir).mt(theme.space(1.)).children(
-                        week.into_iter().zip(enabled).zip(labels).map(
-                            |((date, enabled), label)| {
+                        week.into_iter().zip(enabled).zip(labels).enumerate().map(
+                            |(column, ((date, enabled), label))| {
                                 let outside = date.month != cursor.month;
-                                let is_selected = selected == Some(date);
+                                let in_span =
+                                    span.filter(|(start, end)| (*start..=*end).contains(&date));
+                                let is_selected = match in_span {
+                                    Some((start, end)) => date == start || date == end,
+                                    None => selected == Some(date),
+                                };
                                 let is_cursor = date == cursor;
                                 let is_today = date == today;
                                 let mut label = label.to_string();
@@ -626,12 +679,12 @@ impl RenderOnce for Calendar {
                                 }
                                 let state = self.state.clone();
                                 let on_select = on_select.clone();
-                                div()
+                                let day = div()
                                     .id((id.clone(), SharedString::from(date.to_string())))
                                     .test_support()
                                     .role(Role::GridCell)
                                     .aria_label(SharedString::from(label))
-                                    .aria_selected(is_selected)
+                                    .aria_selected(is_selected || in_span.is_some())
                                     .when(is_cursor, |cell| cell.aria_active_descendant())
                                     .size(cell)
                                     .flex()
@@ -673,7 +726,22 @@ impl RenderOnce for Calendar {
                                             disabled::style(cell)
                                         }
                                     })
-                                    .child(date.day.to_string())
+                                    .child(date.day.to_string());
+                                // A range is one strip from its first day to
+                                // its last, rounded where it or the week ends.
+                                match in_span {
+                                    Some((start, end)) => div()
+                                        .bg(colors.muted)
+                                        .when(date == start || column == 0, |strip| {
+                                            strip.rounded_start(dir, theme.radius.md)
+                                        })
+                                        .when(date == end || column == 6, |strip| {
+                                            strip.rounded_end(dir, theme.radius.md)
+                                        })
+                                        .child(day)
+                                        .into_any_element(),
+                                    None => day.into_any_element(),
+                                }
                             },
                         ),
                     )
@@ -857,6 +925,55 @@ mod tests {
             );
             state.update(cx, |state, cx| state.set_first_weekday(Weekday::Monday, cx));
             assert_eq!(state.read(cx).weeks()[0][0], date(2026, 2, 23));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn two_picks_make_a_range_in_either_order(cx: &mut TestAppContext) {
+        cx.update(super::super::theme::init);
+        let (view, cx) = cx.add_window_view(|_, cx| Picker {
+            state: cx.new(|cx| {
+                let mut state = CalendarState::new(cx).range(true);
+                state.set_today(date(2026, 3, 14), cx);
+                state
+            }),
+        });
+        let state = cx.update(|_, cx| view.read(cx).state.clone());
+        cx.update(|window, cx| {
+            window.activate_window();
+            state.update(cx, |state, cx| state.focus(window, cx));
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.update(|_, cx| {
+            assert!(state.read(cx).is_range_open());
+            assert_eq!(state.read(cx).selected_range(), None);
+        });
+        cx.simulate_keystrokes("left left enter");
+        let range = Some((date(2026, 3, 12), date(2026, 3, 14)));
+        cx.update(|window, cx| {
+            assert_eq!(state.read(cx).selected_range(), range);
+            window.draw(cx).clear(cx);
+        });
+        cx.update(|window, _| {
+            let between = window.find_by_label("Friday, March 13, 2026");
+            assert_eq!(between.selected(), Some(true));
+            let after = window.find_by_label("Sunday, March 15, 2026");
+            assert_eq!(after.selected(), Some(false));
+        });
+        // The next pick starts over, and the same day twice is a range.
+        cx.simulate_keystrokes("enter");
+        cx.update(|_, cx| assert!(state.read(cx).is_range_open()));
+        cx.simulate_keystrokes("enter");
+        cx.update(|_, cx| {
+            let day = date(2026, 3, 12);
+            assert_eq!(state.read(cx).selected_range(), Some((day, day)));
+            state.update(cx, |state, cx| {
+                state.set_selected_range(Some((date(2026, 5, 2), date(2026, 4, 30))), cx);
+                assert_eq!(state.cursor(), date(2026, 4, 30));
+                state.set_selected(None, cx);
+                assert_eq!(state.selected_range(), None);
+            });
         });
     }
 

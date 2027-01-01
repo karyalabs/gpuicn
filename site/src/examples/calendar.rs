@@ -45,3 +45,23 @@ pub(crate) fn monday_first(
     });
     framed(Calendar::new(&state), cx)
 }
+
+/// Range
+///
+/// With `range`, the first pick is one end and the second the other. Read
+/// both with `selected_range`.
+pub(crate) fn range(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let state = window.use_keyed_state("range.state", cx, |_, cx| {
+        let mut state = CalendarState::new(cx).range(true);
+        state.set_selected_range(
+            CalendarDate::new(2026, 3, 12).zip(CalendarDate::new(2026, 3, 24)),
+            cx,
+        );
+        state
+    });
+    framed(Calendar::new(&state), cx)
+}

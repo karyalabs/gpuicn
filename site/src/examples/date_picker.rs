@@ -54,3 +54,25 @@ pub(crate) fn disabled(
         .disabled(true)
         .w(px(260.))
 }
+
+/// Range
+///
+/// Over a state with `range`, the picker shows both ends and closes when the
+/// second is picked.
+pub(crate) fn range(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let state = window.use_keyed_state("range.state", cx, |_, cx| {
+        let mut state = CalendarState::new(cx).range(true);
+        state.set_selected_range(
+            CalendarDate::new(2026, 3, 12).zip(CalendarDate::new(2026, 3, 24)),
+            cx,
+        );
+        state
+    });
+    DatePicker::new("range.picker", &state)
+        .aria_label("Travel dates")
+        .w(px(260.))
+}

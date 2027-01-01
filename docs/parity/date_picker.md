@@ -13,4 +13,5 @@ opens, and picking a date or pressing Escape closes it.
 
 The trigger is named with `aria_label` and the full date ("Due date,
 Monday, March 16, 2026"). The date lives in the `CalendarState` the
-application passes.
+application passes. Over a state with `CalendarState::range` the trigger reads
+"Mar 12, 2026 – Mar 24, 2026", and the popover closes on the second pick.
