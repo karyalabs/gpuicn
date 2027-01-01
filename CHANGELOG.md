@@ -45,6 +45,12 @@ Notable changes to gpuicn. Detailed notes for each release are in
 - CLI: `gpuicn remove` leaves alone a module of the same name inside an inline module, such as the app's own tests in mod.rs.
 - CLI: a registry that lists a component but lacks its file, such as the top folder of a gpuicn checkout, is reported as that. The message was `unknown component "app"; did you mean app?`.
 
+## Unreleased
+
+### Fixed
+
+- Embed and Item: a title or description that is longer than its lines ends in "…". It stopped in the middle of a word, so nothing said that there was more.
+
 ## 0.18.4
 
 ### Added
