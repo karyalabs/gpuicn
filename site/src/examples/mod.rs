@@ -99,7 +99,7 @@ examples! {
     tag: status_dots, removable, with_icon;
     textarea: rows, in_a_field;
     title_bar: page_colors, with_actions;
-    toast: with_an_action, timing, positions_and_media;
+    toast: with_an_action, variants, timing, positions_and_media;
     toggle: sizes, with_text, outline;
     toggle_group: single, multiple, segmented;
     toolbar: with_icons, vertical;

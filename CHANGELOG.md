@@ -10,6 +10,8 @@ Notable changes to gpuicn. Detailed notes for each release are in
 
 - CLI: a component asked for by its title on the site or by its name in shadcn/ui is answered with its name here: `gpuicn add sheet` says that gpuicn calls it drawer, and `hover-card`, `dropdown-menu`, `sonner` and others likewise. The search on the site and in the gallery app finds them too.
 
+- Toast: `Notice::variant` shows what a notice reports with an icon: `NoticeVariant::Success`, `Info`, `Warning`, `Error`, or `Loading`, a spinner that stays until the result is pushed with the same ID. Copied source: Toast now also needs Spinner, which `gpuicn add toast` installs.
+
 ### Fixed
 
 - CLI: `gpuicn theme import theme.css` and `init --theme theme.css` read the file from the directory the command runs in, also with `--config` somewhere else. A file beside gpuicn.toml is still found.
