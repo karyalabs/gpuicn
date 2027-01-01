@@ -52,7 +52,7 @@ What runs where once both are set:
 
 | Workflow | Job | Runner |
 | --- | --- | --- |
-| CI | `rust` | `karya-ci-macos`, whatever the variables say |
+| CI | `rust` | `karya-ci-macos`, whatever the variables say. A pull request gets one of GitHub's Macs when three jobs wait for ours or one has waited five minutes (`scripts/ci/pick-mac.py`) |
 | CI | `linux`, `wasm` | GitHub's Ubuntu |
 | Verify release | `registry-install` | self-hosted macOS |
 | Verify release | `new-apps` | self-hosted Linux |
