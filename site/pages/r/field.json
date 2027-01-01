@@ -62,6 +62,9 @@
   ],
   "meta": {
     "since": "0.2.0",
-    "category": "forms"
+    "category": "forms",
+    "aliases": [
+      "label"
+    ]
   }
 }

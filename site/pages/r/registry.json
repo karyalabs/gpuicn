@@ -1235,7 +1235,10 @@
       ],
       "meta": {
         "since": "0.1.0",
-        "category": "overlays"
+        "category": "overlays",
+        "aliases": [
+          "modal"
+        ]
       }
     },
     {
@@ -1334,7 +1337,10 @@
       ],
       "meta": {
         "since": "0.2.0",
-        "category": "overlays"
+        "category": "overlays",
+        "aliases": [
+          "sheet"
+        ]
       }
     },
     {
@@ -1542,7 +1548,10 @@
       ],
       "meta": {
         "since": "0.2.0",
-        "category": "forms"
+        "category": "forms",
+        "aliases": [
+          "label"
+        ]
       }
     },
     {
@@ -2601,7 +2610,10 @@
       ],
       "meta": {
         "since": "0.5.0",
-        "category": "navigation"
+        "category": "navigation",
+        "aliases": [
+          "splitter"
+        ]
       }
     },
     {
@@ -2705,7 +2717,10 @@
       ],
       "meta": {
         "since": "0.2.0",
-        "category": "forms"
+        "category": "forms",
+        "aliases": [
+          "native-select"
+        ]
       }
     },
     {
@@ -3088,7 +3103,10 @@
       ],
       "meta": {
         "since": "0.6.0",
-        "category": "display"
+        "category": "display",
+        "aliases": [
+          "chip"
+        ]
       }
     },
     {
@@ -3217,6 +3235,11 @@
           "target": "~/src/ui/button.rs"
         },
         {
+          "path": "registry/spinner/spinner.rs",
+          "type": "registry:file",
+          "target": "~/src/ui/spinner.rs"
+        },
+        {
           "path": "registry/toast/toast.rs",
           "type": "registry:file",
           "target": "~/src/ui/toast.rs"
@@ -3224,7 +3247,11 @@
       ],
       "meta": {
         "since": "0.2.0",
-        "category": "overlays"
+        "category": "overlays",
+        "aliases": [
+          "sonner",
+          "snackbar"
+        ]
       }
     },
     {

@@ -5,6 +5,12 @@ Visual reference: shadcn/ui 4.19.0, Neutral Nova. Implementation:
 
 A retained ToastState owns Kit notification entries and expiry tasks. The application pushes or dismisses notifications by ID. gpuicn renders Nova titles, descriptions and dismissal controls; a timeout is optional.
 
+`Notice::variant` takes Sonner's types: Success, Info, Warning, Error and
+Loading put an icon before the title, in the theme's status color as in Alert
+(shadcn leaves the icons the text color). Loading shows a spinner and stays
+until the application pushes the result with the same ID, which is what
+Sonner's `promise` does for a web app.
+
 `Notice::on_dismiss` reports why a notification left (`NoticeDismissal`:
 Action, Cancel, Close, Timeout, Dismissed or Replaced; `by_reader` is true for
 Cancel and Close), and `ToastState::contains(id)` says whether one is still

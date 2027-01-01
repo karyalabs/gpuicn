@@ -4,6 +4,21 @@ Notable changes to gpuicn. Detailed notes for each release are in
 [docs/releases](docs/releases/). Installed source never updates itself; run
 `gpuicn diff` after upgrading to see what a release changes in your copy.
 
+## Unreleased
+
+### Added
+
+- CLI: a component asked for by its title on the site or by its name in shadcn/ui is answered with its name here: `gpuicn add sheet` says that gpuicn calls it drawer, and `hover-card`, `dropdown-menu`, `sonner` and others likewise. The search on the site and in the gallery app finds them too.
+
+- Toast: `Notice::variant` shows what a notice reports with an icon: `NoticeVariant::Success`, `Info`, `Warning`, `Error`, or `Loading`, a spinner that stays until the result is pushed with the same ID. Copied source: Toast now also needs Spinner, which `gpuicn add toast` installs.
+
+### Fixed
+
+- CLI: `gpuicn theme import theme.css` and `init --theme theme.css` read the file from the directory the command runs in, also with `--config` somewhere else. A file beside gpuicn.toml is still found.
+- CLI: `gpuicn --registry <one> update` with a mistyped registry stops before it writes anything.
+- CLI: `gpuicn remove` leaves alone a module of the same name inside an inline module, such as the app's own tests in mod.rs.
+- CLI: a registry that lists a component but lacks its file, such as the top folder of a gpuicn checkout, is reported as that. The message was `unknown component "app"; did you mean app?`.
+
 ## 0.18.4
 
 ### Added

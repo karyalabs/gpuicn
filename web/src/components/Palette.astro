@@ -36,7 +36,7 @@ const pages = [...guide, ...reference]
             <a
               class="palette__item"
               href={componentHref(component.slug)}
-              data-terms={`${component.name} ${component.slug} ${component.description} ${category.title}`.toLowerCase()}
+              data-terms={`${component.name} ${component.slug} ${component.aliases.join(" ")} ${component.description} ${category.title}`.toLowerCase()}
             >
               <span class="palette__name">
                 {component.name}

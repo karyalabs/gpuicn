@@ -72,6 +72,7 @@ writeFileSync(`${root}web/src/generated/catalog.json`, JSON.stringify({
       name: meta.title ?? titleCase(module),
       description: meta.description,
       category: meta.category,
+      aliases: meta.aliases ?? [],
       added: meta.since,
       previewHeight: meta.preview_height ?? 288,
     }))

@@ -6,6 +6,8 @@ export type CatalogComponent = {
   slug: string
   name: string
   description: string
+  /** Names other kits use, such as shadcn's "sheet" for Drawer. Search finds them. */
+  aliases: string[]
   /** The id of one of `categories`. */
   category: string
   /**

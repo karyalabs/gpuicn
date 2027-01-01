@@ -15,6 +15,8 @@ pub(crate) struct Entry {
     pub(crate) title: &'static str,
     pub(crate) description: &'static str,
     pub(crate) category: &'static str,
+    /// Names other kits use, which the search also finds.
+    pub(crate) aliases: &'static [&'static str],
     pub(crate) new: bool,
 }
 
@@ -26,6 +28,7 @@ const ICONS: Entry = Entry {
     title: "Icons",
     description: "Browse the Lucide icons used throughout the components.",
     category: "foundations",
+    aliases: &[],
     new: false,
 };
 
@@ -196,6 +199,10 @@ impl Render for Gallery {
                 if entry.title.to_lowercase().contains(&query)
                     || entry.description.to_lowercase().contains(&query)
                     || entry.slug.contains(&query)
+                    || entry.aliases.iter().any(|alias| {
+                        // "Hover card" finds "hover-card".
+                        alias.contains(&query.replace(' ', "-"))
+                    })
                 {
                     matches += 1;
                     sidebar = sidebar.child(item(index, entry, cx));

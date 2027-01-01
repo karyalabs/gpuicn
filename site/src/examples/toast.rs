@@ -29,6 +29,62 @@ pub(crate) fn with_an_action(
         .child(toasts)
 }
 
+/// Variants
+///
+/// An icon says what a notice reports. Saving shows a spinner until its result replaces it.
+pub(crate) fn variants(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let toasts = window.use_keyed_state("variants.toasts", cx, |_, cx| ToastState::new(cx));
+    let show = |id: &'static str, title: &'static str, variant: NoticeVariant| {
+        let toasts = toasts.clone();
+        Button::new(id)
+            .variant(ButtonVariant::Outline)
+            .label(format!("{variant:?}"))
+            .on_click(move |_, _, cx| {
+                toasts.update(cx, |toasts, cx| {
+                    toasts.push(id, Notice::new(title).variant(variant), cx)
+                })
+            })
+    };
+    let save = toasts.clone();
+    div()
+        .flex()
+        .flex_wrap()
+        .gap(px(8.))
+        .child(show("variants.success", "Changes saved", NoticeVariant::Success))
+        .child(show("variants.info", "A new version is available", NoticeVariant::Info))
+        .child(show("variants.warning", "Your storage is almost full", NoticeVariant::Warning))
+        .child(show("variants.error", "Could not send the message", NoticeVariant::Error))
+        .child(
+            Button::new("variants.save")
+                .variant(ButtonVariant::Outline)
+                .label("Loading")
+                .on_click(move |_, _, cx| {
+                    save.update(cx, |toasts, cx| {
+                        toasts.push(
+                            "save",
+                            Notice::new("Saving").variant(NoticeVariant::Loading),
+                            cx,
+                        );
+                        cx.spawn(async |toasts, cx| {
+                            cx.background_executor().timer(Duration::from_secs(2)).await;
+                            toasts
+                                .update(cx, |toasts, cx| {
+                                    let saved = Notice::new("Saved").variant(NoticeVariant::Success);
+                                    toasts.push("save", saved, cx)
+                                })
+                                .ok();
+                        })
+                        .detach();
+                    })
+                }),
+        )
+        .child(toasts)
+}
+
 /// Timing
 ///
 /// A notice leaves after its timeout. A persistent one stays until it is dismissed.
