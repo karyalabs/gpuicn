@@ -17,6 +17,7 @@ pub struct RadioItem {
     id: ElementId,
     value: SharedString,
     label: SharedString,
+    description: Option<SharedString>,
     disabled: bool,
     style: StyleRefinement,
 }
@@ -28,6 +29,7 @@ impl RadioItem {
             id: id.into(),
             label: value.clone(),
             value,
+            description: None,
             disabled: false,
             style: Default::default(),
         }
@@ -40,6 +42,11 @@ impl RadioItem {
     /// Sets the visible label.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = label.into();
+        self
+    }
+    /// Adds muted text under the label, such as what a plan includes.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
         self
     }
 }
@@ -147,11 +154,32 @@ impl RenderOnce for RadioGroup {
                     .aria_position_in_set(index)
                     .when_some(handle, |radio, h| radio.track_focus(h).tab_stop(h.tab_stop))
                     .flex_row_in(theme.direction)
-                    .items_center()
                     .gap(theme.space(2.))
                     .text_color(colors.foreground)
-                    .child(circle)
-                    .child(gpui_kit::Text::new_inaccessible(item.label))
+                    .map(|radio| match item.description {
+                        None => radio
+                            .items_center()
+                            .child(circle)
+                            .child(gpui_kit::Text::new_inaccessible(item.label)),
+                        // The circle stays beside the label's line.
+                        Some(description) => radio
+                            .items_start()
+                            .aria_description(description.clone())
+                            .child(div().flex_shrink_0().pt(theme.space(0.5)).child(circle))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(gpui_kit::Text::new_inaccessible(item.label))
+                                    .child(
+                                        div()
+                                            .text_color(colors.muted_foreground)
+                                            .child(gpui_kit::Text::new_inaccessible(description)),
+                                    ),
+                            ),
+                    })
                     .when_some(change, |radio, handler| {
                         radio.on_change(move |_, _, window, cx| handler(&item.value, window, cx))
                     });
@@ -294,6 +322,37 @@ mod tests {
         cx.simulate_keystrokes("end");
         frames(cx);
         assert_eq!(changes.get(), 1, "End on the last, chosen option");
+    }
+
+    /// A description is read after the label, which stays the name.
+    #[gpui_kit::test]
+    fn a_description_describes_its_option(cx: &mut TestAppContext) {
+        struct Plans;
+        impl Render for Plans {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(gpui_kit::px(200.)).child(
+                    RadioGroup::new("plan").item(
+                        RadioItem::new("team", "team")
+                            .label("Team")
+                            .description("Up to ten people."),
+                    ),
+                )
+            }
+        }
+        cx.update(super::super::theme::init);
+        let (_, cx) = cx.add_window_view(|_, _| Plans);
+        cx.simulate_accessibility_activation();
+        frames(cx);
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        let tree = cx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("accessibility is on");
+        for part in ["\"Team\"", "\"Up to ten people.\""] {
+            assert!(tree.contains(part), "{part} in {tree}");
+        }
     }
 
     /// The group is one Tab stop, and says how many options it holds.

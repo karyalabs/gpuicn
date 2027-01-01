@@ -1,4 +1,5 @@
 use crate::*;
+use gpuicn::toggle::ToggleSize;
 
 /// Single
 ///
@@ -94,4 +95,46 @@ pub(crate) fn segmented(
                 })
             }
         })
+}
+
+/// Outline and sizes
+///
+/// `outline` borders each toggle, and `size` takes a Toggle's sizes.
+pub(crate) fn outline(
+    _view: &Showcase,
+    window: &mut Window,
+    cx: &mut Context<Showcase>,
+) -> impl IntoElement {
+    let value = window.use_keyed_state("outline.value", cx, |_, _| vec![SharedString::from("day")]);
+    let group = |id: &'static str, size: ToggleSize| {
+        let value = value.clone();
+        let item = |name: &'static str, label: &'static str| {
+            ToggleGroupItem::new(SharedString::from(format!("{id}.{name}")), name)
+                .aria_label(label)
+                .child(label)
+        };
+        ToggleGroup::new(id)
+            .aria_label("Range")
+            .outline(true)
+            .size(size)
+            .value(value.read(cx).clone())
+            .item(item("day", "Day"))
+            .item(item("week", "Week"))
+            .item(item("month", "Month"))
+            .on_change(move |next, _, cx| {
+                value.update(cx, |value, cx| {
+                    *value = next.to_vec();
+                    cx.notify();
+                })
+            })
+    };
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(12.))
+        .child(group("outline.sm", ToggleSize::Sm))
+        .child(group("outline.default", ToggleSize::Default))
+        .child(group("outline.lg", ToggleSize::Lg))
+        .child(group("outline.vertical", ToggleSize::Default).vertical(true))
 }

@@ -1,8 +1,11 @@
 //! Nova toggle sets with controlled selection and arrow-key focus.
-use super::theme::{
-    RovingFocus, UiTheme, apply_style,
-    locale::DirectionalStyled as _,
-    primitives::{control, focus},
+use super::{
+    theme::{
+        RovingFocus, UiTheme, apply_style,
+        locale::DirectionalStyled as _,
+        primitives::{control, focus},
+    },
+    toggle::ToggleSize,
 };
 use gpui_kit::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
@@ -64,6 +67,9 @@ pub struct ToggleGroup {
     multiple: bool,
     joined: bool,
     segmented: bool,
+    outline: bool,
+    vertical: bool,
+    size: ToggleSize,
     items: Vec<ToggleGroupItem>,
     on_change: Option<ChangeHandler>,
     style: StyleRefinement,
@@ -79,6 +85,9 @@ impl ToggleGroup {
             multiple: false,
             joined: true,
             segmented: false,
+            outline: false,
+            vertical: false,
+            size: ToggleSize::Default,
             items: Vec::new(),
             on_change: None,
             style: Default::default(),
@@ -114,6 +123,22 @@ impl ToggleGroup {
     /// where the choice must show at a glance.
     pub fn segmented(mut self, value: bool) -> Self {
         self.segmented = value;
+        self
+    }
+    /// Draws a border around each toggle, shared between joined ones. A
+    /// segmented group has its own border and ignores it.
+    pub fn outline(mut self, value: bool) -> Self {
+        self.outline = value;
+        self
+    }
+    /// Stacks the toggles. Up and Down move between them then.
+    pub fn vertical(mut self, value: bool) -> Self {
+        self.vertical = value;
+        self
+    }
+    /// Sets the toggles' size.
+    pub fn size(mut self, size: ToggleSize) -> Self {
+        self.size = size;
         self
     }
     /// Appends an option to the group.
@@ -156,6 +181,13 @@ impl RenderOnce for ToggleGroup {
         let colors = theme.colors;
         let raised = control.segment;
         let multiple = self.multiple;
+        let vertical = self.vertical;
+        let outline = self.outline && !segmented;
+        let (height, radius) = match self.size {
+            ToggleSize::Sm => (7., theme.radius.md),
+            ToggleSize::Default => (8., theme.radius.lg),
+            ToggleSize::Lg => (9., theme.radius.lg),
+        };
         let value = Rc::new(self.value);
         let chosen: BTreeSet<_> = value.iter().collect();
         let children = self
@@ -181,17 +213,24 @@ impl RenderOnce for ToggleGroup {
                     .items_center()
                     .justify_center()
                     .gap(theme.space(1.))
-                    .h(theme.space(if segmented { 7. } else { 8. }))
-                    .min_w(theme.space(8.))
+                    .h(theme.space(if segmented { height - 1. } else { height }))
+                    .min_w(theme.space(height))
                     .px(theme.space(2.5))
-                    .rounded(if joined { px(0.) } else { theme.radius.lg })
-                    .when(joined && index == 0, |t| {
-                        t.rounded_start(theme.direction, theme.radius.lg)
+                    .rounded(if joined { px(0.) } else { radius })
+                    .when(joined && index == 0, |t| match vertical {
+                        true => t.rounded_t(radius),
+                        false => t.rounded_start(theme.direction, radius),
                     })
-                    .when(joined && index + 1 == count, |t| {
-                        t.rounded_end(theme.direction, theme.radius.lg)
+                    .when(joined && index + 1 == count, |t| match vertical {
+                        true => t.rounded_b(radius),
+                        false => t.rounded_end(theme.direction, radius),
                     })
-                    .map(|t| control::toggle(t, &theme, pressed, disabled, false))
+                    // Joined borders lie on each other.
+                    .when(joined && outline && index > 0, |t| match vertical {
+                        true => t.mt(px(-1.)),
+                        false => t.margin_start(theme.direction, px(-1.)),
+                    })
+                    .map(|t| control::toggle(t, &theme, pressed, disabled, outline))
                     .when(segmented, |t| {
                         if pressed {
                             t.bg(raised)
@@ -224,7 +263,10 @@ impl RenderOnce for ToggleGroup {
             })
             .collect::<Vec<_>>();
         let root = gpui_kit::base::ToggleGroup::new(self.id)
-            .flex_row_in(theme.direction)
+            .map(|root| match vertical {
+                true => root.flex().flex_col(),
+                false => root.flex_row_in(theme.direction),
+            })
             .gap(if segmented {
                 px(2.)
             } else {
@@ -239,7 +281,11 @@ impl RenderOnce for ToggleGroup {
             })
             .when_some(self.label, |root, label| root.aria_label(label))
             .on_key_down(move |event, window, cx| {
-                focus.key(event, Some(gpui_kit::Axis::Horizontal), window, cx);
+                let axis = match vertical {
+                    true => gpui_kit::Axis::Vertical,
+                    false => gpui_kit::Axis::Horizontal,
+                };
+                focus.key(event, Some(axis), window, cx);
             })
             .children(children);
         apply_style(root, &self.style)

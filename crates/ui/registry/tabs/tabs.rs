@@ -95,6 +95,7 @@ pub struct Tabs {
     id: ElementId,
     selected: Option<SharedString>,
     variant: TabsVariant,
+    vertical: bool,
     label: Option<SharedString>,
     size: TabsSize,
     colors: Option<(Rgba, Rgba)>,
@@ -110,6 +111,7 @@ impl Tabs {
             id: id.into(),
             selected: None,
             variant: Default::default(),
+            vertical: false,
             label: None,
             size: Default::default(),
             colors: None,
@@ -127,6 +129,12 @@ impl Tabs {
     /// Selects the Nova surface style.
     pub fn variant(mut self, variant: TabsVariant) -> Self {
         self.variant = variant;
+        self
+    }
+    /// Stacks the tabs, beside their panel instead of above it. Up and Down
+    /// move between them then.
+    pub fn vertical(mut self, vertical: bool) -> Self {
+        self.vertical = vertical;
         self
     }
     /// Sets the accessible name of the control.
@@ -192,6 +200,8 @@ impl RenderOnce for Tabs {
         );
         let values: Vec<_> = self.items.iter().map(|i| i.value.clone()).collect();
         let count = self.items.len();
+        let vertical = self.vertical;
+        let rtl = theme.direction.is_rtl();
         let (selected_color, other_color) = self
             .colors
             .unwrap_or((colors.foreground, colors.muted_foreground));
@@ -209,7 +219,10 @@ impl RenderOnce for Tabs {
                 let handle = focus.handles[index].as_ref();
                 gpui_kit::base::Tab::new(item.id)
                     .accessibility_label(item.aria.unwrap_or_else(|| item.label.clone()))
-                    .flex()
+                    .map(|tab| match vertical {
+                        true => tab.flex_row_in(theme.direction).justify_start(),
+                        false => tab.flex(),
+                    })
                     .items_center()
                     .gap(theme.space(1.5))
                     .child(item.label)
@@ -232,7 +245,13 @@ impl RenderOnce for Tabs {
                             })
                     })
                     .when(self.variant == TabsVariant::Line, |tab| {
-                        tab.border_b_2().border_color(if active {
+                        // Under the tab, or beside it toward the panel.
+                        let tab = match (vertical, rtl) {
+                            (false, _) => tab.border_b_2(),
+                            (true, false) => tab.border_r_2(),
+                            (true, true) => tab.border_l_2(),
+                        };
+                        tab.border_color(if active {
                             selected_color
                         } else {
                             colors.background.opacity(0.)
@@ -265,24 +284,36 @@ impl RenderOnce for Tabs {
         let root = div()
             .id(self.id)
             .role(Role::TabList)
-            .aria_orientation(gpui_kit::Orientation::Horizontal)
-            .flex_row_in(theme.direction)
-            .items_center()
+            .aria_orientation(match vertical {
+                true => gpui_kit::Orientation::Vertical,
+                false => gpui_kit::Orientation::Horizontal,
+            })
+            .map(|root| match vertical {
+                true => root.flex().flex_col().items_stretch(),
+                false => root.flex_row_in(theme.direction).items_center(),
+            })
             .when_some(self.label, |root, label| root.aria_label(label))
             .when(self.variant == TabsVariant::Default, |root| {
-                root.h(theme.space(8.))
+                root.when(!vertical, |root| root.h(theme.space(8.)))
                     .rounded(theme.radius.lg)
                     .p(theme.space(0.75))
                     .bg(colors.muted)
             })
             .when(self.variant == TabsVariant::Line, |root| {
                 root.gap(theme.space(1.))
-                    .border_b_1()
+                    .map(|root| match vertical {
+                        true => root.border_end_1(theme.direction),
+                        false => root.border_b_1(),
+                    })
                     .border_color(colors.border)
             })
             .on_key_down(move |event, window, cx| {
+                let axis = match vertical {
+                    true => gpui_kit::Axis::Vertical,
+                    false => gpui_kit::Axis::Horizontal,
+                };
                 // Home on the first one, say, moves nowhere and changes nothing.
-                if let Some(index) = focus.key(event, Some(gpui_kit::Axis::Horizontal), window, cx)
+                if let Some(index) = focus.key(event, Some(axis), window, cx)
                     && Some(index) != selected
                     && let Some(change) = &on_change
                 {

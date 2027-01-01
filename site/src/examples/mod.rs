@@ -85,7 +85,7 @@ examples! {
     popover: text_only, with_actions, opens_above;
     preview_card: profile, in_a_sentence;
     progress: determinate, indeterminate, custom_range;
-    radio_group: plans, disabled;
+    radio_group: plans, disabled, descriptions;
     resizable: vertical, sidebar_limits;
     scroll_area: horizontal;
     select: with_a_value, invalid, disabled, grouped;
@@ -95,13 +95,13 @@ examples! {
     sortable: flat_list, between_groups;
     spinner: sizes, in_a_button;
     switch: settings, disabled;
-    tabs: line, disabled_tab;
+    tabs: line, disabled_tab, vertical;
     tag: status_dots, removable, with_icon;
     textarea: rows, in_a_field;
     title_bar: page_colors, with_actions;
     toast: with_an_action, variants, timing, positions_and_media;
     toggle: sizes, with_text, outline;
-    toggle_group: single, multiple, segmented;
+    toggle_group: single, multiple, segmented, outline;
     toolbar: with_icons, vertical;
     tooltip: icon_buttons, longer_text;
     virtual_list: single_selection, empty;
